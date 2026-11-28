@@ -80,8 +80,38 @@ nextcloud:
     S1: {ref: master}
     S0: {before: "2025-03-01T00:00:00Z"}
   window_days: 365
-  # Declared modules (ADR 0018), filled in Phase 4: apps/<id> (appinfo/info.xml), core, lib/private/<Sub> (OC\<Sub>),
-  # lib/public (OCP). Rule: apps must use OCP, not OC\ (private).
+  # Declared modules (ADR 0018), shared by PHP and the web frontend (faultline.model_php / model_js). Ordered path
+  # rules, first match wins; `*` = one path segment, `{1}` = captured segment, `{id}` = <id> from `id_xml`.
+  php:
+    roots: [apps, core, lib]
+    modules:
+      - {match: "apps/*", module: "apps/{id}", id_xml: "appinfo/info.xml"}   # OCA\<App>
+      - {match: "core", module: "core"}                                       # OC\Core
+      # OC\<Sub>; files directly in lib/private (OC\AllConfig, …) form `lib/private`, lib/private/legacy holds the
+      # namespace-less OC_* classes
+      - {match: "lib/private/*", module: "lib/private/{1}"}
+      - {match: "lib/private", module: "lib/private"}
+      # OCP is ONE module: it is the public API facade (interfaces, events, value types, 1,100 files in 76
+      # sub-namespaces that mirror OC\<Sub>). The question it answers is "app → public API or private code?",
+      # and 76 extra nodes would bury the map; its internal structure is not a boundary anybody enforces.
+      - {match: "lib/public", module: "lib/public"}
+      - {match: "lib/unstable", module: "lib/unstable"}                       # NCU, the experimental API
+      - {match: "lib", module: "lib"}                                         # lib/OC.php (global \OC), base.php
+    rest: appframework           # REST facts: appinfo/routes.php + #[ApiRoute]/#[FrontpageRoute] (rest_php)
+    rest_app: {"apps/*": "{1}", "core": "core"}   # module → app id (default URL root /apps/<id>, '' for core)
+  js:
+    roots: ["apps/*/src", "core/src"]
+    paths: {"~/*": ["*"]}        # vite.config.ts: `~/` = repository root (cross-app imports)
+  # Architecture rule (ADR 0018): apps use the public API (OCP\, NCU\), not the private server code (OC\, the
+  # global \OC service locator, legacy OC_* classes). Exception, decided from the code: OC\Core\Command\Base is
+  # the base class for occ console commands (30 app commands extend it; OCP has no equivalent), so extending it
+  # is the sanctioned way to write a command, not a reach into internals. Everything else in OC\Core (events,
+  # sharing types, ConfigLexicon, FileUtils) still counts.
+  rules:
+    kind: forbidden_namespace
+    sources: ["apps/*"]
+    forbidden: ["OC\\", "OC_"]
+    except: ["OC\\Core\\Command\\Base"]
   non_product:
     - "tests/*"
     - "apps/*/tests/*"
@@ -94,6 +124,14 @@ nextcloud:
     - "core/l10n/*"
     - "dist/*"
     - "apps/*/js/*"            # compiled bundles; sources live in apps/*/src
+    - "apps/*/composer/*"      # generated per-app composer autoloader (autoload_*.php, ClassLoader)
+    - "lib/composer/*"         # generated server autoloader (composer vendor-dir)
+    - "lib/l10n/*"
+    - "apps/testing/*"         # test-support app (fake providers for the integration tests)
+    - "*/__mocks__/*"
+    - "__mocks__/*"
+    - "*.cy.ts"
+    - "*/src/tests/*"
 
 osm:
   url: https://github.com/openstreetmap/openstreetmap-website.git

@@ -262,7 +262,49 @@ def parse(src: bytes) -> dict:
 
     walk_statements(root.children, current_ns)
     out["imports"].sort(key=lambda i: (i["line"], i["name"], i["kind"]))
+    out["refs"] = class_refs(src, root)
     return out
+
+
+# positions where a bare `name` node denotes a class: type hints, extends/implements, trait use, `new X`,
+# attributes, and the scope of `X::m()` / `X::C` / `X::$p`
+_CLASS_NAME_PARENTS = {"named_type", "base_clause", "class_interface_clause", "use_declaration",
+                       "object_creation_expression", "attribute"}
+_SCOPE_PARENTS = {"scoped_call_expression", "class_constant_access_expression", "scoped_property_access_expression"}
+_SKIP_QUALIFIED_PARENTS = {"namespace_use_clause", "namespace_definition", "namespace_use_declaration"}
+
+
+def class_refs(src: bytes, root) -> list[list]:
+    """Class names referenced in code (not `use` statements): [[name as written, first line]], sorted. A leading
+    `\\` marks a fully qualified name; anything else is resolved by the caller (aliases, then current namespace).
+    Qualified names in other positions (e.g. `\\Foo\\bar()` calls) are kept too: they simply resolve to no class."""
+    first: dict[str, int] = {}
+    stack = [root]
+    while stack:
+        n = stack.pop()
+        t = n.type
+        if t == "qualified_name":
+            p = n.parent
+            if p is not None and p.type not in _SKIP_QUALIFIED_PARENTS and p.type != "function_call_expression":
+                name = _text(src, n).strip()
+                line = n.start_point[0] + 1
+                if name not in first or line < first[name]:
+                    first[name] = line
+            continue
+        if t == "name":
+            p = n.parent
+            ok = p is not None and (p.type in _CLASS_NAME_PARENTS or
+                                    (p.type in _SCOPE_PARENTS and p.children and p.children[0] == n) or
+                                    (p.type == "binary_expression" and p.child_by_field_name("right") == n and
+                                     any(c.type == "instanceof" for c in p.children)))
+            if ok:
+                name = _text(src, n).strip()
+                line = n.start_point[0] + 1
+                if name.lower() not in ("self", "static", "parent") and (name not in first or line < first[name]):
+                    first[name] = line
+            continue
+        stack.extend(n.children)
+    return [[k, first[k]] for k in sorted(first)]
 
 
 def load_psr4(composer_text: str, base_dir: str = "") -> list[tuple[str, list[str]]]:

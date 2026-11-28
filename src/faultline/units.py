@@ -48,6 +48,7 @@ DI_ANNOTATIONS = {"Service", "Component", "Repository", "Controller", "RestContr
                   "RequestScoped", "Stateless", "Stateful"}
 TRIVIAL_STMT = re.compile(
     r"^(return\s+)?(this\.)?\w+(\s*=\s*\w+)?$"                    # return x / this.x = x
+    r"|^(return\s+)?\$this->\w+(\s*=\s*\$\w+)?$"                    # PHP: return $this->x / $this->x = $x
     r"|^return\s+Objects\.(hash|equals)\(.*\)$"                   # equals / hashCode helpers
     r"|^return\s+\"[^\"]*\"\s*\+.*$"                              # toString concatenation
     r"|^super\(.*\)$|^this\(.*\)$", re.S)
@@ -166,7 +167,7 @@ def java_static_utility(c: dict, lines: list[str] | None) -> bool:
     primary = next((t for t in c["types"] if t["name"] == c["name"]), None)
     if lines is None or primary is None or c["kind"] != "class" or DI_ANNOTATIONS & set(c["annotations"]):
         return False
-    methods = [m for m in primary["methods"] if m["name"] != c["name"]]
+    methods = [m for m in primary["methods"] if m["name"] not in (c["name"], "__construct")]
     if not methods or not all(re.search(r"\bstatic\b", _signature(lines, m)) for m in methods):
         return False
     src = "\n".join(lines)
@@ -190,7 +191,7 @@ def java_data_only(c: dict, lines: list[str] | None = None) -> bool:
     primary = next((t for t in c["types"] if t["name"] == c["name"]), None)
     if primary is None:
         return False
-    methods = [m for m in primary["methods"] if m["name"] != c["name"]]   # constructors excluded
+    methods = [m for m in primary["methods"] if m["name"] not in (c["name"], "__construct")]   # constructors excluded
     if c["name"].endswith(("Exception", "Error")) and not methods:
         return True   # exception carrying only constructor data: a contract type
     if not primary["fields"] or lines is None:

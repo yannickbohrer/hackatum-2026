@@ -470,7 +470,7 @@ def partition_graph(groups: dict[str, dict], m: dict, cfg: dict, rest: dict[tupl
                 continue   # the Java root package is the application shell: not a cross-module use (as analyze)
             cross += 1
             referenced.add(b)
-            if b in classes and a in classes and rule.violates(classes[a], classes[b]):
+            if a in classes and b in classes and rule.violates(classes[a], classes[b]):
                 breaks[cb].append((a, b, line))
     enforced = set(m.get("enforced", []))
     name_of = {**{k: v["name"] for k, v in classes.items()}, **{k: v["name"] for k, v in ts_files.items()}}
@@ -512,8 +512,8 @@ def partition_graph(groups: dict[str, dict], m: dict, cfg: dict, rest: dict[tupl
         tgt = Counter(classes[b]["name"] for _, b, _ in items)
         sub = Counter(classes[b]["subpackage"] or "(module root)" for _, b, _ in items)
         campaigns.append({
-            "id": f"camp:api:{nid[2:]}", "target_module": nid[2:],
-            "title": campaign_title(rule, nid[2:]), "violations": len(items),
+            "id": f"camp:{rule.campaign[0]}:{nid[2:]}", "target_module": nid[2:],
+            "title": rule.campaign[1].format(target=nid[2:]), "violations": len(items),
             "enforced": by_id[nid]["has_rule_test"], "source_modules": len(src),
             "top_sources": [[k, v] for k, v in sorted(src.items(), key=lambda t: (-t[1], t[0]))[:5]],
             "top_targets": [[k, v] for k, v in sorted(tgt.items(), key=lambda t: (-t[1], t[0]))[:5]],
@@ -532,13 +532,6 @@ def partition_graph(groups: dict[str, dict], m: dict, cfg: dict, rest: dict[tupl
                    "back_edges": len(back), "cross_module_imports": cross,
                    "boundary_breaks": sum(len(v) for v in breaks.values())},
     }
-
-
-def campaign_title(rule, module: str) -> str:
-    """Campaign title per rule kind (text only, no judgment)."""
-    if rule.kind == "allowed_subpackages":
-        return f"Put {module} behind its api package"
-    return f"Rule breaks into {module} ({rule.kind})"
 
 
 def _node_evidence(nid, brk, fin, fout, imports, classes, ts_files) -> dict:
