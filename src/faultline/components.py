@@ -20,6 +20,7 @@ Facts only: no thresholds decide anything. `max_listed` only caps how many mispl
 
 from __future__ import annotations
 
+import hashlib
 import posixpath
 from collections import Counter, defaultdict
 from pathlib import Path
@@ -29,13 +30,25 @@ from . import deploy, units
 RESOLUTION = 1.0          # provisional Louvain resolution (ADR 0011: parameters reviewed with the team)
 MAX_LISTED = 50           # listing cap for misplaced entities (display only, totals always reported)
 MAX_PASSES = 50
+LENS_RUNS = 10            # K deterministic node orders for lens support (salts 0..K-1)
+SAMPLES = 5               # sample import lines per evidence item (display only)
 
 
 # ---- deterministic Louvain ------------------------------------------------------------------------
 
+def order_key(salt: int | None):
+    """Sort key for a node order: None = plain sorted order (the base run); an int salt orders by
+    sha1(f"{salt}|{id}"), a fixed, reproducible permutation (lens support runs)."""
+    if salt is None:
+        return None
+    return lambda x: hashlib.sha1(f"{salt}|{x}".encode()).hexdigest()
+
+
 def _local_moving(nodes: list[str], adj: dict[str, dict[str, float]], labels: dict[str, str],
-                  resolution: float) -> bool:
-    """One Louvain phase: move nodes between communities while modularity improves. Returns True if moved."""
+                  resolution: float, key=None) -> bool:
+    """One Louvain phase: move nodes between communities while modularity improves. Returns True if moved.
+    Nodes are visited in the given order; candidate communities in `key` order (ties → current community,
+    then the first candidate in that order)."""
     deg = {n: sum(adj[n].values()) + adj[n].get(n, 0.0) for n in nodes}   # self-loop counted twice
     two_m = sum(deg.values())
     if two_m == 0:
@@ -55,7 +68,7 @@ def _local_moving(nodes: list[str], adj: dict[str, dict[str, float]], labels: di
                     links[labels[nb]] += w
             tot[own] -= k
             best, best_gain = own, links.get(own, 0.0) - resolution * tot[own] * k / two_m
-            for c in sorted(links):
+            for c in sorted(links, key=key):
                 if c == own:
                     continue
                 gain = links[c] - resolution * tot[c] * k / two_m
@@ -85,9 +98,11 @@ def _aggregate(nodes: list[str], adj: dict[str, dict[str, float]], labels: dict[
 
 
 def louvain(nodes: list[str], edges: dict[tuple[str, str], float], initial: dict[str, str],
-            resolution: float = RESOLUTION) -> tuple[dict[str, str], int]:
-    """Deterministic multi-level Louvain seeded with `initial` labels. Returns (original node → label, levels)."""
-    nodes = sorted(nodes)
+            resolution: float = RESOLUTION, salt: int | None = None) -> tuple[dict[str, str], int]:
+    """Deterministic multi-level Louvain seeded with `initial` labels. Returns (original node → label, levels).
+    `salt` picks the node order on every level (see `order_key`); the default is the sorted order."""
+    key = order_key(salt)
+    nodes = sorted(nodes, key=key)
     adj: dict[str, dict[str, float]] = {n: {} for n in nodes}
     for (a, b), w in sorted(edges.items()):
         if w <= 0:
@@ -102,13 +117,13 @@ def louvain(nodes: list[str], edges: dict[tuple[str, str], float], initial: dict
     cur_nodes, cur_adj, levels = nodes, adj, 0
     while True:
         levels += 1
-        _local_moving(cur_nodes, cur_adj, labels, resolution)
+        _local_moving(cur_nodes, cur_adj, labels, resolution, key)
         node_of = {o: labels[node_of[o]] for o in nodes}
         groups = sorted(set(labels.values()))
         if len(groups) == len(cur_nodes) or levels >= MAX_PASSES:
             break                                    # nothing merged on this level
         cur_adj = _aggregate(cur_nodes, cur_adj, labels)
-        cur_nodes = groups
+        cur_nodes = sorted(groups, key=key)
         labels = {g: g for g in groups}
     return node_of, levels
 
@@ -187,8 +202,8 @@ def _owner(path: str, arts: list[dict]) -> str | None:
     return best
 
 
-def _cluster_artifact(art: dict, ents: dict[str, dict], edges: dict[tuple[str, str], int],
-                      shared: dict[str, str], resolution: float, max_listed: int) -> dict:
+def _artifact_graph(ents: dict[str, dict], edges: dict[tuple[str, str], int], shared: dict[str, str]):
+    """Clustering graph of one artifact: (ids, folder, undirected behaviour graph, directed edge kinds)."""
     ids = sorted(ents)
     folder = {e: ents[e]["module"] for e in ids}
     graph = defaultdict(float)
@@ -201,7 +216,13 @@ def _cluster_artifact(art: dict, ents: dict[str, dict], edges: dict[tuple[str, s
             key = (a, b) if a < b else (b, a)
             graph[key] += 1.0
         kinds[(a, b)][kind] += 1
-    labels, levels = louvain(ids, dict(graph), connected_seed(ids, dict(graph), folder), resolution)
+    return ids, folder, dict(graph), kinds
+
+
+def _cluster_artifact(art: dict, ents: dict[str, dict], edges: dict[tuple[str, str], int],
+                      shared: dict[str, str], resolution: float, max_listed: int) -> dict:
+    ids, folder, graph, kinds = _artifact_graph(ents, edges, shared)
+    labels, levels = louvain(ids, graph, connected_seed(ids, graph, folder), resolution)
 
     # components named by dominant folder; several communities with the same dominant folder get #2, #3 …
     comm_members = defaultdict(list)
@@ -535,3 +556,218 @@ def module_map(m: dict, unit_view: dict, cfg: dict, rest: dict, shared: dict[str
     groups = declared_groups(m, unit_view)
     entity_node = {e: nid for nid, g in groups.items() for e in g["members"]}
     return partition_graph(groups, {**m, "_shared_kinds": shared}, cfg, rest_pairs(entity_node, rest))
+
+
+# ---- clustering lens (ADR 0018): fused / split / misplaced declared modules, with support -------------
+
+def _fid(kind: str, *parts: str) -> str:
+    return f"lens:{kind}:" + hashlib.sha1("|".join(parts).encode()).hexdigest()[:12]
+
+
+def _lens_name(nid: str) -> str:
+    return nid[2:] if nid.startswith("m:") else nid
+
+
+def _plural(cnt: Counter) -> str:
+    return sorted(cnt.items(), key=lambda t: (-t[1], t[0]))[0][0]
+
+
+def _run_facts(ids: list[str], node: dict[str, str], labels: dict[str, str]) -> dict:
+    """Declared-module view of one partition: home (plurality cluster) of every module, the modules homed in
+    each cluster, the dominant module of each cluster, and the clusters a module dominates."""
+    by_mod: dict[str, Counter] = defaultdict(Counter)
+    by_clu: dict[str, Counter] = defaultdict(Counter)
+    for e in ids:
+        by_mod[node[e]][labels[e]] += 1
+        by_clu[labels[e]][node[e]] += 1
+    home = {x: _plural(c) for x, c in by_mod.items()}
+    homed = defaultdict(list)
+    for x in sorted(home):
+        homed[home[x]].append(x)
+    dominated = defaultdict(list)
+    for c in sorted(by_clu):
+        dominated[_plural(by_clu[c])].append(c)
+    return {"home": home, "homed": homed, "dominated": dominated, "by_mod": by_mod, "by_clu": by_clu}
+
+
+def _samples(items: list[tuple[str, str, int]], file_of) -> list[dict]:
+    return [{"entity": a, "file": file_of(a), "line": line, "target": b} for a, b, line in items[:SAMPLES]]
+
+
+def _fused_fact(artifact, c, mem, pair_lines, medges, mnodes, bf, rf, sup, file_of) -> dict:
+    pairs = []
+    for i, x in enumerate(mem):
+        for y in mem[i + 1:]:
+            xy, yx = pair_lines.get((x, y), []), pair_lines.get((y, x), [])
+            wxy, mxy = medges.get((x, y), (0, {}))
+            wyx, myx = medges.get((y, x), (0, {}))
+            if not (xy or yx or wxy or wyx):
+                continue
+            pairs.append({"a": x, "b": y,
+                          "behaviour_a_to_b": len(xy), "behaviour_b_to_a": len(yx),
+                          "imports_a_to_b": wxy, "imports_b_to_a": wyx,
+                          "breaks_a_to_b": mxy.get("breaks", 0), "breaks_b_to_a": myx.get("breaks", 0),
+                          "samples_a_to_b": _samples(xy, file_of), "samples_b_to_a": _samples(yx, file_of)})
+    sccs = {mnodes.get(x, {}).get("scc") for x in mem}
+    return {
+        "id": _fid("fused", artifact, *mem), "name": " + ".join(_lens_name(x) for x in mem),
+        "modules": mem,
+        "sizes": [[x, bf["by_mod"][x][c], sum(bf["by_mod"][x].values())] for x in mem],
+        "behaviour_edges_between": sum(p["behaviour_a_to_b"] + p["behaviour_b_to_a"] for p in pairs),
+        "boundary_breaks_between": sum(p["breaks_a_to_b"] + p["breaks_b_to_a"] for p in pairs),
+        "same_scc": len(sccs) == 1 and None not in sccs, "pairs": pairs,
+        "support": sup(lambda i: len({rf[i]["home"][x] for x in mem}) == 1)}
+
+
+def lens(comp_view: dict, module_map: dict, m: dict, shared: dict[str, str], resolution: float = RESOLUTION,
+         k: int = LENS_RUNS, max_listed: int = MAX_LISTED) -> dict:
+    """The clustering read against the declared modules (ADR 0018). Facts only, per clustered artifact.
+
+    Inputs: `comp_view` from `build` (which artifacts are clustered and their entities), `module_map` from
+    `module_map` (entity → declared module node, edge breaks, cycles), the model `m` and the shared-code kinds.
+    The base run is the Louvain of `build` (sorted node order); K support runs repeat it with node orders
+    sha1(f"{salt}|{id}"), salts 0..K-1, same seed and graph. A module's *home* in a run is the cluster holding
+    the plurality of its members in the artifact (ties → smallest cluster label).
+
+    - fused: ≥2 declared modules with the same home that are connected by behaviour edges among themselves
+      (a home shared only through third parties is listed under `co_clustered_without_edges`). Evidence: behaviour import edges between every ordered
+      pair of members (count + sample lines), all import weights and boundary breaks between them (module_map
+      edges), and whether all members lie in one cycle (module_map `scc`).
+    - split: a declared module that is the dominant module (plurality) of ≥2 clusters, i.e. it falls into
+      several parts of its own. Evidence: every cluster holding its members, with sizes and the modules homed
+      there, and its behaviour edges inside each part versus between parts.
+    - misplaced: an entity whose cluster is not its module's home and not dominated by its own module (that
+      would be a part of a split). Evidence: behaviour links to its cluster and
+      to its module's home, the modules homed in its cluster (the modules it is pulled towards), and its
+      behaviour links per declared module.
+    - support: share of the K runs in which the same fact holds (fused: all members share one home; split:
+      the module again dominates ≥2 clusters; misplaced: the entity again sits outside its module's home and its parts).
+    - stability: mean pairwise adjusted Rand index of the K runs, and each run's ARI against the base run.
+
+    Facts are named by member modules only (never by a dominant folder) and carry stable ids
+    `lens:<kind>:<sha1>[:12]`. `max_listed` caps only the listed misplaced entities (total always given)."""
+    classes, ts_files = m["classes"], m["ts_files"]
+    node = module_map["entity_node"]
+    mnodes = {n["id"]: n for n in module_map["nodes"]}
+    medges = {(a, b): (w, meta) for a, b, w, meta in module_map["edges"] if meta["kind"] == "imports"}
+    file_of = lambda e: (classes.get(e) or ts_files.get(e) or {}).get("file")
+    edges = {**m["class_edges"], **m["ts_edges"]}
+    out = []
+    for art in comp_view["per_artifact"]:
+        members = sorted(e for c in art["components"] for e in c["members"])
+        ents = {e: classes.get(e) or ts_files[e] for e in members}
+        ids, folder, graph, _ = _artifact_graph(ents, edges, shared)
+        seed = connected_seed(ids, graph, folder)
+        base, _ = louvain(ids, graph, seed, resolution)
+        runs = [louvain(ids, graph, seed, resolution, salt=s)[0] for s in range(k)]
+        bf, rf = _run_facts(ids, node, base), [_run_facts(ids, node, r) for r in runs]
+        sup = lambda pred: round(sum(1 for i in range(k) if pred(i)) / k, 4) if k else 1.0
+
+        # behaviour import lines between declared modules, and per entity behaviour links
+        pair_lines: dict[tuple[str, str], list] = defaultdict(list)
+        inner: dict[str, list] = defaultdict(list)
+        for (a, b), line in sorted(edges.items()):
+            if a not in ents or b not in ents or a == b or shared.get(b, "behaviour") != "behaviour":
+                continue
+            if node[a] != node[b]:
+                pair_lines[(node[a], node[b])].append((a, b, line))
+            else:
+                inner[node[a]].append((a, b))
+        nbr: dict[str, Counter] = defaultdict(Counter)
+        for (a, b), w in graph.items():
+            nbr[a][b] += w
+            nbr[b][a] += w
+
+        fused, unconnected = [], []
+        for c in sorted(bf["homed"]):
+            homed = bf["homed"][c]
+            if len(homed) < 2:
+                continue
+            # a fused fact needs its members connected by behaviour edges among themselves; modules that only
+            # share a cluster through third parties are listed as co-clustered without edges, never as fused
+            adj = defaultdict(set)
+            for i, x in enumerate(homed):
+                for y in homed[i + 1:]:
+                    if pair_lines.get((x, y)) or pair_lines.get((y, x)):
+                        adj[x].add(y)
+                        adj[y].add(x)
+            groups, seen = [], set()
+            for x in homed:
+                if x in seen:
+                    continue
+                stack, comp = [x], []
+                seen.add(x)
+                while stack:
+                    v = stack.pop()
+                    comp.append(v)
+                    for w in sorted(adj[v]):
+                        if w not in seen:
+                            seen.add(w)
+                            stack.append(w)
+                groups.append(sorted(comp))
+            alone = sorted(g[0] for g in groups if len(g) == 1)
+            if alone:
+                unconnected.append({"modules": alone, "cluster_modules": homed})
+            for mem in (g for g in groups if len(g) > 1):
+                fused.append(_fused_fact(art["artifact"], c, mem, pair_lines, medges, mnodes, bf, rf, sup, file_of))
+
+        split = []
+        for x in sorted(bf["dominated"]):
+            if len(bf["dominated"][x]) < 2:
+                continue
+            parts_of = {e: base[e] for e in ids if node[e] == x}
+            parts = []
+            for c in sorted(bf["by_mod"][x], key=lambda c: (-bf["by_mod"][x][c], c)):
+                parts.append({"size": bf["by_mod"][x][c], "cluster_size": sum(bf["by_clu"][c].values()),
+                              "dominated_by_module": c in bf["dominated"][x],
+                              "modules_homed_there": bf["homed"].get(c, []),
+                              "edges_inside": sum(1 for a, b in inner[x] if parts_of[a] == parts_of[b] == c)})
+            split.append({
+                "id": _fid("split", art["artifact"], x), "name": _lens_name(x), "module": x,
+                "size": sum(bf["by_mod"][x].values()), "parts": parts,
+                "edges_inside_parts": sum(1 for a, b in inner[x] if parts_of[a] == parts_of[b]),
+                "edges_between_parts": sum(1 for a, b in inner[x] if parts_of[a] != parts_of[b]),
+                "support": sup(lambda i, x=x: len(rf[i]["dominated"].get(x, [])) >= 2)})
+
+        misplaced = []
+        for e in ids:
+            x, c = node[e], base[e]
+            h = bf["home"][x]
+            if c == h or c in bf["dominated"].get(x, ()):
+                continue        # at home, or in a part of its own module (a split, not a misplacement)
+            towards = [y for y in bf["homed"].get(c, []) if y != x] or [_plural(bf["by_clu"][c])]
+            by_mod = Counter()
+            for o, w in nbr[e].items():
+                by_mod[node[o]] += w
+            misplaced.append({
+                "id": _fid("misplaced", art["artifact"], e), "entity": e, "file": file_of(e), "module": x,
+                "towards": towards, "name": f"{_lens_name(x)} → " + " + ".join(_lens_name(y) for y in towards),
+                "evidence": {"links_to_cluster": sum(w for o, w in nbr[e].items() if base[o] == c),
+                             "links_to_module_home": sum(w for o, w in nbr[e].items() if base[o] == h),
+                             "links_by_module": [[y, n] for y, n in sorted(by_mod.items(),
+                                                                           key=lambda t: (-t[1], t[0]))[:SAMPLES]]},
+                "support": sup(lambda i, e=e, x=x: runs[i][e] != rf[i]["home"][x]
+                                                    and runs[i][e] not in rf[i]["dominated"].get(x, ()))})
+        misplaced.sort(key=lambda d: (-(d["evidence"]["links_to_cluster"] - d["evidence"]["links_to_module_home"]),
+                                      d["entity"]))
+
+        decl = {e: node[e] for e in ids}
+        aris = [adjusted_rand_index(runs[i], runs[j]) for i in range(k) for j in range(i + 1, k)]
+        in_home = sum(1 for e in ids if base[e] == bf["home"][node[e]])
+        out.append({
+            "artifact": art["artifact"], "entities": len(ids), "clustering_edges": len(graph),
+            "clusters": len(bf["by_clu"]), "declared_modules": len(bf["by_mod"]),
+            "agreement": {"adjusted_rand_index": adjusted_rand_index(decl, base),
+                          "share_in_module_home": round(in_home / len(ids), 4) if ids else 1.0},
+            "stability": {"runs": k, "mean_pairwise_ari": round(sum(aris) / len(aris), 4) if aris else 1.0,
+                          "ari_vs_base": [adjusted_rand_index(base, r) for r in runs]},
+            "fused": fused, "co_clustered_without_edges": unconnected, "split": split, "misplaced": misplaced[:max_listed],
+            "misplaced_total": len(misplaced),
+            "counts": {"fused": len(fused), "split": len(split), "misplaced": len(misplaced)}})
+    return {"method": {"base": "louvain of components.build (sorted node order), seeded with declared folders",
+                       "support_runs": k, "support_orders": "nodes sorted by sha1(f'{salt}|{id}'), salts 0..K-1",
+                       "support_measures": "sensitivity to node order only; every run starts from the same "
+                                           "declared-folder seed, which biases runs towards the declared modules",
+                       "resolution": resolution, "home": "cluster holding the plurality of a module's members",
+                       "max_listed_misplaced": max_listed, "listing_cap_is_display_only": True},
+            "per_artifact": out}

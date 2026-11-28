@@ -271,7 +271,39 @@ def build_report(analysis: dict, analysis_sha256: str, run_meta: dict, worktree:
         "ranking": {"mock": True, "note": MOCK_NOTE},
         "units": analysis.get("units"),
         "components": analysis.get("components"),
+        "features": analysis.get("features"),
+        "lens": {k: v for k, v in (analysis.get("lens") or {}).items() if k != "per_artifact"} | {
+            "stability": {a["artifact"]: a["stability"] for a in (analysis.get("lens") or {}).get("per_artifact", [])},
+            "misplaced": {a["artifact"]: {"total": a["misplaced_total"], "listed": a["misplaced"]}
+                          for a in (analysis.get("lens") or {}).get("per_artifact", [])}},
+        "lens_findings": lens_findings(analysis, worktree),
     }
+
+
+def lens_findings(analysis: dict, worktree: Path | None, max_lines: int = 60) -> list[dict]:
+    """Lens facts (ADR 0018) as findings for the report: fused and split facts of every clustered artifact, with
+    their support and code snippets at the sampled import lines. MOCK order (no ranking designed yet, ADR 0009):
+    support first, then behaviour edges between the members, then id."""
+    out = []
+    for art in (analysis.get("lens") or {}).get("per_artifact", []):
+        for kind in ("fused", "split"):
+            for f in art.get(kind, []):
+                samples = [x for p in f.get("pairs", []) for k in ("samples_a_to_b", "samples_b_to_a")
+                           for x in p.get(k, [])][:4]
+                out.append({"id": f["id"], "kind": kind, "name": f["name"], "artifact": art["artifact"],
+                            "modules": f.get("modules") or [f.get("module")], "support": f["support"],
+                            "facts": {k: f[k] for k in ("behaviour_edges_between", "boundary_breaks_between",
+                                                        "same_scc", "edges_inside_parts", "edges_between_parts")
+                                      if k in f},
+                            "detail": f, "mock": True,
+                            "_ranges": [(x["file"], max(1, x["line"] - 2), x["line"] + 2,
+                                         f"{x['entity']} imports {x['target']}") for x in samples if x.get("file")]})
+    out.sort(key=lambda f: (-f["support"], -f["facts"].get("behaviour_edges_between", 0), f["id"]))
+    for f in out:
+        r = f.pop("_ranges")
+        if worktree is not None and r:
+            f["snippets"] = snippets(r, worktree, analysis["repo"]["sha"], analysis["repo"]["github"], max_lines)
+    return out
 
 
 def write_report(out_dir: Path, worktree: Path | None, weights: dict | None = None) -> Path:

@@ -6,7 +6,7 @@ import math
 from collections import Counter, defaultdict
 from pathlib import Path
 
-from . import components, deploy, facts_extra, frameworks, gitlog, graphalgo, model, ts_cohesion, units
+from . import components, deploy, features, facts_extra, frameworks, gitlog, graphalgo, model, ts_cohesion, units
 
 SCHEMA = "faultline.analysis/3"   # /3: facts only, no findings/percentiles/scores (ADR 0009)
 
@@ -42,6 +42,8 @@ def analyze_snapshot(cfg: dict, weights: dict, worktree: Path, git_dir: Path, sh
     fx["lcom4_ts"] = ts_cohesion.build(m, worktree)   # drill-down evidence only (ADR 0015)
     comp_view["client_server_pairs"] = components.client_server_pairs(comp_view, fx["rest"], m)
     mmap = components.module_map(m, unit_view, cfg, fx["rest"], shared)   # the map: declared modules (ADR 0018)
+    feats = features.build(mmap, unit_view, fx["rest"], cfg)            # roles + cross-tier features (ADR 0018)
+    lens = components.lens(comp_view, mmap, m, shared)                  # clustering lens: fused/split/misplaced
     back_set = set(back)
     layer = graphalgo.layers(mods, mweights, back)
 
@@ -248,6 +250,8 @@ def analyze_snapshot(cfg: dict, weights: dict, worktree: Path, git_dir: Path, sh
         "units": unit_view,
         "components": comp_view,
         "module_map": mmap,
+        "features": feats,
+        "lens": lens,
         "facts_extra": fx,
         "rules": {"source": cfg.get("rules", {}).get("kind"), "allowed": sorted(allowed), "enforced": m["enforced"]},
         "modules": modules_out,

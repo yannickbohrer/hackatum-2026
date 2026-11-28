@@ -45,6 +45,8 @@ artemis:
     - "deployment/docker/oidc-test*"
     - "gradle/test.gradle"
     - "skills/*"
+    # generated OpenAPI client (gradle/openapi.gradle, .openapi-generator-ignore): generated code, not product design
+    - "src/main/webapp/app/openapi/*"
     # exercise starter code per programming language (student templates, not Artemis itself); the server's own
     # templates (account, mail, error.html, dataexport, …) stay product code
     - "src/main/resources/templates/assembler/*"
