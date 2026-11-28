@@ -236,7 +236,10 @@ def explain(out_dir: Path, top: int = 5) -> dict:
     def judge(f):
         payload = judge_input(f, modules)
         prompt = JUDGE_PROMPT.format(repo=repo, payload=json.dumps(payload, indent=1, ensure_ascii=False))
-        out, key = llm.cached_complete("judge_finding", JUDGE_VERSION, prompt, payload, JUDGE_SCHEMA, stats, stub_judge)
+        try:
+            out, key = llm.cached_complete("judge_finding", JUDGE_VERSION, prompt, payload, JUDGE_SCHEMA, stats, stub_judge)
+        except Exception as e:  # LLM unavailable: no judgment, nothing cached, retried next run
+            return f["id"], {}, [f"llm error: {e}"], {"total": 0, "verified": 0}
         j = copy.deepcopy(out)
         errs, cstats = validate_judgment(j, payload, modules)
         j.update({"model": model, "prompt_version": JUDGE_VERSION, "cache_key": f"sha256:{key}"})
@@ -245,7 +248,10 @@ def explain(out_dir: Path, top: int = 5) -> dict:
     def brief(m):
         payload = brief_input(m)
         prompt = BRIEF_PROMPT.format(repo=repo, payload=json.dumps(payload, indent=1, ensure_ascii=False))
-        out, key = llm.cached_complete("module_brief", BRIEF_VERSION, prompt, payload, BRIEF_SCHEMA, stats, stub_brief)
+        try:
+            out, key = llm.cached_complete("module_brief", BRIEF_VERSION, prompt, payload, BRIEF_SCHEMA, stats, stub_brief)
+        except Exception as e:
+            return m["id"], {}, [f"llm error: {e}"]
         return m["id"], out, validate_brief(out, payload)
 
     targets = analysis["findings"][:top]
