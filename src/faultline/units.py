@@ -95,7 +95,7 @@ def _roots(u: dict) -> list[str]:
     return [u["root"] or "."]
 
 
-def artifacts(deployables: dict, product_files: list[str], worktree: Path):
+def artifacts(deployables: dict, product_files: list[str], worktree: Path, repo_name: str | None = None):
     build = deployables["build"]
     angular = [u for u in build if u["kind"] == "angular"]
     angular_roots = {u["root"] for u in angular}
@@ -138,6 +138,19 @@ def artifacts(deployables: dict, product_files: list[str], worktree: Path):
         best = owner_of(f, arts)
         if best:
             owner[f] = best
+    # Legacy / manifest-less root apps (e.g. WordPress with index.php and no root composer.json):
+    # if substantial product code is unassigned and no root server artifact exists, synthesize one.
+    unassigned_code = [f for f in product_files if f not in owner and posixpath.splitext(f)[1] in CODE_EXT]
+    has_root_server = any(a["root"] == "" and a["runtime"] == "server" for a in arts)
+    if not has_root_server and ("index.php" in fileset or len(unassigned_code) >= 50):
+        rname = repo_name or "app"
+        root_art = {"id": f"art:repo:{rname}", "name": rname, "kind": "repo", "build": [],
+                    "type": "executable", "runtime": "server", "root": "", "source_roots": ["."],
+                    "_unit": {"kind": "repo", "external_deps": [], "plugins": []}, "_npm": None}
+        arts.append(root_art)
+        for f in product_files:
+            if f not in owner:
+                owner[f] = root_art["id"]
     by_art = defaultdict(list)
     for f, a in sorted(owner.items()):
         by_art[a].append(f)
@@ -599,7 +612,7 @@ def mark_services(deployables: dict, arts: list[dict], cands: list[dict], produc
 def build(cfg: dict, deployables: dict, m: dict, worktree: Path, detected: list[dict] | None = None) -> dict:
     globs = deployables["non_product_globs"]
     product = [f for f in m["files"] if not deploy.non_product(f, globs)]
-    arts, owner, unassigned = artifacts(deployables, product, worktree)
+    arts, owner, unassigned = artifacts(deployables, product, worktree, repo_name=cfg.get("name"))
     cands, members, files_of, stats = candidates(cfg, deployables, arts, owner, m, worktree, product)
     attach_frameworks(cands, files_of, detected or [])
     return {
