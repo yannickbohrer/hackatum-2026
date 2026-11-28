@@ -9,7 +9,6 @@ import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import { ScrollArea } from "@/components/ui/scroll-area"
-import { Separator } from "@/components/ui/separator"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { fmt } from "@/lib/format"
 import { cn } from "@/lib/utils"
@@ -104,55 +103,70 @@ export function ModuleDetail({
   const roleBrief = report.module_roles[mod.id]
 
   return (
-    <div className="flex flex-col gap-6">
-      <div className="flex flex-col gap-3">
-        <Button variant="ghost" size="sm" onClick={onBack} className="-ml-2.5 w-fit text-muted-foreground">
-          <ArrowLeft className="size-3.5" />
-          Back to {backLabel}
-        </Button>
+    <div className="flex flex-col gap-8">
+      {/* Tier 1: Module Overview Hero */}
+      <section className="rounded-xl border border-border border-l-4 border-l-[#022D94] bg-card p-6 shadow-xs dark:border-l-[#3B82F6]">
+        <div className="flex flex-col gap-3">
+          <Button variant="ghost" size="sm" onClick={onBack} className="-ml-2.5 -mt-1 w-fit text-muted-foreground">
+            <ArrowLeft className="size-3.5" />
+            Back to {backLabel}
+          </Button>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <h1 className="text-2xl font-bold tracking-tight text-[#022D94] dark:text-white">{mod.name}</h1>
-          <Badge variant="secondary" className="font-mono">
-            L{mod.layer}
-          </Badge>
-          {mod.in_largest_scc && (
-            <Badge variant="destructive" className="font-mono uppercase">
-              cycle
+          <div className="flex flex-wrap items-center gap-2.5">
+            <h1 className="text-3xl font-bold tracking-tight text-[#022D94] dark:text-white">{mod.name}</h1>
+            <Badge variant="secondary" className="font-mono">
+              L{mod.layer}
             </Badge>
-          )}
-          {mod.has_rule_test && (
-            <Badge variant="outline" className="border-emerald-500/30 font-mono text-emerald-700 uppercase dark:text-emerald-300">
-              rule test
-            </Badge>
-          )}
+            {mod.in_largest_scc && (
+              <Badge variant="destructive" className="font-mono uppercase">
+                cycle
+              </Badge>
+            )}
+            {mod.has_rule_test && (
+              <Badge variant="outline" className="border-emerald-500/30 font-mono text-emerald-700 uppercase dark:text-emerald-300">
+                rule test
+              </Badge>
+            )}
+          </div>
+
+          {roleBrief && <p className="max-w-3xl text-sm leading-relaxed text-muted-foreground">{roleBrief}</p>}
         </div>
 
-        {roleBrief && <p className="max-w-3xl text-sm leading-relaxed text-muted-foreground">{roleBrief}</p>}
-      </div>
+        {/* Key stats integrated into hero */}
+        <dl className="mt-5 grid grid-cols-3 gap-3 border-t border-border pt-5 sm:grid-cols-6">
+          <Stat label="LOC" value={fmt(mod.loc)} />
+          <Stat label="Classes" value={fmt(mod.classes)} />
+          <Stat label="Incoming" value={String(mod.fan_in_modules)} />
+          <Stat label="Outgoing" value={String(mod.fan_out_modules)} />
+          <Stat label="Exposure" value={`${Math.round(mod.exposure * 100)}%`} />
+          <Stat label="Breaks in" value={fmt(mod.boundary_breaks_in)} warn={mod.boundary_breaks_in >= config.highBreaksThreshold} />
+        </dl>
+      </section>
 
-      {/* Key stats */}
-      <dl className="grid grid-cols-3 gap-3 sm:grid-cols-6">
-        <Stat label="LOC" value={fmt(mod.loc)} />
-        <Stat label="Classes" value={fmt(mod.classes)} />
-        <Stat label="Incoming" value={String(mod.fan_in_modules)} />
-        <Stat label="Outgoing" value={String(mod.fan_out_modules)} />
-        <Stat label="Exposure" value={`${Math.round(mod.exposure * 100)}%`} />
-        <Stat label="Breaks in" value={fmt(mod.boundary_breaks_in)} warn={mod.boundary_breaks_in >= config.highBreaksThreshold} />
-      </dl>
-
-      {/* Selected Finding Detail on top */}
+      {/* Tier 2: Selected Finding Detail */}
       {activeFinding && (
-        <>
-          <section id="finding-detail" className="min-w-0 scroll-mt-20">
-            <FindingDetail finding={activeFinding} judgedTop={report.receipt.judged} />
-          </section>
-          <Separator />
-        </>
+        <section id="finding-detail" className="min-w-0 scroll-mt-20 rounded-xl border border-border bg-card p-6 shadow-xs">
+          <p className="mb-3 font-mono text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
+            Selected finding
+          </p>
+          <FindingDetail key={activeFinding.id} finding={activeFinding} judgedTop={report.receipt.judged} />
+        </section>
       )}
 
-      {/* Searchable Incoming, Outgoing, and Findings (Lists | Flow graph) */}
-      <Tabs defaultValue="lists" className="gap-3">
+      {/* Tier 3: Module Dependencies & All Findings */}
+      <section className="flex flex-col gap-3">
+        <div className="flex flex-wrap items-end justify-between gap-3">
+          <div>
+            <h2 className="text-base font-bold tracking-tight text-[#022D94] dark:text-white">
+              Dependencies &amp; Findings
+            </h2>
+            <p className="text-xs text-muted-foreground">
+              Explore incoming/outgoing modules or select another finding in {mod.name}
+            </p>
+          </div>
+        </div>
+
+        <Tabs defaultValue="lists" className="gap-3">
         <TabsList>
           <TabsTrigger value="lists" className="text-xs">
             Lists
@@ -244,20 +258,19 @@ export function ModuleDetail({
           />
         </TabsContent>
       </Tabs>
+      </section>
     </div>
   )
 }
 
 function Stat({ label, value, warn }: { label: string; value: string; warn?: boolean }) {
   return (
-    <Card size="sm">
-      <CardContent className="py-0.5">
-        <dt className="text-[11px] text-muted-foreground">{label}</dt>
-        <dd className={cn("mt-1 font-mono text-lg font-semibold", warn ? "text-amber-600 dark:text-amber-300" : "text-foreground")}>
-          {value}
-        </dd>
-      </CardContent>
-    </Card>
+    <div className="rounded-lg border border-border/70 bg-muted/40 px-3 py-2.5">
+      <dt className="font-mono text-[10px] uppercase tracking-wider text-muted-foreground">{label}</dt>
+      <dd className={cn("mt-1 font-mono text-xl font-bold tracking-tight", warn ? "text-amber-600 dark:text-amber-300" : "text-foreground")}>
+        {value}
+      </dd>
+    </div>
   )
 }
 
