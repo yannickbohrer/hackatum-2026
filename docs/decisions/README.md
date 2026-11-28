@@ -11,3 +11,4 @@ Short ADRs: context, decision, consequences. Add a new numbered file instead of 
 | [0005](0005-llm-backend-and-validation.md) | LLM behind `complete(prompt, schema)`, cached and validated | Accepted |
 | [0006](0006-web-stack.md) | Web: Vite + React with Magic UI and Aceternity, dist committed | Accepted |
 | [0007](0007-module-map-layout.md) | Module map: heaviest back-edges, banded layers, barycenter order | Accepted |
+| [0008](0008-challenge-scope.md) | Challenge scope: Nextcloud + OSM, report as app page, bonus if time, Gemini, functionality first | Accepted |
