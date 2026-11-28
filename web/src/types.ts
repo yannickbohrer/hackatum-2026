@@ -143,24 +143,26 @@ export interface Report {
 }
 
 export type EdgeMode = "back" | "breaks" | "all"
-export type TimelineDuration = "90d" | "6m" | "1y" | "2y" | "all"
-export type TimelineGranularity = "monthly" | "quarterly" | "release"
+export type TimelineMode = "date_range" | "commits"
 
 export interface UiConfig {
+  // Analysis target & timeline
+  repo: string
+  timelineMode: TimelineMode
+  startDate: string // YYYY-MM-DD
+  endDate: string // YYYY-MM-DD
+  lastCommits: number
+
   // Graph & module filters
   edgeMode: EdgeMode
-  edgeLimit: number // Infinity for all
+  edgeLimit: number
   minEdgeWeight: number
   cycleOnly: boolean
   hideIsolated: boolean
   dimensionFilter: "all" | Dimension
 
-  // Visual highlight thresholds (never mutate deterministic facts)
+  // Visual highlight thresholds
   highBreaksThreshold: number
-  highExposureThreshold: number // 0..100 percent
+  highExposureThreshold: number
   highFanInThreshold: number
-
-  // Timeline configuration (ready for multi-snapshot scrubbing)
-  timelineDuration: TimelineDuration
-  timelineGranularity: TimelineGranularity
 }

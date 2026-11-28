@@ -1,6 +1,13 @@
 import type { Module, UiConfig } from "@/types"
 
+export const REPOS = ["artemis", "nextcloud", "openstreetmap"] as const
+
 export const DEFAULT_CONFIG: UiConfig = {
+  repo: "artemis",
+  timelineMode: "date_range",
+  startDate: "2025-03-01",
+  endDate: "2026-03-01",
+  lastCommits: 100,
   edgeMode: "back",
   edgeLimit: 12,
   minEdgeWeight: 1,
@@ -10,16 +17,6 @@ export const DEFAULT_CONFIG: UiConfig = {
   highBreaksThreshold: 50,
   highExposureThreshold: 40,
   highFanInThreshold: 12,
-  timelineDuration: "1y",
-  timelineGranularity: "quarterly",
-}
-
-export const TIMELINE_DURATION_LABELS: Record<UiConfig["timelineDuration"], string> = {
-  "90d": "Last 90 days",
-  "6m": "Last 6 months",
-  "1y": "Last 1 year",
-  "2y": "Last 2 years",
-  all: "Full repo history",
 }
 
 export function moduleAlerts(m: Module, cfg: UiConfig): string[] {
@@ -37,6 +34,12 @@ export function moduleAlerts(m: Module, cfg: UiConfig): string[] {
   return alerts
 }
 
+export function formatTimelineSummary(cfg: UiConfig): string {
+  return cfg.timelineMode === "date_range"
+    ? `${cfg.startDate || "start"} → ${cfg.endDate || "end"}`
+    : `Last ${cfg.lastCommits} commits`
+}
+
 export function isConfigModified(cfg: UiConfig): boolean {
   return (
     cfg.edgeMode !== DEFAULT_CONFIG.edgeMode ||
@@ -47,8 +50,6 @@ export function isConfigModified(cfg: UiConfig): boolean {
     cfg.dimensionFilter !== DEFAULT_CONFIG.dimensionFilter ||
     cfg.highBreaksThreshold !== DEFAULT_CONFIG.highBreaksThreshold ||
     cfg.highExposureThreshold !== DEFAULT_CONFIG.highExposureThreshold ||
-    cfg.highFanInThreshold !== DEFAULT_CONFIG.highFanInThreshold ||
-    cfg.timelineDuration !== DEFAULT_CONFIG.timelineDuration ||
-    cfg.timelineGranularity !== DEFAULT_CONFIG.timelineGranularity
+    cfg.highFanInThreshold !== DEFAULT_CONFIG.highFanInThreshold
   )
 }

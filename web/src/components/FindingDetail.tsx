@@ -1,6 +1,5 @@
 import { ExternalLink } from "lucide-react"
 
-import { BorderBeam } from "@/components/ui/border-beam"
 import { CodeBlock } from "@/components/ui/code-block"
 import { DimensionPill, Pill } from "@/components/Pills"
 import { cn } from "@/lib/utils"
@@ -21,75 +20,66 @@ export function FindingDetail({ finding: f, judgedTop, onSelectModule }: Props) 
   const jump = (sid: string) => document.getElementById(`snip-${sid}`)?.scrollIntoView({ behavior: "smooth", block: "start" })
 
   return (
-    <article className="flex flex-col gap-6">
+    <article className="flex flex-col gap-5">
       <header>
-        <div className="flex flex-wrap items-center gap-2 text-sm text-zinc-400">
-          {f.rank !== undefined && <span className="font-mono">Finding #{f.rank}</span>}
+        <div className="flex flex-wrap items-center gap-2 text-xs text-zinc-400">
+          {f.rank !== undefined && <span className="font-mono">#{f.rank}</span>}
           <DimensionPill d={f.dimension} />
           {f.score !== undefined && (
-            <span>
-              score {f.score.toFixed(4)}
-              {f.convergence !== undefined ? ` · ${f.convergence} converging facts` : ""}
-            </span>
+            <span className="font-mono text-zinc-500">score {f.score.toFixed(4)}</span>
           )}
         </div>
-        <h3 className="mt-2 text-2xl font-semibold tracking-tight md:text-3xl">{f.entity.name}</h3>
+        <h3 className="mt-1.5 text-xl font-semibold tracking-tight">{f.entity.name}</h3>
         <div className="mt-1 flex flex-wrap items-center gap-2 font-mono text-xs text-zinc-500">
           <span className="break-all">{f.entity.file ?? `module ${f.entity.module}`}</span>
           {onSelectModule && f.entity.module && (
             <button
               onClick={() => onSelectModule(f.entity.module)}
-              className="rounded-md bg-white/[0.06] px-2 py-0.5 text-indigo-300 transition-colors hover:bg-indigo-500/20"
+              className="text-indigo-400 hover:text-indigo-300"
             >
-              module: {f.entity.module}
+              ({f.entity.module})
             </button>
           )}
         </div>
       </header>
 
-      <div className="grid gap-6 2xl:grid-cols-2">
-        <div className="flex flex-col gap-6">
-          {/* 1 · deterministic facts */}
-          <section className="relative overflow-hidden rounded-2xl border border-white/10 bg-black p-6">
-            <BorderBeam size={120} duration={9} colorFrom="#818cf8" colorTo="#f472b6" />
-            <h4 className="mb-4 text-xs font-medium uppercase tracking-widest text-zinc-500">Measured facts</h4>
-            <ul className="flex flex-col gap-4">
+      <div className="grid gap-5 2xl:grid-cols-2">
+        <div className="flex flex-col gap-5">
+          <section className="rounded-xl border border-white/[0.08] bg-zinc-900/40 p-5">
+            <h4 className="mb-3 text-[11px] font-medium uppercase tracking-wider text-zinc-500">Measured facts</h4>
+            <ul className="flex flex-col gap-3">
               {f.facts.map((x) => (
                 <li key={x.id} className={cn(x.converging === false && "opacity-50")}>
-                  <div className="flex items-baseline justify-between gap-4">
-                    <span className="text-[15px] text-zinc-100">{x.label}</span>
+                  <div className="flex items-baseline justify-between gap-4 text-sm">
+                    <span className="text-zinc-200">{x.label}</span>
                     <span className="shrink-0 font-mono text-xs text-zinc-500">
-                      {x.id}
-                      {x.pct !== undefined ? ` · ${pct(x.pct)}` : ""}
+                      {x.pct !== undefined ? pct(x.pct) : x.value}
                     </span>
                   </div>
                   {x.pct !== undefined && (
-                    <div className="relative mt-2 h-1.5 rounded-full bg-white/10">
+                    <div className="relative mt-1.5 h-1 rounded-full bg-white/10">
                       <div
                         className={cn("h-full rounded-full", x.converging !== false ? "bg-indigo-400" : "bg-zinc-600")}
                         style={{ width: `${x.pct * 100}%` }}
                       />
-                      <span className="absolute -top-1 left-[90%] h-3.5 w-px bg-zinc-400" />
                     </div>
                   )}
                 </li>
               ))}
             </ul>
-            {f.downweight && <p className="mt-4 text-sm text-amber-300/80">Downweighted: {f.downweight}</p>}
+            {f.downweight && <p className="mt-3 text-xs text-amber-300/80">Downweighted: {f.downweight}</p>}
           </section>
 
-          {/* 2 · LLM judgment */}
           <JudgmentCard f={f} judgedTop={judgedTop} onCite={jump} />
         </div>
 
-        {/* 3 · cited code snippets */}
         <section className="flex flex-col gap-4">
           {(f.snippets ?? []).map((s) => (
-            <div key={s.id} id={`snip-${s.id}`} className="scroll-mt-40">
+            <div key={s.id} id={`snip-${s.id}`} className="scroll-mt-24">
               <p className="mb-1.5 text-xs text-zinc-500">
                 <span className="font-mono text-zinc-300">{s.id}</span> · L{s.start}–{s.end} · {s.why}
               </p>
-              <div className="max-h-[520px] overflow-auto rounded-lg">
+              <div className="max-h-[480px] overflow-auto rounded-lg border border-white/[0.08]">
                 <CodeBlock
                   language={langOf(s.file)}
                   filename={s.file}
@@ -113,8 +103,8 @@ export function FindingDetail({ finding: f, judgedTop, onSelectModule }: Props) 
             </div>
           ))}
           {!f.snippets?.length && (
-            <p className="rounded-2xl border border-dashed border-white/10 p-6 text-sm text-zinc-500">
-              No code embedded: only judged top findings carry source snippets.
+            <p className="rounded-xl border border-dashed border-white/10 p-5 text-xs text-zinc-500">
+              No code snippets attached to this finding.
             </p>
           )}
         </section>
@@ -125,20 +115,20 @@ export function FindingDetail({ finding: f, judgedTop, onSelectModule }: Props) 
 
 function JudgmentCard({ f, judgedTop, onCite }: { f: Finding; judgedTop: number; onCite: (sid: string) => void }) {
   const j = f.judgment
-  const frame = "rounded-2xl border border-violet-500/40 bg-violet-500/[0.04] p-6"
+  const frame = "rounded-xl border border-white/[0.08] bg-zinc-900/40 p-5"
   if (!j)
     return (
-      <section className={cn(frame, "border-dashed border-white/15 bg-transparent text-sm text-zinc-400")}>
+      <section className={cn(frame, "border-dashed text-xs text-zinc-500")}>
         {f.rank !== undefined && f.rank <= judgedTop
-          ? "The judgment for this finding was dropped by the validators (a citation, name or number did not check out)."
-          : `Not judged: only the top ${judgedTop} findings get an LLM judgment. The facts above stand on their own.`}
+          ? "Judgment dropped by citation/fact validators."
+          : `Not judged (top ${judgedTop} findings are judged).`}
       </section>
     )
   if (j.abstain)
     return (
       <section className={frame}>
         <JudgmentHeader j={j} n={0} />
-        <p className="mt-3 text-zinc-300">The model abstained: {j.abstain_reason}</p>
+        <p className="mt-2.5 text-sm text-zinc-300">Abstained: {j.abstain_reason}</p>
       </section>
     )
   const fc = j.first_cut_refactor
@@ -146,7 +136,7 @@ function JudgmentCard({ f, judgedTop, onCite }: { f: Finding; judgedTop: number;
   return (
     <section className={frame}>
       <JudgmentHeader j={j} n={n} />
-      <dl className="mt-4 flex flex-col gap-4 text-[15px] leading-relaxed">
+      <dl className="mt-3.5 flex flex-col gap-3.5 text-sm leading-relaxed">
         <Block label="Symptom" text={j.symptom_summary} />
         <Block label="Root cause" text={j.root_cause_diagnosis.text} cites={j.root_cause_diagnosis.citations} onCite={onCite} />
         <Block
@@ -163,11 +153,9 @@ function JudgmentCard({ f, judgedTop, onCite }: { f: Finding; judgedTop: number;
 function JudgmentHeader({ j, n }: { j: NonNullable<Finding["judgment"]>; n: number }) {
   return (
     <div className="flex flex-wrap items-center gap-2">
-      <Pill className="bg-violet-500/20 text-violet-200">LLM judgment</Pill>
-      {n > 0 && <Pill className="bg-emerald-500/15 text-emerald-300">✓ {n}/{n} citations verified</Pill>}
-      <span className="ml-auto font-mono text-xs text-zinc-500">
-        {j.model} · {j.prompt_version}
-      </span>
+      <Pill className="bg-violet-500/15 text-violet-300">LLM judgment</Pill>
+      {n > 0 && <span className="font-mono text-[11px] text-emerald-400">✓ {n}/{n} verified</span>}
+      <span className="ml-auto font-mono text-[11px] text-zinc-500">{j.model}</span>
     </div>
   )
 }
@@ -175,11 +163,11 @@ function JudgmentHeader({ j, n }: { j: NonNullable<Finding["judgment"]>; n: numb
 function Block({ label, text, cites, onCite }: { label: string; text: string; cites?: Citation[]; onCite?: (sid: string) => void }) {
   return (
     <div>
-      <dt className="mb-1 font-mono text-[11px] uppercase tracking-widest text-zinc-500">{label}</dt>
-      <dd className="text-zinc-200">
+      <dt className="mb-1 font-mono text-[11px] uppercase tracking-wider text-zinc-500">{label}</dt>
+      <dd className="text-zinc-300">
         {codeSpans(text).map((p, i) =>
           p.code ? (
-            <code key={i} className="rounded bg-white/10 px-1 py-0.5 font-mono text-[13px] text-zinc-100">
+            <code key={i} className="rounded bg-white/10 px-1 py-0.5 font-mono text-xs text-zinc-100">
               {p.text}
             </code>
           ) : (
@@ -190,10 +178,9 @@ function Block({ label, text, cites, onCite }: { label: string; text: string; ci
           <button
             key={i}
             onClick={() => onCite?.(c.snippet)}
-            className="ml-2 inline-flex items-center rounded-md bg-indigo-500/15 px-1.5 py-0.5 font-mono text-xs text-indigo-300 hover:bg-indigo-500/25"
+            className="ml-1.5 inline-flex items-center rounded bg-indigo-500/15 px-1.5 py-0.5 font-mono text-[11px] text-indigo-300 hover:bg-indigo-500/25"
           >
             {c.snippet} L{c.start}–{c.end}
-            {c.verified && " ✓"}
           </button>
         ))}
       </dd>

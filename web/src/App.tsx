@@ -1,10 +1,8 @@
 import { useEffect, useState } from "react"
 import { motion } from "motion/react"
-import { BarChart3, Boxes, Network, SlidersHorizontal } from "lucide-react"
+import { Loader2, Play } from "lucide-react"
 
-import { Receipt } from "@/components/Receipt"
-import { AnimatedShinyText } from "@/components/ui/animated-shiny-text"
-import { DEFAULT_CONFIG, isConfigModified } from "@/lib/config"
+import { DEFAULT_CONFIG, formatTimelineSummary, isConfigModified } from "@/lib/config"
 import { cn } from "@/lib/utils"
 import type { Report, UiConfig } from "@/types"
 import { ConfigView } from "@/views/ConfigView"
@@ -14,10 +12,10 @@ import { ModuleDetail } from "@/views/ModuleDetail"
 import { SystemModules } from "@/views/SystemModules"
 
 const VIEWS = [
-  { id: "graph", label: "Graph", icon: Network },
-  { id: "sm", label: "SM", title: "System Modules", icon: Boxes },
-  { id: "kpis", label: "Global KPIs", icon: BarChart3 },
-  { id: "config", label: "Config", icon: SlidersHorizontal },
+  { id: "graph", label: "Graph" },
+  { id: "sm", label: "SM", title: "System Modules" },
+  { id: "kpis", label: "Global KPIs" },
+  { id: "config", label: "Config" },
 ] as const
 export type View = (typeof VIEWS)[number]["id"]
 
@@ -36,31 +34,76 @@ export default function App() {
   const [selectedFindingId, setSelectedFindingId] = useState<string | null>(null)
   const [config, setConfig] = useState<UiConfig>(DEFAULT_CONFIG)
   const [snapshotIndex, setSnapshotIndex] = useState(0)
+  const [analyzing, setAnalyzing] = useState(false)
+  const [analysisStatus, setAnalysisStatus] = useState<string | null>(null)
 
-  useEffect(() => {
-    fetch("report.json")
+  const loadReport = () =>
+    fetch(`report.json?t=${Date.now()}`)
       .then((r) => (r.ok ? r.json() : Promise.reject(new Error(`HTTP ${r.status}`))))
       .then((r: Report) => {
         setReport(r)
+        setConfig((prev) => ({
+          ...prev,
+          repo: r.repo.name,
+          startDate: r.window.from.slice(0, 10),
+          endDate: r.window.to.slice(0, 10),
+        }))
         if (r.snapshots && r.snapshots.length > 0) {
           setSnapshotIndex(r.snapshots.length - 1)
         }
+        return r
+      })
+
+  useEffect(() => {
+    loadReport()
+      .then((r) => {
         const fromHash = location.hash.slice(1)
-        if (fromHash) {
-          const byMod = r.modules.find((m) => m.name === fromHash)
-          if (byMod) {
-            setSelectedModule(byMod.name)
-            return
-          }
-          const byFinding = r.findings.find((f) => f.id === fromHash)
-          if (byFinding) {
-            setSelectedModule(byFinding.entity.module)
-            setSelectedFindingId(byFinding.id)
-          }
+        if (!fromHash) return
+        const byMod = r.modules.find((m) => m.name === fromHash)
+        if (byMod) {
+          setSelectedModule(byMod.name)
+          return
+        }
+        const byFinding = r.findings.find((f) => f.id === fromHash)
+        if (byFinding) {
+          setSelectedModule(byFinding.entity.module)
+          setSelectedFindingId(byFinding.id)
         }
       })
       .catch((e) => setError(String(e)))
   }, [])
+
+  const runAnalysis = async () => {
+    setAnalyzing(true)
+    setAnalysisStatus(null)
+    const payload = {
+      repo: config.repo,
+      timeline:
+        config.timelineMode === "date_range"
+          ? { mode: "date_range", start: config.startDate, end: config.endDate }
+          : { mode: "commits", count: config.lastCommits },
+    }
+    try {
+      const res = await fetch("/api/analyze", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      })
+      if (!res.ok) {
+        throw new Error(`HTTP ${res.status}`)
+      }
+      await loadReport()
+      setAnalysisStatus(`Analysis complete for ${config.repo} (${formatTimelineSummary(config)}).`)
+    } catch {
+      setAnalysisStatus(
+        `No local analysis server at /api/analyze. Queued config: ${config.repo} · ${formatTimelineSummary(config)}`,
+      )
+      setView("config")
+      setSelectedModule(null)
+    } finally {
+      setAnalyzing(false)
+    }
+  }
 
   const openModule = (name: string, findingId?: string) => {
     setSelectedModule(name)
@@ -80,31 +123,26 @@ export default function App() {
 
   if (error)
     return (
-      <div className="grid min-h-screen place-items-center p-8 text-center text-zinc-300">
+      <div className="grid min-h-screen place-items-center p-8 text-center text-sm text-zinc-400">
         <div>
-          <p className="text-lg">Could not load report.json ({error}).</p>
-          <p className="mt-2 text-zinc-500">
-            Serve this folder over HTTP: <code className="text-zinc-300">faultline web artemis --serve</code>
-          </p>
+          <p className="text-zinc-200">Could not load report.json ({error}).</p>
+          <p className="mt-1">Run `faultline web artemis --serve` or start the analysis server.</p>
         </div>
       </div>
     )
-  if (!report) return <div className="grid min-h-screen place-items-center text-zinc-500">Loading report…</div>
+  if (!report) return <div className="grid min-h-screen place-items-center text-sm text-zinc-500">Loading…</div>
 
   return (
     <div className="min-h-screen bg-zinc-950 text-zinc-100">
-      <header className="sticky top-0 z-40 border-b border-white/10 bg-zinc-950/85 backdrop-blur-xl">
-        <div className="mx-auto flex max-w-[1500px] flex-wrap items-center gap-x-6 gap-y-3 px-6 py-3">
-          <button onClick={() => switchView("graph")} className="flex items-baseline gap-3 text-left">
-            <span className="text-xl font-semibold tracking-tight">Faultline</span>
-            <span className="font-mono text-sm text-zinc-400">
-              {report.repo.name} @ {report.repo.sha.slice(0, 10)}
-            </span>
+      <header className="sticky top-0 z-40 border-b border-white/[0.08] bg-zinc-950/90 backdrop-blur-md">
+        <div className="mx-auto flex h-14 max-w-[1440px] items-center justify-between gap-4 px-6">
+          <button onClick={() => switchView("graph")} className="flex items-baseline gap-2.5 text-left">
+            <span className="text-base font-semibold tracking-tight">Faultline</span>
+            <span className="font-mono text-xs text-zinc-500">{report.repo.name}</span>
           </button>
 
-          <nav className="flex gap-1 rounded-full border border-white/10 bg-white/[0.03] p-1" aria-label="Primary navigation">
+          <nav className="flex items-center gap-1" aria-label="Primary navigation">
             {VIEWS.map((v) => {
-              const Icon = v.icon
               const active = view === v.id && !selectedModule
               return (
                 <button
@@ -112,35 +150,38 @@ export default function App() {
                   title={"title" in v ? v.title : v.label}
                   onClick={() => switchView(v.id)}
                   className={cn(
-                    "relative inline-flex items-center gap-1.5 rounded-full px-4 py-1.5 text-sm font-medium transition-colors",
+                    "relative rounded-md px-3 py-1.5 text-xs font-medium transition-colors",
                     active ? "text-zinc-950" : "text-zinc-400 hover:text-zinc-100",
                   )}
                 >
                   {active && (
                     <motion.span
                       layoutId="nav-pill"
-                      className="absolute inset-0 rounded-full bg-zinc-100"
-                      transition={{ type: "spring", bounce: 0.15, duration: 0.45 }}
+                      className="absolute inset-0 rounded-md bg-zinc-100"
+                      transition={{ type: "spring", bounce: 0.15, duration: 0.35 }}
                     />
                   )}
-                  <Icon className="relative size-3.5" />
-                  <span className="relative">{v.label}</span>
-                  {v.id === "config" && configModified && (
-                    <span className="relative size-1.5 rounded-full bg-indigo-400" aria-label="Modified config" />
-                  )}
+                  <span className="relative inline-flex items-center gap-1.5">
+                    {v.label}
+                    {v.id === "config" && configModified && <span className="size-1.5 rounded-full bg-indigo-400" />}
+                  </span>
                 </button>
               )
             })}
           </nav>
 
-          <div className="ml-auto hidden xl:block">
-            <AnimatedShinyText className="text-xs">facts are deterministic · the LLM only explains</AnimatedShinyText>
-          </div>
+          <button
+            onClick={runAnalysis}
+            disabled={analyzing}
+            className="inline-flex items-center gap-1.5 rounded-md border border-white/15 bg-white/[0.04] px-3 py-1.5 text-xs font-medium text-zinc-200 transition-colors hover:bg-white/[0.09] disabled:opacity-50"
+          >
+            {analyzing ? <Loader2 className="size-3.5 animate-spin" /> : <Play className="size-3" />}
+            {analyzing ? "Analyzing…" : "Run analysis"}
+          </button>
         </div>
-        <Receipt report={report} />
       </header>
 
-      <main className="mx-auto max-w-[1500px] px-6 py-7">
+      <main className="mx-auto max-w-[1440px] px-6 py-6">
         {selectedModule ? (
           <ModuleDetail
             key={`${selectedModule}:${selectedFindingId ?? ""}`}
@@ -169,20 +210,16 @@ export default function App() {
               />
             )}
             {view === "sm" && <SystemModules report={report} config={config} onSelectModule={(name) => openModule(name)} />}
-            {view === "kpis" && (
-              <GlobalKpis
-                report={report}
-                config={config}
-                onSelectModule={openModule}
-                onOpenGraph={() => switchView("graph")}
-              />
-            )}
+            {view === "kpis" && <GlobalKpis report={report} config={config} onSelectModule={openModule} />}
             {view === "config" && (
               <ConfigView
                 report={report}
                 config={config}
                 onChange={updateConfig}
-                onReset={() => setConfig(DEFAULT_CONFIG)}
+                onReset={() => setConfig((prev) => ({ ...DEFAULT_CONFIG, repo: prev.repo, startDate: prev.startDate, endDate: prev.endDate }))}
+                onRunAnalysis={runAnalysis}
+                analyzing={analyzing}
+                analysisStatus={analysisStatus}
               />
             )}
           </>
