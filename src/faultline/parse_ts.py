@@ -1,7 +1,8 @@
-"""TypeScript extraction with tree-sitter: import specifiers, classes, decorators, members.
+"""TypeScript / JavaScript / Vue SFC extraction with tree-sitter.
 
-Import specifiers are resolved to repo files separately (resolve_ts_import), using the
-repo's tsconfig `paths` aliases.
+Extracts import specifiers (ESM static, re-export, dynamic `import()`, CommonJS `require()`),
+classes, decorators, and top-level functions. Import specifiers are resolved to repo files
+separately (resolve_ts_import), using the repo's tsconfig `paths` aliases.
 """
 
 from __future__ import annotations
@@ -13,9 +14,23 @@ import re
 import tree_sitter_typescript as tst
 from tree_sitter import Language, Parser
 
-_LANG = Language(tst.language_typescript())
-_parser: Parser | None = None
+_LANG_TS = Language(tst.language_typescript())
+_LANG_TSX = Language(tst.language_tsx())
+_parser_ts: Parser | None = None
+_parser_tsx: Parser | None = None
 CLASS_NODES = ("class_declaration", "abstract_class_declaration")
+_VUE_SCRIPT_RE = re.compile(r"<script(?P<attrs>[^>]*)>(?P<body>.*?)</script>", re.IGNORECASE | re.DOTALL)
+
+
+def _get_parser(jsx: bool = False) -> Parser:
+    global _parser_ts, _parser_tsx
+    if jsx:
+        if _parser_tsx is None:
+            _parser_tsx = Parser(_LANG_TSX)
+        return _parser_tsx
+    if _parser_ts is None:
+        _parser_ts = Parser(_LANG_TS)
+    return _parser_ts
 
 
 def _text(src: bytes, node) -> str:
@@ -41,11 +56,8 @@ def _decorators(src: bytes, nodes) -> list[str]:
     return names
 
 
-def parse(src: bytes) -> dict:
-    global _parser
-    if _parser is None:
-        _parser = Parser(_LANG)
-    tree = _parser.parse(src)
+def parse(src: bytes, *, jsx: bool = False) -> dict:
+    tree = _get_parser(jsx=jsx).parse(src)
     root = tree.root_node
     out = {"imports": [], "types": [], "functions": [], "errors": root.has_error}
     for node in root.children:
@@ -64,22 +76,30 @@ def parse(src: bytes) -> dict:
             methods, fields = [], []
             for m in body.children if body is not None else []:
                 if m.type == "method_definition":
-                    methods.append({"name": _text(src, m.child_by_field_name("name")),
-                                    "start": m.start_point[0] + 1, "end": m.end_point[0] + 1})
+                    mname = m.child_by_field_name("name")
+                    if mname is not None:
+                        methods.append({"name": _text(src, mname),
+                                        "start": m.start_point[0] + 1, "end": m.end_point[0] + 1})
                 elif m.type == "public_field_definition":
                     n = m.child_by_field_name("name")
                     if n is not None:
                         fields.append(_text(src, n))
+            cname = decl.child_by_field_name("name")
             out["types"].append({
-                "name": _text(src, decl.child_by_field_name("name")), "kind": "class",
+                "name": _text(src, cname) if cname is not None else "default", "kind": "class",
                 "annotations": sorted(set(_decorators(src, decorators))), "request_mapping": [],
                 "start": node.start_point[0] + 1, "end": node.end_point[0] + 1,
                 "methods": methods, "fields": fields,
             })
         elif decl.type == "function_declaration":
-            out["functions"].append({"name": _text(src, decl.child_by_field_name("name")),
-                                     "start": decl.start_point[0] + 1, "end": decl.end_point[0] + 1})
-    if b"import(" in src:  # lazy-loaded routes: import('app/...')
+            fname = decl.child_by_field_name("name")
+            out["functions"].append({
+                "name": _text(src, fname) if fname is not None else "default",
+                "start": decl.start_point[0] + 1, "end": decl.end_point[0] + 1,
+            })
+    has_dynamic = b"import(" in src
+    has_require = b"require(" in src
+    if has_dynamic or has_require:
         stack = [root]
         while stack:
             n = stack.pop()
@@ -91,8 +111,46 @@ def parse(src: bytes) -> dict:
                     spec = _string_value(src, first)
                     if spec is not None:
                         out["imports"].append({"name": spec, "line": n.start_point[0] + 1, "dynamic": True})
+                elif fn is not None and fn.type == "identifier" and _text(src, fn) == "require":
+                    args = n.child_by_field_name("arguments")
+                    first = next((c for c in args.children if c.type == "string"), None) if args else None
+                    spec = _string_value(src, first)
+                    if spec is not None:
+                        out["imports"].append({"name": spec, "line": n.start_point[0] + 1, "dynamic": False})
             stack.extend(n.children)
         out["imports"].sort(key=lambda i: (i["line"], i["name"]))
+    return out
+
+
+def extract_vue_scripts(src: bytes) -> list[tuple[str, bool, int]]:
+    """Extract `<script>` blocks from a Vue SFC as (padded_source, is_jsx, start_line_offset)."""
+    text = src.decode("utf-8", "replace")
+    blocks: list[tuple[str, bool, int]] = []
+    for m in _VUE_SCRIPT_RE.finditer(text):
+        attrs = m.group("attrs") or ""
+        body = m.group("body") or ""
+        if not body.strip():
+            continue
+        # Count newlines before the script body so 1-based line numbers match the .vue file
+        line_offset = text.count("\n", 0, m.start("body"))
+        is_jsx = "tsx" in attrs.lower() or "jsx" in attrs.lower() or "lang=" not in attrs.lower()
+        padded = ("\n" * line_offset) + body
+        blocks.append((padded, is_jsx, line_offset))
+    return blocks
+
+
+def parse_vue(src: bytes) -> dict:
+    """Parse `<script>` / `<script setup>` blocks inside a Vue Single File Component."""
+    out: dict = {"imports": [], "types": [], "functions": [], "errors": False}
+    for padded, is_jsx, _ in extract_vue_scripts(src):
+        sub = parse(padded.encode("utf-8"), jsx=is_jsx)
+        out["imports"].extend(sub["imports"])
+        out["types"].extend(sub["types"])
+        out["functions"].extend(sub["functions"])
+        out["errors"] = out["errors"] or sub["errors"]
+    out["imports"].sort(key=lambda i: (i["line"], i["name"]))
+    out["types"].sort(key=lambda t: (t["start"], t["name"]))
+    out["functions"].sort(key=lambda f: (f["start"], f["name"]))
     return out
 
 
@@ -133,7 +191,7 @@ def load_paths(tsconfig_text: str) -> list[tuple[str, list[str]]]:
 
 
 def resolve_ts_import(spec: str, from_file: str, aliases, files: set[str]) -> str | None:
-    """Resolve an import specifier to a repo-relative .ts file, or None for packages/unknown."""
+    """Resolve an import specifier to a repo-relative TS/JS/Vue file, or None for packages/unknown."""
     candidates = []
     if spec.startswith("."):
         candidates.append(posixpath.normpath(posixpath.join(posixpath.dirname(from_file), spec)))
@@ -144,8 +202,16 @@ def resolve_ts_import(spec: str, from_file: str, aliases, files: set[str]) -> st
                 candidates += [t.replace("*", rest) for t in targets]
             elif pattern == spec:
                 candidates += targets
+    suffixes = (
+        "", ".ts", "/index.ts",
+        ".tsx", "/index.tsx",
+        ".js", "/index.js",
+        ".jsx", "/index.jsx",
+        ".mjs", ".cjs", ".vue",
+    )
     for c in candidates:
-        for path in (c, c + ".ts", c + "/index.ts"):
+        for sfx in suffixes:
+            path = c + sfx
             if path in files:
                 return path
     return None
