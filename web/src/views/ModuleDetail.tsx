@@ -2,6 +2,7 @@ import { useMemo, useState } from "react"
 import { ArrowDownLeft, ArrowLeft, ArrowUpRight, Search } from "lucide-react"
 
 import { FindingDetail } from "@/components/FindingDetail"
+import { ModuleEgoGraph } from "@/components/ModuleEgoGraph"
 import { DimensionPill } from "@/components/Pills"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -9,6 +10,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import { ScrollArea } from "@/components/ui/scroll-area"
 import { Separator } from "@/components/ui/separator"
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { fmt } from "@/lib/format"
 import { cn } from "@/lib/utils"
 import type { Finding, Module, Report, UiConfig } from "@/types"
@@ -139,74 +141,96 @@ export function ModuleDetail({
         <Stat label="Breaks in" value={fmt(mod.boundary_breaks_in)} warn={mod.boundary_breaks_in >= config.highBreaksThreshold} />
       </dl>
 
-      {/* Searchable Incoming, Outgoing, and Findings selector on top */}
-      <section className="grid gap-4 lg:grid-cols-3">
-        <ConnectionCard
-          title={`Incoming (${filteredIncoming.length}/${incoming.length})`}
-          icon={ArrowDownLeft}
-          query={inQuery}
-          onQueryChange={setInQuery}
-          placeholder="Search incoming…"
-          items={filteredIncoming}
-          onSelectModule={onSelectModule}
-        />
+      {/* Searchable Incoming, Outgoing, and Findings on top (Lists | Flow graph) */}
+      <Tabs defaultValue="lists" className="gap-3">
+        <TabsList>
+          <TabsTrigger value="lists" className="text-xs">
+            Lists
+          </TabsTrigger>
+          <TabsTrigger value="graph" className="text-xs">
+            Flow graph
+          </TabsTrigger>
+        </TabsList>
 
-        <ConnectionCard
-          title={`Outgoing (${filteredOutgoing.length}/${outgoing.length})`}
-          icon={ArrowUpRight}
-          query={outQuery}
-          onQueryChange={setOutQuery}
-          placeholder="Search outgoing…"
-          items={filteredOutgoing}
-          onSelectModule={onSelectModule}
-        />
+        <TabsContent value="lists">
+          <section className="grid gap-4 lg:grid-cols-3">
+            <ConnectionCard
+              title={`Incoming (${filteredIncoming.length}/${incoming.length})`}
+              icon={ArrowDownLeft}
+              query={inQuery}
+              onQueryChange={setInQuery}
+              placeholder="Search incoming…"
+              items={filteredIncoming}
+              onSelectModule={onSelectModule}
+            />
 
-        <Card size="sm" className="min-w-0">
-          <CardHeader className="gap-2.5">
-            <CardTitle className="font-mono text-xs uppercase tracking-wider text-muted-foreground">
-              Findings ({filteredFindings.length}/{moduleFindings.length})
-            </CardTitle>
-            <div className="relative">
-              <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
-              <Input
-                value={findingQuery}
-                onChange={(e) => setFindingQuery(e.target.value)}
-                placeholder="Search findings…"
-                className="h-8 pl-8 text-xs"
-              />
-            </div>
-          </CardHeader>
-          <CardContent>
-            {filteredFindings.length === 0 ? (
-              <p className="py-4 text-xs text-muted-foreground">No matching findings.</p>
-            ) : (
-              <ScrollArea className="h-56 pr-3">
-                <ul className="flex flex-col gap-1">
-                  {filteredFindings.map((f) => (
-                    <li key={f.id}>
-                      <button
-                        onClick={() => setSelectedFindingId(f.id)}
-                        className={cn(
-                          "w-full rounded-md px-2.5 py-2 text-left transition-colors",
-                          f.id === activeFinding?.id ? "bg-muted" : "hover:bg-muted/50",
-                        )}
-                      >
-                        <span className="block truncate text-xs font-medium text-foreground">
-                          {f.rank !== undefined && <span className="mr-1.5 font-mono text-muted-foreground">#{f.rank}</span>}
-                          {f.entity.name}
-                        </span>
-                        <span className="mt-1 flex items-center gap-1.5">
-                          <DimensionPill d={f.dimension} />
-                        </span>
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              </ScrollArea>
-            )}
-          </CardContent>
-        </Card>
-      </section>
+            <ConnectionCard
+              title={`Outgoing (${filteredOutgoing.length}/${outgoing.length})`}
+              icon={ArrowUpRight}
+              query={outQuery}
+              onQueryChange={setOutQuery}
+              placeholder="Search outgoing…"
+              items={filteredOutgoing}
+              onSelectModule={onSelectModule}
+            />
+
+            <Card size="sm" className="min-w-0">
+              <CardHeader className="gap-2.5">
+                <CardTitle className="font-mono text-xs uppercase tracking-wider text-muted-foreground">
+                  Findings ({filteredFindings.length}/{moduleFindings.length})
+                </CardTitle>
+                <div className="relative">
+                  <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
+                  <Input
+                    value={findingQuery}
+                    onChange={(e) => setFindingQuery(e.target.value)}
+                    placeholder="Search findings…"
+                    className="h-8 pl-8 text-xs"
+                  />
+                </div>
+              </CardHeader>
+              <CardContent>
+                {filteredFindings.length === 0 ? (
+                  <p className="py-4 text-xs text-muted-foreground">No matching findings.</p>
+                ) : (
+                  <ScrollArea className="h-56 pr-3">
+                    <ul className="flex flex-col gap-1">
+                      {filteredFindings.map((f) => (
+                        <li key={f.id}>
+                          <button
+                            onClick={() => setSelectedFindingId(f.id)}
+                            className={cn(
+                              "w-full rounded-md px-2.5 py-2 text-left transition-colors",
+                              f.id === activeFinding?.id ? "bg-muted" : "hover:bg-muted/50",
+                            )}
+                          >
+                            <span className="block truncate text-xs font-medium text-foreground">
+                              {f.rank !== undefined && <span className="mr-1.5 font-mono text-muted-foreground">#{f.rank}</span>}
+                              {f.entity.name}
+                            </span>
+                            <span className="mt-1 flex items-center gap-1.5">
+                              <DimensionPill d={f.dimension} />
+                            </span>
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  </ScrollArea>
+                )}
+              </CardContent>
+            </Card>
+          </section>
+        </TabsContent>
+
+        <TabsContent value="graph">
+          <ModuleEgoGraph
+            moduleName={mod.name}
+            incoming={incoming}
+            outgoing={outgoing}
+            onSelectModule={onSelectModule}
+          />
+        </TabsContent>
+      </Tabs>
 
       {/* Selected Finding Detail at the bottom */}
       {activeFinding && (

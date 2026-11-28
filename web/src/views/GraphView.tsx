@@ -2,6 +2,7 @@ import { useMemo, useState } from "react"
 import { motion } from "motion/react"
 
 import { TimelineBar } from "@/components/TimelineBar"
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { moduleAlerts } from "@/lib/config"
 import { fmt } from "@/lib/format"
 import { cn } from "@/lib/utils"
@@ -123,7 +124,9 @@ export function GraphView({
   snapshotIndex,
   onSnapshotChange,
 }: Props) {
+  const [mode, setMode] = useState<"graph" | "matrix">("graph")
   const [hover, setHover] = useState<string | null>(null)
+  const [hoverCell, setHoverCell] = useState<Edge | null>(null)
 
   const activeSnap = report.snapshots?.[snapshotIndex]
   const rawModules = activeSnap?.modules ?? report.modules
@@ -159,10 +162,31 @@ export function GraphView({
 
   const hoveredMod = hover ? filteredModules.find((m) => m.name === hover) : null
 
+  const orderedForMatrix = useMemo(
+    () => [...filteredModules].sort((a, b) => b.layer - a.layer || a.name.localeCompare(b.name)),
+    [filteredModules],
+  )
+  const edgeByPair = useMemo(() => {
+    const map = new Map<string, Edge>()
+    for (const e of pool) map.set(`${e.a}>${e.b}`, e)
+    return map
+  }, [pool])
+
   return (
     <div className="flex flex-col gap-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-2">
+          <Tabs value={mode} onValueChange={(v) => setMode(v as "graph" | "matrix")}>
+            <TabsList>
+              <TabsTrigger value="graph" className="text-xs">
+                Graph
+              </TabsTrigger>
+              <TabsTrigger value="matrix" className="text-xs">
+                Matrix
+              </TabsTrigger>
+            </TabsList>
+          </Tabs>
+
           <Segmented<EdgeMode>
             value={config.edgeMode}
             onChange={(edgeMode) => onConfigChange({ edgeMode })}
@@ -172,15 +196,28 @@ export function GraphView({
               ["all", "All"],
             ]}
           />
-          <Segmented
-            value={config.edgeLimit}
-            onChange={(edgeLimit) => onConfigChange({ edgeLimit })}
-            options={LIMITS.map((l) => [l, l === Infinity ? "All" : `Top ${l}`] as const)}
-          />
+
+          {mode === "graph" && (
+            <Segmented
+              value={config.edgeLimit}
+              onChange={(edgeLimit) => onConfigChange({ edgeLimit })}
+              options={LIMITS.map((l) => [l, l === Infinity ? "All" : `Top ${l}`] as const)}
+            />
+          )}
         </div>
 
         <p className="text-xs text-muted-foreground">
-          {hoveredMod ? (
+          {mode === "matrix" ? (
+            hoverCell ? (
+              <span className="font-mono text-foreground">
+                {hoverCell.a} → {hoverCell.b} · {fmt(hoverCell.w)} imports
+                {hoverCell.brk > 0 ? ` · ${fmt(hoverCell.brk)} breaks` : ""}
+                {hoverCell.back ? " · back-edge" : ""}
+              </span>
+            ) : (
+              <span>Row depends on column · upper triangle = upward back-edges</span>
+            )
+          ) : hoveredMod ? (
             <span className="text-foreground">
               <b>{hoveredMod.name}</b> · L{hoveredMod.layer} · {hoveredMod.fan_in_modules} in / {hoveredMod.fan_out_modules} out ·{" "}
               {fmt(hoveredMod.boundary_breaks_in)} breaks — click to drill down
@@ -202,6 +239,69 @@ export function GraphView({
                 Open Config
               </button>
             </span>
+          </div>
+        ) : mode === "matrix" ? (
+          <div className="overflow-x-auto p-4">
+            <table className="mx-auto border-collapse font-mono text-[11px]">
+              <thead>
+                <tr>
+                  <th className="p-1" />
+                  {orderedForMatrix.map((m) => (
+                    <th key={m.name} className="h-28 w-7 p-0 align-bottom font-normal">
+                      <button
+                        onClick={() => onSelectModule(m.name)}
+                        className="block w-7 origin-bottom-left translate-x-3.5 -rotate-45 whitespace-nowrap text-left text-muted-foreground hover:text-foreground"
+                      >
+                        {m.name}
+                      </button>
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {orderedForMatrix.map((rowMod, ri) => (
+                  <tr key={rowMod.name}>
+                    <th className="pr-2.5 text-right font-normal whitespace-nowrap">
+                      <button
+                        onClick={() => onSelectModule(rowMod.name)}
+                        className="text-muted-foreground hover:text-foreground"
+                      >
+                        {rowMod.name}
+                      </button>
+                    </th>
+                    {orderedForMatrix.map((colMod, ci) => {
+                      if (ri === ci) {
+                        return <td key={colMod.name} className="size-7 border border-border/50 bg-muted/60" />
+                      }
+                      const e = edgeByPair.get(`${rowMod.name}>${colMod.name}`)
+                      if (!e) {
+                        return <td key={colMod.name} className="size-7 border border-border/30" />
+                      }
+                      const alpha = 0.2 + 0.75 * (Math.log1p(e.w) / Math.log1p(maxW))
+                      const bg = e.back
+                        ? `rgba(244, 63, 94, ${alpha.toFixed(2)})`
+                        : e.brk > 0
+                          ? `rgba(245, 158, 11, ${alpha.toFixed(2)})`
+                          : `rgba(99, 102, 241, ${alpha.toFixed(2)})`
+                      return (
+                        <td key={colMod.name} className="size-7 border border-border/30 p-0">
+                          <button
+                            onMouseEnter={() => setHoverCell(e)}
+                            onMouseLeave={() => setHoverCell(null)}
+                            onClick={() => onSelectModule(rowMod.name)}
+                            style={{ backgroundColor: bg }}
+                            title={`${e.a} → ${e.b}: ${e.w} imports${e.brk ? `, ${e.brk} breaks` : ""}`}
+                            className="grid size-7 place-items-center text-[9px] font-medium text-white transition-transform hover:scale-110"
+                          >
+                            {e.w >= 100 ? "99+" : e.w}
+                          </button>
+                        </td>
+                      )
+                    })}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
           </div>
         ) : (
           <svg viewBox={`0 0 ${W} ${H}`} className="h-auto w-full" role="img" aria-label="System module dependency graph">
