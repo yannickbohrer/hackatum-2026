@@ -29,3 +29,4 @@ Current focus: facts. New facts are added without changing how anything is ranke
 - New facts (LCOM4, misplaced class, cheapest cycle cuts, client ↔ server links) are added to `analysis.json` as facts, not as ranked inputs.
 - The PoC ranking from 0002 is removed now, not kept as an interim ([0010](0010-top-down-components.md)).
 - The determinism invariant applies to every new fact.
+- `faultline explain` (LLM judgments of the top ranked findings, module briefs) is **retired for now**: ignored and not maintained. It will be rebuilt once the ranking exists.

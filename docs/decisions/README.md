@@ -16,3 +16,4 @@ Short ADRs: context, decision, consequences. Add a new numbered file instead of 
 | [0010](0010-top-down-components.md) | Top-down: system components first, details under verified problems; repo-only, external libs as black boxes; PoC ranking removed | Accepted |
 | [0011](0011-component-identification.md) | System components: deployable units + deterministic signal fusion, measured against a reference, no LLM | Accepted (direction) |
 | [0012](0012-ui-overview-and-navigation.md) | UI navigation: Graph landing, System Modules, Global KPIs, Config, and module drill-down | Accepted |
+| [0013](0013-runtime-role-evidence.md) | Runtime roles from generic signals (deployment files, entry points, message-only boundaries); framework readers only verify; dev tools marked | Accepted |
