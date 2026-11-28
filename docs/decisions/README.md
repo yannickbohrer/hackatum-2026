@@ -8,7 +8,7 @@ Short ADRs: context, decision, consequences. Add a new numbered file instead of 
 | [0002](0002-fusion-and-scoring.md) | Two dimensions, facts fused per entity, fixed score formula | Accepted; finding/score part to be superseded by 0009 |
 | [0003](0003-import-resolution.md) | Import resolution rules for Java | Accepted |
 | [0004](0004-feedback-arc-set-refinement.md) | Feedback arc set: Eades–Lin–Smyth plus sifting | Accepted |
-| [0005](0005-llm-backend-and-validation.md) | LLM behind `complete(prompt, schema)`, cached and validated | Accepted |
+| [0005](0005-llm-backend-and-validation.md) | LLM behind `complete(prompt, schema)`, cached and validated | Accepted; citation validation refined by 0017 |
 | [0006](0006-web-stack.md) | Web: Vite + React with Magic UI and Aceternity, dist committed | Accepted |
 | [0007](0007-module-map-layout.md) | Module map: heaviest back-edges, banded layers, barycenter order | Superseded by 0014 |
 | [0008](0008-challenge-scope.md) | Challenge scope: Nextcloud + OSM, report as app page, bonus if time, Gemini, functionality first | Accepted |
@@ -20,3 +20,4 @@ Short ADRs: context, decision, consequences. Add a new numbered file instead of 
 | [0014](0014-graph-visualization-and-schema-scope.md) | Graph visualization (React Flow + ELKjs, breadcrumb drill-down, Focus+Context), `IMPORTS`-only edges, no DSM/co-change/worker | Accepted |
 | [0015](0015-architecture-metrics-and-false-positive-filters.md) | Architecture-level metrics (Propagation Cost, Modularity Q, Instability I + SDP), false-positive filters, excluded code-level metrics | Proposed |
 | [0016](0016-clustering-as-data-foundation.md) | The clustering is the data foundation of every view (Graph, Modules, KPIs, Components) | Accepted |
+| [0017](0017-llm-judge-rubric-and-verification.md) | Grounded LLM-as-a-Judge rubric, verification, and Stage 5→6 contract | Accepted |
