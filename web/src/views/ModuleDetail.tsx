@@ -112,7 +112,7 @@ export function ModuleDetail({
         </Button>
 
         <div className="flex flex-wrap items-center gap-2">
-          <h1 className="text-2xl font-semibold tracking-tight">{mod.name}</h1>
+          <h1 className="text-2xl font-bold tracking-tight text-[#022D94] dark:text-white">{mod.name}</h1>
           <Badge variant="secondary" className="font-mono">
             L{mod.layer}
           </Badge>
@@ -127,6 +127,7 @@ export function ModuleDetail({
             </Badge>
           )}
         </div>
+        <div className="h-1 w-10 rounded-full bg-[#FFBB1C]" />
 
         {roleBrief && <p className="max-w-3xl text-sm leading-relaxed text-muted-foreground">{roleBrief}</p>}
       </div>
@@ -305,7 +306,7 @@ function ConnectionCard({
                     className="group flex w-full items-center justify-between gap-2 py-2 text-left text-xs transition-colors"
                   >
                     <span className="flex min-w-0 items-center gap-2">
-                      <span className="truncate font-medium text-foreground group-hover:text-indigo-600 dark:group-hover:text-indigo-300">
+                      <span className="truncate font-medium text-foreground group-hover:text-[#005EA8] dark:group-hover:text-[#FFBB1C]">
                         {c.other}
                       </span>
                       {c.back && <span className="font-mono text-[10px] text-rose-600 dark:text-rose-400">back</span>}

@@ -237,17 +237,20 @@ export default function App() {
         />
       </div>
 
-      <header className="sticky top-0 z-40 border-b border-border bg-background/85 backdrop-blur-md">
+      <header className="sticky top-0 z-40 border-b-[3px] border-[#FFBB1C] bg-[#022D94] text-white shadow-sm dark:bg-[#051029]">
         <div className="mx-auto flex h-14 max-w-[1440px] items-center justify-between gap-4 px-6">
           <div className="flex items-center gap-3">
-            <button onClick={goHome} className="text-left text-base font-semibold tracking-tight hover:opacity-80">
-              The-Quality-Fortress
+            <button onClick={goHome} className="group flex items-center gap-2.5 text-left transition-opacity hover:opacity-90">
+              <span className="inline-flex items-center rounded bg-[#FFBB1C] px-1.5 py-0.5 font-mono text-[10px] font-bold tracking-wider text-[#07122B] uppercase">
+                CHECK24
+              </span>
+              <span className="text-base font-bold tracking-tight text-white">The-Quality-Fortress</span>
             </button>
             {report && (
               <button
                 onClick={goHome}
                 title="Switch run"
-                className="inline-flex items-center gap-1 rounded-md border border-border bg-muted/40 px-2 py-0.5 font-mono text-xs text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                className="inline-flex items-center gap-1 rounded-md border border-white/20 bg-white/10 px-2 py-0.5 font-mono text-xs text-white/85 transition-colors hover:bg-white/20 hover:text-white"
               >
                 <ChevronLeft className="size-3" />
                 {report.repo.name}
@@ -265,20 +268,22 @@ export default function App() {
                     title={"title" in v ? v.title : v.label}
                     onClick={() => switchView(v.id)}
                     className={cn(
-                      "relative rounded-md px-3 py-1.5 text-xs font-medium transition-colors",
-                      active ? "text-primary-foreground" : "text-muted-foreground hover:text-foreground",
+                      "relative rounded-md px-3 py-1.5 text-xs font-semibold transition-colors",
+                      active ? "text-[#07122B]" : "text-white/80 hover:bg-white/10 hover:text-white",
                     )}
                   >
                     {active && (
                       <motion.span
                         layoutId="nav-pill"
-                        className="absolute inset-0 rounded-md bg-primary"
+                        className="absolute inset-0 rounded-md bg-[#FFBB1C]"
                         transition={{ type: "spring", bounce: 0.15, duration: 0.35 }}
                       />
                     )}
                     <span className="relative inline-flex items-center gap-1.5">
                       {v.label}
-                      {v.id === "config" && configModified && <span className="size-1.5 rounded-full bg-indigo-500 dark:bg-indigo-400" />}
+                      {v.id === "config" && configModified && (
+                        <span className={cn("size-1.5 rounded-full", active ? "bg-[#022D94]" : "bg-[#FFBB1C]")} />
+                      )}
                     </span>
                   </button>
                 )
@@ -291,7 +296,7 @@ export default function App() {
               onClick={() => setTheme((t) => (t === "dark" ? "light" : "dark"))}
               aria-label={theme === "dark" ? "Switch to light mode" : "Switch to dark mode"}
               title={theme === "dark" ? "Light mode" : "Dark mode"}
-              className="inline-flex size-8 items-center justify-center rounded-md border border-border bg-card text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+              className="inline-flex size-8 items-center justify-center rounded-md border border-white/20 bg-white/10 text-white/85 transition-colors hover:bg-white/20 hover:text-white"
             >
               {theme === "dark" ? <Sun className="size-3.5" /> : <Moon className="size-3.5" />}
             </button>
@@ -300,7 +305,7 @@ export default function App() {
               <button
                 onClick={runAnalysis}
                 disabled={analyzing}
-                className="inline-flex items-center gap-1.5 rounded-md border border-border bg-card px-3 py-1.5 text-xs font-medium text-foreground transition-colors hover:bg-muted disabled:opacity-50"
+                className="inline-flex items-center gap-1.5 rounded-md bg-[#FFBB1C] px-3 py-1.5 text-xs font-semibold text-[#07122B] transition-colors hover:bg-[#f0ae10] disabled:opacity-50"
               >
                 {analyzing ? <Loader2 className="size-3.5 animate-spin" /> : <Play className="size-3" />}
                 {analyzing ? "Analyzing…" : "Run analysis"}

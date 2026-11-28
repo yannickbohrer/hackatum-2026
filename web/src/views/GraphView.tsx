@@ -279,10 +279,10 @@ export function GraphView({
                       }
                       const alpha = 0.2 + 0.75 * (Math.log1p(e.w) / Math.log1p(maxW))
                       const bg = e.back
-                        ? `rgba(244, 63, 94, ${alpha.toFixed(2)})`
+                        ? `rgba(217, 45, 32, ${alpha.toFixed(2)})`
                         : e.brk > 0
-                          ? `rgba(245, 158, 11, ${alpha.toFixed(2)})`
-                          : `rgba(99, 102, 241, ${alpha.toFixed(2)})`
+                          ? `rgba(245, 165, 0, ${alpha.toFixed(2)})`
+                          : `rgba(2, 45, 148, ${alpha.toFixed(2)})`
                       return (
                         <td key={colMod.name} className="size-7 border border-border/30 p-0">
                           <button
@@ -397,13 +397,13 @@ export function GraphView({
                     rx={8}
                     className={cn(
                       isFocus
-                        ? "fill-indigo-500/15 stroke-indigo-500 dark:fill-indigo-500/25 dark:stroke-indigo-400"
-                        : "fill-background stroke-border dark:fill-zinc-900 dark:stroke-zinc-700/80",
-                      mod.in_largest_scc && !isFocus && "stroke-rose-500/60 dark:stroke-rose-500/40",
+                        ? "fill-[#022D94]/12 stroke-[#022D94] dark:fill-[#FFBB1C]/20 dark:stroke-[#FFBB1C]"
+                        : "fill-background stroke-border dark:fill-[#0A1733] dark:stroke-[#1E3566]",
+                      mod.in_largest_scc && !isFocus && "stroke-rose-500/60 dark:stroke-rose-500/45",
                     )}
                     strokeWidth={isFocus ? 2 : 1.25}
                   />
-                  {hasAlert && <circle cx={NODE_W - 9} cy={9} r={3} className="fill-amber-500 dark:fill-amber-400" />}
+                  {hasAlert && <circle cx={NODE_W - 9} cy={9} r={3} className="fill-[#FFBB1C]" />}
                   <text x={NODE_W / 2} y={20} textAnchor="middle" className="pointer-events-none fill-foreground text-[12px] font-medium">
                     {mod.name}
                   </text>

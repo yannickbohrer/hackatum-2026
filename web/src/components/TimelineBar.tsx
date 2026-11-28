@@ -39,7 +39,7 @@ export function TimelineBar({ report, config, snapshotIndex, onSnapshotChange, o
         disabled={!isMulti}
         onChange={(e) => onSnapshotChange(Number(e.target.value))}
         aria-label="Timeline snapshot"
-        className="h-1 min-w-[160px] flex-1 cursor-pointer appearance-none rounded-full bg-muted accent-zinc-900 dark:accent-zinc-100 disabled:cursor-default disabled:opacity-45"
+        className="h-1 min-w-[160px] flex-1 cursor-pointer appearance-none rounded-full bg-muted accent-[#022D94] dark:accent-[#FFBB1C] disabled:cursor-default disabled:opacity-45"
       />
 
       <span className="font-mono text-foreground">

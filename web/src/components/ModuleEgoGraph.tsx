@@ -173,8 +173,8 @@ export function ModuleEgoGraph({ moduleName, incoming, outgoing, onSelectModule 
                   rx={6}
                   className={cn(
                     isHover
-                      ? "fill-indigo-500/15 stroke-indigo-500 dark:fill-indigo-500/25 dark:stroke-indigo-400"
-                      : "fill-background stroke-border dark:fill-zinc-900 dark:stroke-zinc-700",
+                      ? "fill-[#022D94]/12 stroke-[#022D94] dark:fill-[#FFBB1C]/20 dark:stroke-[#FFBB1C]"
+                      : "fill-background stroke-border dark:fill-[#0A1733] dark:stroke-[#1E3566]",
                     isMut && !isHover && "stroke-rose-500/60 dark:stroke-rose-400/50",
                   )}
                   strokeWidth={isHover ? 1.75 : 1}
@@ -224,8 +224,8 @@ export function ModuleEgoGraph({ moduleName, incoming, outgoing, onSelectModule 
                   rx={6}
                   className={cn(
                     isHover
-                      ? "fill-indigo-500/15 stroke-indigo-500 dark:fill-indigo-500/25 dark:stroke-indigo-400"
-                      : "fill-background stroke-border dark:fill-zinc-900 dark:stroke-zinc-700",
+                      ? "fill-[#022D94]/12 stroke-[#022D94] dark:fill-[#FFBB1C]/20 dark:stroke-[#FFBB1C]"
+                      : "fill-background stroke-border dark:fill-[#0A1733] dark:stroke-[#1E3566]",
                     isMut && !isHover && "stroke-rose-500/60 dark:stroke-rose-400/50",
                   )}
                   strokeWidth={isHover ? 1.75 : 1}

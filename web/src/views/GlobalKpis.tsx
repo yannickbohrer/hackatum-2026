@@ -37,8 +37,8 @@ export function GlobalKpis({ report, config, onSelectModule }: Props) {
               k.danger ? "border-rose-500/35" : "border-border",
             )}
           >
-            <p className="text-xs text-muted-foreground">{k.label}</p>
-            <p className={cn("mt-2 font-mono text-3xl font-semibold tracking-tight", k.danger ? "text-rose-600 dark:text-rose-400" : "text-foreground")}>
+            <p className="text-xs font-medium text-muted-foreground">{k.label}</p>
+            <p className={cn("mt-2 font-mono text-3xl font-bold tracking-tight", k.danger ? "text-rose-600 dark:text-rose-400" : "text-[#022D94] dark:text-white")}>
               <NumberTicker value={k.value} />
             </p>
             <p className="mt-1 text-xs text-muted-foreground">{k.sub}</p>
@@ -47,8 +47,9 @@ export function GlobalKpis({ report, config, onSelectModule }: Props) {
       </div>
 
       <div className="grid gap-6 lg:grid-cols-2">
-        <section className="rounded-xl border border-border bg-card p-5">
-          <h2 className="mb-3 text-xs font-medium uppercase tracking-wider text-muted-foreground">Top findings</h2>
+        <section className="rounded-xl border border-border bg-card p-5 shadow-xs">
+          <h2 className="text-xs font-bold uppercase tracking-wider text-[#022D94] dark:text-[#FFBB1C]">Top findings</h2>
+          <div className="mt-1.5 mb-3 h-0.5 w-8 rounded-full bg-[#FFBB1C]" />
           <ul className="divide-y divide-border">
             {top.map((f, i) => (
               <li key={f.id}>
@@ -57,7 +58,7 @@ export function GlobalKpis({ report, config, onSelectModule }: Props) {
                   className="group flex w-full items-center justify-between gap-3 py-3 text-left transition-colors"
                 >
                   <span className="min-w-0">
-                    <span className="block truncate text-sm font-medium text-foreground group-hover:text-indigo-600 dark:group-hover:text-indigo-300">
+                    <span className="block truncate text-sm font-medium text-foreground group-hover:text-[#005EA8] dark:group-hover:text-[#FFBB1C]">
                       <span className="mr-2 font-mono text-xs text-muted-foreground">#{f.rank ?? i + 1}</span>
                       {f.entity.name}
                     </span>
@@ -73,17 +74,18 @@ export function GlobalKpis({ report, config, onSelectModule }: Props) {
           </ul>
         </section>
 
-        <section className="rounded-xl border border-border bg-card p-5">
-          <h2 className="mb-3 text-xs font-medium uppercase tracking-wider text-muted-foreground">Boundary-break campaigns</h2>
+        <section className="rounded-xl border border-border bg-card p-5 shadow-xs">
+          <h2 className="text-xs font-bold uppercase tracking-wider text-[#022D94] dark:text-[#FFBB1C]">Boundary-break campaigns</h2>
+          <div className="mt-1.5 mb-3 h-0.5 w-8 rounded-full bg-[#FFBB1C]" />
           <div className="flex flex-col gap-3.5">
             {camps.map((k) => (
               <button key={k.id} onClick={() => onSelectModule(k.target_module)} className="group text-left">
                 <div className="flex items-baseline justify-between gap-3 text-sm">
-                  <span className="text-foreground group-hover:text-indigo-600 dark:group-hover:text-indigo-300">{k.title}</span>
+                  <span className="text-foreground group-hover:text-[#005EA8] dark:group-hover:text-[#FFBB1C]">{k.title}</span>
                   <span className="font-mono text-xs text-muted-foreground">{fmt(k.violations)}</span>
                 </div>
                 <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-muted">
-                  <div className="h-full rounded-full bg-indigo-500/80 dark:bg-indigo-400/80" style={{ width: `${(k.violations / maxCamp) * 100}%` }} />
+                  <div className="h-full rounded-full bg-[#022D94] dark:bg-[#FFBB1C]" style={{ width: `${(k.violations / maxCamp) * 100}%` }} />
                 </div>
               </button>
             ))}

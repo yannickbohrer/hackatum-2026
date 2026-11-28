@@ -34,11 +34,14 @@ export function StartView({
   return (
     <div className="mx-auto flex max-w-2xl flex-col gap-6 pt-8">
       {/* Past Runs */}
-      <section className="rounded-xl border border-border bg-card p-6">
+      <section className="rounded-xl border border-border bg-card p-6 shadow-xs">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-2">
-            <History className="size-4 text-muted-foreground" />
-            <h2 className="text-sm font-medium text-foreground">Past Runs</h2>
+          <div>
+            <div className="flex items-center gap-2">
+              <History className="size-4 text-[#022D94] dark:text-[#FFBB1C]" />
+              <h2 className="text-base font-bold tracking-tight text-[#022D94] dark:text-white">Past Runs</h2>
+            </div>
+            <div className="mt-1.5 h-0.5 w-8 rounded-full bg-[#FFBB1C]" />
           </div>
 
           <div>
@@ -75,10 +78,10 @@ export function StartView({
               <li key={run.id}>
                 <button
                   onClick={() => onSelectRun(run)}
-                  className="group flex w-full items-center justify-between gap-3 py-3 text-left transition-colors hover:text-indigo-600 dark:hover:text-indigo-300"
+                  className="group flex w-full items-center justify-between gap-3 py-3 text-left transition-colors hover:text-[#005EA8] dark:hover:text-[#FFBB1C]"
                 >
                   <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-xs">
-                    <span className="text-sm font-medium text-foreground group-hover:text-indigo-600 dark:group-hover:text-indigo-300">
+                    <span className="text-sm font-semibold text-foreground group-hover:text-[#005EA8] dark:group-hover:text-[#FFBB1C]">
                       {run.repo}
                     </span>
                     <span className="font-mono text-muted-foreground">{run.sha.slice(0, 10)}</span>
@@ -89,7 +92,7 @@ export function StartView({
                       </span>
                     )}
                   </div>
-                  <ArrowRight className="size-4 shrink-0 text-muted-foreground transition-transform group-hover:translate-x-0.5 group-hover:text-indigo-600 dark:group-hover:text-indigo-300" />
+                  <ArrowRight className="size-4 shrink-0 text-muted-foreground transition-transform group-hover:translate-x-0.5 group-hover:text-[#005EA8] dark:group-hover:text-[#FFBB1C]" />
                 </button>
               </li>
             ))}
@@ -98,13 +101,16 @@ export function StartView({
       </section>
 
       {/* New Analysis */}
-      <section className="rounded-xl border border-border bg-card p-6">
+      <section className="rounded-xl border border-border bg-card p-6 shadow-xs">
         <div className="flex flex-wrap items-center justify-between gap-4">
-          <h2 className="text-sm font-medium text-foreground">New Analysis</h2>
+          <div>
+            <h2 className="text-base font-bold tracking-tight text-[#022D94] dark:text-white">New Analysis</h2>
+            <div className="mt-1.5 h-0.5 w-8 rounded-full bg-[#FFBB1C]" />
+          </div>
           <button
             onClick={onRunAnalysis}
             disabled={analyzing}
-            className="inline-flex items-center gap-2 rounded-lg bg-primary px-4 py-2 text-xs font-medium text-primary-foreground transition-opacity hover:opacity-90 disabled:opacity-50"
+            className="inline-flex items-center gap-2 rounded-lg bg-primary px-4 py-2 text-xs font-semibold text-primary-foreground transition-opacity hover:opacity-90 disabled:opacity-50"
           >
             {analyzing ? <Loader2 className="size-3.5 animate-spin" /> : <Play className="size-3.5" />}
             {analyzing ? "Running…" : "Run analysis"}
@@ -117,7 +123,7 @@ export function StartView({
             <select
               value={config.repo}
               onChange={(e) => onConfigChange({ repo: e.target.value })}
-              className="rounded-lg border border-border bg-background px-3 py-2 text-sm text-foreground outline-none focus:border-indigo-500"
+              className="rounded-lg border border-border bg-background px-3 py-2 text-sm text-foreground outline-none focus:border-[#005EA8] dark:focus:border-[#FFBB1C]"
             >
               {REPOS.map((r) => (
                 <option key={r} value={r}>
@@ -162,7 +168,7 @@ export function StartView({
                   type="date"
                   value={config.startDate}
                   onChange={(e) => onConfigChange({ startDate: e.target.value })}
-                  className="rounded-lg border border-border bg-background px-3 py-2 font-mono text-sm text-foreground outline-none focus:border-indigo-500 dark:[color-scheme:dark]"
+                  className="rounded-lg border border-border bg-background px-3 py-2 font-mono text-sm text-foreground outline-none focus:border-[#005EA8] dark:focus:border-[#FFBB1C] dark:[color-scheme:dark]"
                 />
               </div>
               <div className="flex flex-col gap-1.5">
@@ -171,7 +177,7 @@ export function StartView({
                   type="date"
                   value={config.endDate}
                   onChange={(e) => onConfigChange({ endDate: e.target.value })}
-                  className="rounded-lg border border-border bg-background px-3 py-2 font-mono text-sm text-foreground outline-none focus:border-indigo-500 dark:[color-scheme:dark]"
+                  className="rounded-lg border border-border bg-background px-3 py-2 font-mono text-sm text-foreground outline-none focus:border-[#005EA8] dark:focus:border-[#FFBB1C] dark:[color-scheme:dark]"
                 />
               </div>
             </div>
@@ -184,7 +190,7 @@ export function StartView({
                 max={50000}
                 value={config.lastCommits}
                 onChange={(e) => onConfigChange({ lastCommits: Math.max(1, Number(e.target.value) || 1) })}
-                className="rounded-lg border border-border bg-background px-3 py-2 font-mono text-sm text-foreground outline-none focus:border-indigo-500"
+                className="rounded-lg border border-border bg-background px-3 py-2 font-mono text-sm text-foreground outline-none focus:border-[#005EA8] dark:focus:border-[#FFBB1C]"
               />
             </div>
           )}

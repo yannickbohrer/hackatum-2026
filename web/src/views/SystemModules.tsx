@@ -59,7 +59,10 @@ export function SystemModules({ report, config, onSelectModule }: Props) {
   return (
     <div className="flex flex-col gap-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-lg font-semibold tracking-tight">System Modules ({rows.length})</h1>
+        <div>
+          <h1 className="text-xl font-bold tracking-tight text-[#022D94] dark:text-white">System Modules ({rows.length})</h1>
+          <div className="mt-1.5 h-1 w-10 rounded-full bg-[#FFBB1C]" />
+        </div>
         <div className="flex flex-wrap items-center gap-2">
           <label className="flex items-center gap-2 rounded-lg border border-border bg-card px-3 py-1.5 text-sm">
             <Search className="size-3.5 text-muted-foreground" />
@@ -112,7 +115,7 @@ export function SystemModules({ report, config, onSelectModule }: Props) {
                 >
                   <td className="max-w-md px-4 py-3">
                     <div className="flex items-center gap-2">
-                      <span className="font-medium text-foreground group-hover:text-indigo-600 dark:group-hover:text-indigo-300">
+                      <span className="font-medium text-foreground group-hover:text-[#005EA8] dark:group-hover:text-[#FFBB1C]">
                         {m.name}
                       </span>
                       {m.in_largest_scc && <span className="font-mono text-[10px] text-rose-600 dark:text-rose-400">cycle</span>}
@@ -139,7 +142,7 @@ export function SystemModules({ report, config, onSelectModule }: Props) {
                     {fmt(m.boundary_breaks_in)}
                   </td>
                   <td className="px-3 py-3 text-right font-mono text-xs text-muted-foreground">{findingCounts.get(m.name) ?? 0}</td>
-                  <td className="px-3 py-3 text-right text-muted-foreground group-hover:text-indigo-600 dark:group-hover:text-indigo-300">
+                  <td className="px-3 py-3 text-right text-muted-foreground group-hover:text-[#005EA8] dark:group-hover:text-[#FFBB1C]">
                     <ArrowRight className="ml-auto size-3.5" />
                   </td>
                 </tr>

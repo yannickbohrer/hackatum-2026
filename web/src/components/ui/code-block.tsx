@@ -66,7 +66,7 @@ export const CodeBlock = ({
     : highlightLines;
 
   return (
-    <div className="relative w-full rounded-lg bg-slate-900 p-4 font-mono text-sm">
+    <div className="relative w-full rounded-lg bg-[#081533] p-4 font-mono text-sm">
       <div className="flex flex-col gap-2">
         {tabsExist && (
           <div className="flex  overflow-x-auto">
@@ -113,10 +113,10 @@ export const CodeBlock = ({
         lineProps={(lineNumber) => ({
           style: {
             backgroundColor: activeHighlightLines.includes(lineNumber)
-              ? "rgba(99,102,241,0.22)"
+              ? "rgba(255,187,28,0.16)"
               : "transparent",
             display: "block",
-            boxShadow: activeHighlightLines.includes(lineNumber) ? "inset 3px 0 0 #818cf8" : "none",
+            boxShadow: activeHighlightLines.includes(lineNumber) ? "inset 3px 0 0 #FFBB1C" : "none",
             width: "100%",
           },
         })}

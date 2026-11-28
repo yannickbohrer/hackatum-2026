@@ -15,8 +15,8 @@ export function DimensionPill({ d }: { d: Dimension }) {
     <Pill
       className={
         d === "coupling"
-          ? "bg-indigo-500/10 text-indigo-700 dark:bg-indigo-500/15 dark:text-indigo-300"
-          : "bg-amber-500/10 text-amber-700 dark:bg-amber-500/15 dark:text-amber-300"
+          ? "bg-[#022D94]/10 text-[#022D94] dark:bg-[#4D8DFF]/15 dark:text-[#93C5FD]"
+          : "bg-[#FFBB1C]/20 text-[#7A5200] dark:bg-[#FFBB1C]/15 dark:text-[#FFBB1C]"
       }
     >
       {dimLabel(d)}
@@ -28,6 +28,6 @@ export function TacticPill({ j }: { j: Judgment }) {
   return j.abstain ? (
     <Pill className="bg-muted text-muted-foreground">abstained</Pill>
   ) : (
-    <Pill className="bg-violet-500/10 text-violet-700 dark:bg-violet-500/15 dark:text-violet-300">{j.first_cut_refactor.tactic}</Pill>
+    <Pill className="bg-[#FFBB1C]/20 text-[#7A5200] dark:bg-[#FFBB1C]/15 dark:text-[#FFBB1C]">{j.first_cut_refactor.tactic}</Pill>
   )
 }
