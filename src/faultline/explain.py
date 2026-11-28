@@ -10,6 +10,7 @@ JSON call with anti-halo ordering, mechanically verifies every citation against 
 from __future__ import annotations
 
 import json
+import os
 import re
 import sys
 from concurrent.futures import ThreadPoolExecutor
@@ -18,6 +19,17 @@ from pathlib import Path
 from . import jsonio, llm, report
 
 RUBRIC_VERSION = "rubric/2"
+DEFAULT_TOP_N = 12
+
+
+def default_top_n() -> int:
+    """How many files to judge upfront: $FAULTLINE_EXPLAIN_TOP, else 12. 0 = every file in the ranked lists."""
+    raw = os.environ.get("FAULTLINE_EXPLAIN_TOP", "").strip()
+    try:
+        return max(0, int(raw)) if raw else DEFAULT_TOP_N
+    except ValueError:
+        return DEFAULT_TOP_N
+
 
 CHECK_IDS = [
     "H3_JUSTIFIED_HUB",

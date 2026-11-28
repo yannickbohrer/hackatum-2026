@@ -43,11 +43,11 @@ def cmd_analyze(a):
 
 
 def cmd_explain(a):
-    from .explain import write_explained_report
+    from .explain import default_top_n, write_explained_report
 
     name = repos.resolve_name(a.repo)
     snap = repos.snapshot(a.repo, a.snapshot)
-    path = write_explained_report(out_dir(name, snap["sha"]), snap["worktree"], top_n=a.top,
+    path = write_explained_report(out_dir(name, snap["sha"]), snap["worktree"], top_n=default_top_n() if a.top is None else a.top,
                                   weights=repos.load_weights())
     rep = json.loads(path.read_text())
     rc = rep["receipt"]
@@ -106,7 +106,8 @@ def main(argv=None):
         s = sub.add_parser(name, help=helptext)
         s.add_argument("repo"); s.add_argument("--snapshot", default="S1")
         if name == "explain":
-            s.add_argument("--top", type=int, default=12)
+            s.add_argument("--top", type=int, default=None,
+                           help="files to judge via LLM (0 = all ranked files; default $FAULTLINE_EXPLAIN_TOP or 12)")
         if name == "web":
             s.add_argument("--serve", action="store_true"); s.add_argument("--port", type=int, default=8724)
         if name == "units":

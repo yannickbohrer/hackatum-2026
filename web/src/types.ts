@@ -420,6 +420,8 @@ export interface UiConfig {
   startDate: string // YYYY-MM-DD
   endDate: string // YYYY-MM-DD
   lastCommits: number
+  /** Files to judge via LLM per run; 0 = every file shown in the rankings. */
+  evalTop: number
 
   // Graph & module filters
   edgeMode: EdgeMode

@@ -108,6 +108,10 @@ def _list_runs() -> list[dict]:
 def _run_analysis(payload: dict, site_dir: Path) -> tuple[dict, str | None]:
     repo_url = str(payload.get("repo_url") or "").strip()
     weights = repos.load_weights()
+    try:  # optional per-run override; 0 = judge every ranked file, absent = $FAULTLINE_EXPLAIN_TOP or 12
+        top_n = max(0, int(payload["top"])) if payload.get("top") is not None else explain.default_top_n()
+    except (TypeError, ValueError):
+        raise ValueError("`top` must be a non-negative integer")
     if repo_url:
         cfg, snap = repos.fetch_custom(repo_url)
         repo_name = cfg["name"]
@@ -127,13 +131,13 @@ def _run_analysis(payload: dict, site_dir: Path) -> tuple[dict, str | None]:
 
     note: str | None = None
     try:
-        rpath = explain.write_explained_report(out_dir, snap["worktree"], top_n=12, weights=weights)
+        rpath = explain.write_explained_report(out_dir, snap["worktree"], top_n=top_n, weights=weights)
     except Exception as exc:
         # Keep the UI usable even if the external LLM API returns 503/rate-limit
         prev = os.environ.get("FAULTLINE_LLM")
         os.environ["FAULTLINE_LLM"] = "stub"
         try:
-            rpath = explain.write_explained_report(out_dir, snap["worktree"], top_n=12, weights=weights)
+            rpath = explain.write_explained_report(out_dir, snap["worktree"], top_n=top_n, weights=weights)
         finally:
             if prev is None:
                 os.environ.pop("FAULTLINE_LLM", None)

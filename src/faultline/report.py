@@ -289,7 +289,7 @@ def _score_dimension(dim: str, candidates: dict[str, dict], weights_map: dict[st
         top3 = sorted(wnorms.items(), key=lambda t: (-t[1], t[0]))[:3]
         if not top3:
             continue
-        score = round(sum(x for _, x in top3) / 3.0, 4)
+        score = round(sum(x for _, x in top3) / len(top3), 4)
         if score <= 0.0:
             continue
         scored.append((score, eid, wnorms))
@@ -1130,11 +1130,13 @@ def build_candidates(analysis: dict, worktree: Path | None, top_n: int = 12, max
     Pre-filters out generated files, data classes/DTOs/enums/barrels, files < 20 LOC, and empty AST slices.
     Selects a deterministic budget of `top_n` candidates stratified evenly across the 3 file-level dimensions
     (`coupling`, `change_risk`, `code_smells` — 4 each for `top_n=12`), backfilling from other dimensions
-    if fewer qualify, with a diversity cap of at most 2 candidates per module and deterministic
+    if fewer qualify, with a preferred diversity cap of 2 candidates per module (relaxed only to fill the budget) and deterministic
     (-score, entity_id) tie-breaking.
     """
     from .deploy import read
 
+    if top_n <= 0:  # 0 = every eligible file in the ranked lists
+        top_n = 10 ** 9
     dim_ranks = dimension_rankings(analysis)
     ents = analysis["entities"]
     g = graph_of(analysis)
@@ -1184,14 +1186,14 @@ def build_candidates(analysis: dict, worktree: Path | None, top_n: int = 12, max
     seen_eids: set[str] = set()
     mod_counts: dict[str, int] = defaultdict(int)
 
-    def _take(pool: list[dict], limit: int) -> None:
+    def _take(pool: list[dict], limit: int, capped: bool = True) -> None:
         taken = 0
         for f in pool:
             if taken >= limit or len(selected) >= top_n:
                 break
             eid = f["entity"]["id"]
             mname = f["entity"]["module"]
-            if eid in seen_eids or mod_counts[mname] >= CANDIDATE_MAX_PER_MODULE:
+            if eid in seen_eids or (capped and mod_counts[mname] >= CANDIDATE_MAX_PER_MODULE):
                 continue
             seen_eids.add(eid)
             mod_counts[mname] += 1
@@ -1206,6 +1208,12 @@ def build_candidates(analysis: dict, worktree: Path | None, top_n: int = 12, max
         if len(selected) >= top_n:
             break
         _take(pool, top_n - len(selected))
+    # The per-module cap is a diversity preference, not a limit: relax it only if the requested budget
+    # could not otherwise be filled (e.g. top_n=0 for "every ranked file").
+    for pool in pools:
+        if len(selected) >= top_n:
+            break
+        _take(pool, top_n - len(selected), capped=False)
 
     # Deterministic final ordering by (-score, entity_id)
     selected.sort(key=lambda f: (-float(f.get("score", 0.0)), f["entity"]["id"]))

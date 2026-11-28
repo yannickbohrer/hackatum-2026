@@ -551,16 +551,45 @@ function StructuralContextCompact({
   )
 }
 
+const FACT_TITLES: Record<string, string> = {
+  churn: "Churn",
+  fix_commits: "Bug fixes",
+  complexity: "Total complexity",
+  worst_fn_ccn: "Worst function",
+  fan_in_modules: "Fan-in",
+  fan_out_modules: "Fan-out",
+  exposure: "Exposure",
+  boundary_breaks_in: "Boundary breaks in",
+  boundary_breaks_out: "Boundary breaks out",
+  back_edge_imports: "Back-edge imports",
+  back_edge_weight: "Back-edge weight",
+  sdp_violation: "SDP violations",
+  lcom4: "Cohesion (LCOM4)",
+  loc: "Size",
+  lens_misplaced: "Misplaced",
+  lens_fused: "Fused",
+  lens_split: "Split",
+  co_change_jaccard: "Co-change",
+  co_change_commits: "Shared commits",
+}
+
 function ConcreteFactsCompact({ facts, downweight }: { facts: Fact[]; downweight: string | null }) {
   return (
     <section className="border-t border-border pt-5">
-      <ul className="flex flex-wrap gap-x-6 gap-y-2 text-xs text-muted-foreground">
-        {facts.map((x) => (
-          <li key={x.id} className="text-foreground">
-            {x.label}
-          </li>
-        ))}
-      </ul>
+      {facts.length > 0 ? (
+        <ul className="grid gap-2 sm:grid-cols-2">
+          {facts.map((x) => (
+            <li key={x.id} className="rounded-lg border border-border bg-card px-3 py-2.5">
+              <p className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+                {FACT_TITLES[x.id] ?? x.id.replace(/_/g, " ")}
+              </p>
+              <p className="mt-0.5 text-sm leading-snug text-foreground">{x.label}</p>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="text-sm text-muted-foreground">No measured facts recorded for this finding.</p>
+      )}
       {downweight && <p className="mt-3 text-xs text-destructive">Downweighted: {downweight}</p>}
     </section>
   )

@@ -216,6 +216,11 @@ def test_stratified_candidates_filters_cap_and_backfill():
     assert [c["stage5_rank"] for c in cands] == list(range(1, 13))
     # Reproducibility check
     assert cands == build_candidates(analysis, worktree=None, top_n=12)
+    # top_n is configurable: smaller budgets shrink, 0 means every eligible ranked file (still module-capped)
+    assert len(build_candidates(analysis, worktree=None, top_n=3)) == 3
+    everything = build_candidates(analysis, worktree=None, top_n=0)
+    assert len(everything) >= 12
+    assert all(c["entity"]["id"] not in {"c:Tiny", "c:Dto", "c:Barrel", "c:Gen"} for c in everything)
 
 
 def test_list_runs_returns_status_led_fields(tmp_path, monkeypatch):
@@ -389,3 +394,31 @@ def test_recommended_action_is_deterministic_and_present_for_every_judged_file()
     assert a.index("L23") < a.index("L52")  # higher-impact check first
     assert derive_recommended_action(checks, True).startswith("No refactor needed")
     assert derive_recommended_action([chk("C1_MIXED_RESPONSIBILITY", "false")], False)
+
+
+def test_explain_top_n_comes_from_env(monkeypatch):
+    from faultline.explain import default_top_n
+
+    monkeypatch.delenv("FAULTLINE_EXPLAIN_TOP", raising=False)
+    assert default_top_n() == 12
+    monkeypatch.setenv("FAULTLINE_EXPLAIN_TOP", "30")
+    assert default_top_n() == 30
+    monkeypatch.setenv("FAULTLINE_EXPLAIN_TOP", "0")
+    assert default_top_n() == 0
+    monkeypatch.setenv("FAULTLINE_EXPLAIN_TOP", "junk")
+    assert default_top_n() == 12
+
+
+def test_score_is_mean_of_present_facts_not_padded_to_three():
+    from faultline.report import _score_dimension
+
+    cands = {
+        "a": {"kind": "class", "name": "A", "module": "m", "file": "A.java", "modules": ["m"],
+              "facts": {"boundary_breaks_out": 10}, "evidence": {}},
+        "b": {"kind": "class", "name": "B", "module": "m", "file": "B.java", "modules": ["m"],
+              "facts": {"boundary_breaks_out": 5, "back_edge_imports": 5, "sdp_violation": 5}, "evidence": {}},
+    }
+    out = _score_dimension("coupling", cands, {"boundary_breaks_out": 1.0, "back_edge_imports": 1.0,
+                                               "sdp_violation": 1.0}, {})
+    by = {f["entity"]["id"]: f["score"] for f in out}
+    assert by["a"] == 1.0  # a lone maximal fact is not diluted by two empty slots

@@ -5,7 +5,7 @@ import { Segmented } from "@/components/Segmented"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select"
-import { REPOS } from "@/lib/config"
+import { estimateEvalSeconds, EVAL_MAX, formatDuration, REPOS } from "@/lib/config"
 import { codeSpans } from "@/lib/format"
 import { cn } from "@/lib/utils"
 import type { TimelineMode, UiConfig } from "@/types"
@@ -93,6 +93,25 @@ export function AnalysisForm({ config, onChange, onRunAnalysis, analyzing, analy
           />
         </Field>
       )}
+
+      <Field label="Files to evaluate with the LLM" htmlFor="af-top">
+        <div className="flex flex-col gap-1.5">
+          <Input
+            id="af-top"
+            type="number"
+            min={0}
+            max={EVAL_MAX}
+            value={config.evalTop}
+            onChange={(e) => onChange({ evalTop: Math.min(EVAL_MAX, Math.max(0, Math.floor(Number(e.target.value)) || 0)) })}
+            className="font-mono"
+          />
+          <p className="text-xs leading-relaxed text-muted-foreground">
+            {config.evalTop === 0 ? "0 = every file in the rankings (about 100). " : ""}
+            Roughly {formatDuration(estimateEvalSeconds(config.evalTop))} for the LLM step, on top of the static
+            analysis (about 40 s on Artemis). Files judged before are cached and take no time. Others can still be evaluated on click.
+          </p>
+        </div>
+      </Field>
 
       <div className={cn("flex flex-col gap-3", layout === "grid" && "sm:col-span-2")}>
         <Button onClick={onRunAnalysis} disabled={analyzing} className="w-fit">

@@ -267,6 +267,7 @@ export default function App() {
     setAnalysisStatus(null)
     const payload: Record<string, unknown> = {
       repo: config.repo,
+      top: config.evalTop,
       ...(config.repo === "custom" && config.customRepoUrl?.trim() ? { repo_url: config.customRepoUrl.trim() } : {}),
       timeline:
         config.timelineMode === "date_range"
