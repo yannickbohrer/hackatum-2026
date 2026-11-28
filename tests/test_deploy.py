@@ -95,3 +95,56 @@ def test_reads_never_leave_the_worktree(tmp_path):
 def test_strip_hash_comments():
     assert deploy.strip_hash_comments("RUN ./gradlew build # bootWar\n# CMD java -jar x.war\nCMD run") \
         == "RUN ./gradlew build\n\nCMD run"
+
+
+def test_only_production_deployment_files_count():
+    nonprod = ["deploy/docker/app-dev.yml", "deployment/docker/config/dev.env", "helm/app/ci/base-values.yaml",
+               "helm/app/values-docker-desktop.yaml", "deploy/staging/compose.yml", "Procfile.dev",
+               "deploy/docker/app-migration-check.yml"]
+    prod = ["deploy/docker/app-prod.yml", "helm/app/templates/worker/statefulset.yaml", "Procfile",
+            "deploy/docker/config/prod.env", "src/main/java/shop/dev/DevTools.java"]   # code is never a descriptor
+    assert all(deploy.non_production_deployment(f) for f in nonprod)
+    assert not any(deploy.non_production_deployment(f) for f in prod)
+
+
+HELPERS = '''{{- define "app.name" -}}shop{{- end }}
+{{- define "app.profiles" -}}
+prod,core
+{{- range .Values.extra -}},{{ . }}{{- end -}}
+{{- end }}
+{{- define "app.podSpec" -}}
+containers:
+  - name: app
+    image: "{{ .Values.image }}"
+    command: ["sh", "-c"]
+    args: ["exec java -jar /opt/app/Shop.jar"]
+    env:
+      - name: SPRING_PROFILES_ACTIVE
+        value: "{{ include "app.profiles" . }}"
+{{- with .Values.extraEnv }}
+      {{- toYaml . | nindent 6 }}
+{{- end }}
+{{- end }}
+'''
+
+
+def test_helm_workloads_with_includes(tmp_path):
+    files = {
+        "helm/app/Chart.yaml": "name: app\n",
+        "helm/app/templates/_helpers.tpl": HELPERS,
+        "helm/app/templates/core/statefulset.yaml":
+            'apiVersion: apps/v1\nkind: StatefulSet\nmetadata:\n  name: {{ include "app.name" . }}-core\n'
+            'spec:\n  template:\n    spec:\n      {{- include "app.podSpec" . | nindent 6 }}\n',
+        "helm/app/templates/worker/statefulset.yaml":
+            'apiVersion: apps/v1\nkind: StatefulSet\nmetadata:\n  name: {{ include "app.name" . }}-worker\n'
+            'spec:\n  template:\n    spec:\n      containers:\n        - name: worker\n'
+            '          image: "{{ .Values.image }}"\n          args: ["exec java -jar /opt/app/Shop.jar"]\n'
+            '          env:\n            - name: SPRING_PROFILES_ACTIVE\n              value: "prod,worker"\n'
+            '{{- if .Values.debug }}\n            - name: DEBUG\n              value: "1"\n{{- end }}\n',
+    }
+    for rel, text in files.items():
+        _write(tmp_path, rel, text)
+    w = {x["file"].split("/")[3]: x for x in deploy.k8s_workloads(tmp_path, sorted(files))}
+    core, worker = w["core"]["containers"][0], w["worker"]["containers"][0]
+    assert "Shop.jar" in core["command"] and core["env"]["SPRING_PROFILES_ACTIVE"].startswith("prod,core")
+    assert "Shop.jar" in worker["command"] and worker["env"]["SPRING_PROFILES_ACTIVE"] == "prod,worker"

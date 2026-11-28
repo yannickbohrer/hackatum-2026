@@ -29,6 +29,14 @@ def artifacts(u: dict) -> str:
     out += ["", f"data-only types (Signal C contract types): Java {st['java_data_only']} of {st['java_types']}, "
                 f"TS files {st['ts_data_only']} of {st['ts_files']}; stateless Java utilities (shared code): "
                 f"{st['java_static_utilities']}"]
+    out += ["", "RUNTIME ROLES FROM PRODUCTION DEPLOYMENT (workloads running an artifact; config that tells them apart)"]
+    for r in u.get("deployment_roles", []):
+        rows = [[w["workload"], w["kind"], w["file"],
+                 "; ".join(f"{k}={v}" for k, v in w["distinguishing_config"].items()) or "-"] for w in r["workloads"]]
+        out += [f"{r['artifact']} runs as {len(r['workloads'])} workloads:",
+                _table(rows, ["workload", "kind", "file", "distinguishing config"])]
+    if not u.get("deployment_roles"):
+        out.append("(no production workload launches an artifact)")
     out += ["", "product files outside any artifact: " +
             ", ".join(f"{k} ({v})" for k, v in u["unassigned_product_files"][:8]) + " …"]
     return "\n".join(out)

@@ -251,6 +251,14 @@ def _deployed_profile_sets(ctx: Ctx) -> list[tuple[tuple[str, ...], str, int]]:
                 if isinstance(g, dict):
                     for k, v in g.items():
                         groups[str(k)] = sorted(str(x) for x in (v if isinstance(v, list) else str(v).split(",")))
+    # Kubernetes / Helm workloads: `- name: SPRING_PROFILES_ACTIVE` + `value: …` (Helm includes expanded)
+    from ..deploy import k8s_workloads
+    for w in k8s_workloads(ctx.root, ctx.files):
+        for c in w["containers"]:
+            val = re.sub(r"\{\{.*?\}\}", "", c["env"].get("SPRING_PROFILES_ACTIVE", ""))
+            toks = _profile_tokens(val)
+            if toks and not any("$" in x for x in toks):
+                sets.append((tuple(toks), w["file"], line_of(ctx.text(w["file"]), r"SPRING_PROFILES_ACTIVE") or 1))
     expanded = []
     for toks, f, n in sets:
         full = set(toks)

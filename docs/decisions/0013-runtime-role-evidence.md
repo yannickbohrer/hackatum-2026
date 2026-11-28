@@ -22,6 +22,12 @@ Each role lists the signals that support it.
 2. passing **two of three**;
 3. passing **all three** (risk: real roles missed).
 
+**Only production deployment files count as evidence** (2026-11-28). Staging and prod are entirely separate instances. Deployment files for dev, local, test, e2e, CI, staging, migration-check, example or desktop setups never count for Signal A or for "deployed alone". This covers the env files only those setups reference, and is judged by file and directory names (`deploy.NON_PRODUCTION_TOKENS`).
+
+Kubernetes/Helm manifests are production deployment descriptors: workloads are read with Helm named templates (`include`) expanded, nothing is rendered or executed. A workload whose container launches an artifact counts as Signal A for it. The distinct workloads running one artifact are listed as **runtime roles from deployment**, with the configuration keys that tell them apart; this is generic and needs no framework knowledge.
+
+**Artemis first.** Nextcloud and OSM are only taken on once everything works according to plan on Artemis.
+
 **Framework readers are for verification only.** They sanity-check and verify claims from A–C. **All major frameworks are covered directly** (Spring; Ktor/Micronaut/Quarkus; Django; Rails; Laravel/Symfony/Nextcloud; Node: Express/Nest; .NET; Go), not just those of our three repos: the repos only serve development. Framework readers are never the only evidence for a role.
 
 **Dev tools:**

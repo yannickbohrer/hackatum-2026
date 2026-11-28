@@ -34,6 +34,8 @@ artemis:
     - "packages/tum-aet-ui/.storybook/*"
     - "deployment/docker/playwright*"
     - "deployment/docker/artemis/config/playwright*"
+    # multi-node env files are used only by test-server / playwright setups (staging ≠ prod, ADR 0013)
+    - "deployment/docker/artemis/config/node*.env"
     - "deployment/docker/e2e-*"
     - "deployment/docker/test-server-*"
     - "deployment/docker/saml-test*"

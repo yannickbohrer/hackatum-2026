@@ -252,3 +252,30 @@ def test_artemis_smoke():
     for name, r in roles.items():
         print(f"artemis role {name:12s} kind={r['kind']:8s} deployed_alone={r['deployed_alone']}")
     assert roles["buildagent"]["kind"] == "process" and roles["buildagent"]["deployed_alone"] is True
+
+
+def test_spring_reads_profiles_from_k8s_workloads(tmp_path):
+    from faultline import frameworks
+    files = {
+        "build.gradle": 'plugins { id "org.springframework.boot" version "3" }\n',
+        "src/main/java/shop/App.java": "@SpringBootApplication\nclass App { public static void main(String[] a) {} }\n",
+        "src/main/java/shop/Constants.java": 'class Constants {\n static final String PROFILE_CORE = "core";\n'
+                                             ' static final String PROFILE_WORKER = "worker";\n}\n',
+        "src/main/java/shop/core/A.java": "@Profile(PROFILE_CORE)\nclass A {}\n",
+        "src/main/java/shop/core/B.java": "@Profile(PROFILE_CORE)\nclass B {}\n",
+        "src/main/java/shop/worker/W.java": "@Profile(PROFILE_WORKER)\nclass W {}\n",
+        "helm/app/Chart.yaml": "name: app\n",
+        "helm/app/templates/core.yaml": "kind: StatefulSet\nspec:\n  template:\n    spec:\n      containers:\n"
+                                        "        - name: c\n          env:\n            - name: SPRING_PROFILES_ACTIVE\n"
+                                        "              value: \"prod,core\"\n",
+        "helm/app/templates/worker.yaml": "kind: StatefulSet\nspec:\n  template:\n    spec:\n      containers:\n"
+                                          "        - name: w\n          env:\n            - name: SPRING_PROFILES_ACTIVE\n"
+                                          "              value: \"prod,worker\"\n",
+    }
+    for rel, text in files.items():
+        p = tmp_path / rel
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(text)
+    spring = next(f for f in frameworks.detect(tmp_path, sorted(files)) if f["framework"] == "spring")
+    worker = next(r for r in spring["roles"] if r["name"] == "worker")
+    assert worker["kind"] == "process" and worker["deployed_alone"] is True

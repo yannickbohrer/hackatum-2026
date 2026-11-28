@@ -157,3 +157,20 @@ def test_framework_verification_mapping():
 
 def test_units_build_is_deterministic(tmp_path):
     assert json.dumps(_setup(tmp_path), sort_keys=True) == json.dumps(_setup(tmp_path), sort_keys=True)
+
+
+def test_roles_from_production_deployment(tmp_path):
+    art = {"id": "art:gradle:Shop", "name": "Shop", "type": "executable", "runtime": "server"}
+    assert units._launches_artifact("sh -c exec java -jar /opt/app/Shop.jar", art)
+    assert not units._launches_artifact("java -jar /opt/app/Other.jar", art)
+    assert not units._launches_artifact("postgres -c max_connections=10", art)
+    dep = {"k8s": [
+        {"file": "helm/core.yaml", "kind": "StatefulSet", "name": "core", "containers": [
+            {"name": "app", "image": "x", "command": "java -jar /opt/Shop.jar", "env": {"P": "prod,core", "TZ": "UTC"}}]},
+        {"file": "helm/worker.yaml", "kind": "StatefulSet", "name": "worker", "containers": [
+            {"name": "w", "image": "x", "command": "java -jar /opt/Shop.jar", "env": {"P": "prod,worker", "TZ": "UTC"}}]},
+        {"file": "helm/db.yaml", "kind": "StatefulSet", "name": "db", "containers": [
+            {"name": "pg", "image": "postgres", "command": "postgres", "env": {}}]}]}
+    roles = units.deployment_roles(dep, [art])
+    assert len(roles) == 1 and [w["workload"] for w in roles[0]["workloads"]] == ["core", "worker"]
+    assert roles[0]["distinguishing_keys"] == ["P"]                 # TZ is the same everywhere

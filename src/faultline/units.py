@@ -236,6 +236,40 @@ def _launch_refs(cmd: str) -> tuple[set[str], set[str]]:
     return paths, dotted
 
 
+def _launches_artifact(cmd: str, a: dict) -> bool:
+    """A launch command runs this artifact: its jar/war/binary is named like the artifact."""
+    if a["type"] != "executable" or a["runtime"] == "browser" or not cmd:
+        return False
+    for tok in re.findall(r"[\w@./-]+", cmd):
+        stem, ext = posixpath.splitext(posixpath.basename(tok))
+        if ext.lower() in (".jar", ".war", ".exe", ".dll", "") and stem.lower() == a["name"].lower() and (
+                ext or "/" in tok):
+            return True
+    return False
+
+
+def deployment_roles(deployables: dict, arts: list[dict]) -> list[dict]:
+    """Generic runtime roles from production deployment: the workloads that run each artifact, and the
+    configuration keys whose values differ between them (what distinguishes the roles). No framework knowledge."""
+    out = []
+    for a in arts:
+        runs = []
+        for w in deployables.get("k8s", []):
+            for cont in w["containers"]:
+                if _launches_artifact(cont["command"], a):
+                    runs.append({"workload": w["name"], "kind": w["kind"], "file": w["file"],
+                                 "container": cont["name"], "env": cont["env"]})
+        if not runs:
+            continue
+        keys = sorted({k for r in runs for k in r["env"]})
+        differing = [k for k in keys if len({r["env"].get(k) for r in runs}) > 1]
+        out.append({"artifact": a["id"], "workloads": [
+            {k: r[k] for k in ("workload", "kind", "file", "container")} |
+            {"distinguishing_config": {k: r["env"].get(k) for k in differing if k in r["env"]}} for r in runs],
+            "distinguishing_keys": differing})
+    return out
+
+
 def candidates(cfg: dict, deployables: dict, arts: list[dict], owner: dict[str, str], m: dict,
                worktree: Path, product_files: list[str]):
     classes, cedges = m["classes"], m["class_edges"]
@@ -298,6 +332,12 @@ def candidates(cfg: dict, deployables: dict, arts: list[dict], owner: dict[str, 
             hit = hit or any(any(d.endswith("/" + x) or ("/" + x + "/") in (d + "/") for d in dirs) for x in dotted)
             if hit:
                 a_ev[uid].append(f"{where} launches it: {cmd[:120]}")
+    # k8s / Helm workloads whose container launches an artifact (e.g. `java -jar …/Artemis.jar`)
+    for w in deployables.get("k8s", []):
+        for cont in w["containers"]:
+            for a in arts:
+                if _launches_artifact(cont["command"], a):
+                    a_ev[a["id"]].append(f"{w['file']} ({w['kind']} {w['name']}) runs it: {cont['command'][:100]}")
     for a in arts:   # shipped inside a deployed artifact (e.g. the web client inside the server WAR)
         for host in arts:
             if a["id"] in host["bundles"] and a_ev.get(host["id"]):
@@ -512,6 +552,7 @@ def build(cfg: dict, deployables: dict, m: dict, worktree: Path, detected: list[
     attach_frameworks(cands, files_of, detected or [])
     return {
         "artifacts": arts, "unassigned_product_files": unassigned,
+        "deployment_roles": deployment_roles(deployables, arts),
         "external_services": mark_services(deployables, arts, cands, product, worktree),
         "candidates": cands, "data_only_stats": stats,
         "frameworks": [{"framework": fw["framework"], "evidence": fw["evidence"], "roles": len(fw["roles"])}
