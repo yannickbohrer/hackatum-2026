@@ -35,13 +35,13 @@ def read_commits(git_dir: Path, sha: str, since: str, until: str) -> list[dict]:
     out = subprocess.run(
         ["git", "--git-dir", str(git_dir), "-c", "core.quotepath=off", "log", sha,
          f"--since={since}", f"--until={until}", "-w", "--numstat", "-M",
-         "--format=%x1e%H%x1f%s"],
+         "--format=%x1e%H%x1f%P%x1f%s"],
         check=True, capture_output=True, text=True, errors="replace",
     ).stdout
     commits = []
     for block in out.split("\x1e")[1:]:
         lines = block.split("\n")
-        head, subject = lines[0].split("\x1f", 1)
+        head, parents, subject = lines[0].split("\x1f", 2)
         entries = []
         for line in lines[1:]:
             parts = line.split("\t")
@@ -51,7 +51,7 @@ def read_commits(git_dir: Path, sha: str, since: str, until: str) -> list[dict]:
             old, new = _split_rename(path)
             entries.append({"added": int(a) if a != "-" else 0, "deleted": int(d) if d != "-" else 0,
                             "binary": a == "-", "old": old, "path": new})
-        commits.append({"sha": head, "subject": subject, "entries": entries})
+        commits.append({"sha": head, "merge": " " in parents.strip(), "subject": subject, "entries": entries})
     return commits  # newest first
 
 
@@ -70,7 +70,7 @@ def churn(commits: list[dict], cfg: dict) -> tuple[dict[str, dict], dict]:
         if not changed:
             if c["entries"] and len(renames) == len(c["entries"]):
                 stats["dropped_rename_only"] += 1
-            elif c["entries"]:
+            elif not c["merge"]:   # -w hides whitespace-only changes entirely
                 stats["dropped_whitespace_only"] += 1
             continue
         if len(changed) > max_files:

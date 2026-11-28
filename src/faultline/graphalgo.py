@@ -80,10 +80,35 @@ def feedback_arc_set(nodes: list[str], edges: dict[tuple[str, str], int]) -> tup
             u = min(remaining, key=lambda n: (-(degree(n, out_w) - degree(n, in_w)), n))
             s1.append(u)
             remaining.discard(u)
-    order = s1 + s2
+    order = _sift(s1 + s2, out_w, in_w)
     pos = {n: i for i, n in enumerate(order)}
     back = sorted((a, b) for (a, b) in edges if a != b and pos[a] > pos[b])
     return order, back
+
+
+def _sift(order: list[str], out_w: dict, in_w: dict, max_passes: int = 20) -> list[str]:
+    """Local refinement of the ELS order: move single vertices to the position that minimises
+    the total back-edge weight. Deterministic (sorted vertices, strict improvement, earliest
+    best position)."""
+    for _ in range(max_passes):
+        improved = False
+        for v in sorted(order):
+            rest = [u for u in order if u != v]
+            # cost(p) = weight of v's out-edges to vertices before p + in-edges from vertices at/after p
+            cost = sum(in_w[v].get(u, 0) for u in rest)
+            best_p, best = 0, cost
+            for p, u in enumerate(rest, 1):
+                cost += out_w[v].get(u, 0) - in_w[v].get(u, 0)
+                if cost < best:
+                    best_p, best = p, cost
+            current_p = order.index(v)
+            cur_cost = sum(out_w[v].get(u, 0) for u in rest[:current_p]) + sum(in_w[v].get(u, 0) for u in rest[current_p:])
+            if best < cur_cost:
+                order = rest[:best_p] + [v] + rest[best_p:]
+                improved = True
+        if not improved:
+            break
+    return order
 
 
 def layers(nodes: list[str], edges: dict[tuple[str, str], int], back: list[tuple[str, str]]) -> dict[str, int]:
