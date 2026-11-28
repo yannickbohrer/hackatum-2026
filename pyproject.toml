@@ -1,0 +1,29 @@
+[project]
+name = "faultline"
+version = "0.1.0"
+description = "Add your description here"
+readme = "README.md"
+authors = [
+    { name = "Gerrit Diersmann", email = "gerrit@diersmann.eu" }
+]
+requires-python = ">=3.12"
+dependencies = [
+    "jsonschema>=4.26.0",
+    "lizard>=1.26.1",
+    "pyyaml>=6.0.4",
+    "tree-sitter>=0.27.0",
+    "tree-sitter-java>=0.23.5",
+    "tree-sitter-typescript>=0.23.2",
+]
+
+[project.scripts]
+faultline = "faultline:main"
+
+[build-system]
+requires = ["uv_build>=0.11.28,<0.12.0"]
+build-backend = "uv_build"
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
+]
