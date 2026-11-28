@@ -41,10 +41,7 @@ export function ConfigView({
       {/* 1 · Run Analysis & Timeline */}
       <section className="rounded-xl border border-border bg-card p-6">
         <div className="flex flex-wrap items-center justify-between gap-4">
-          <div>
-            <h2 className="text-sm font-medium text-foreground">Analysis &amp; Timeline</h2>
-            <p className="mt-0.5 text-xs text-muted-foreground">Select repository and history range, then run analysis.</p>
-          </div>
+          <h2 className="text-sm font-medium text-foreground">Analysis &amp; Timeline</h2>
           <button
             onClick={onRunAnalysis}
             disabled={analyzing}

@@ -32,17 +32,9 @@ export function StartView({
   const fileInputRef = useRef<HTMLInputElement>(null)
 
   return (
-    <div className="flex flex-col gap-6">
-      <div>
-        <h1 className="text-lg font-semibold tracking-tight text-foreground">Select a run or start an analysis</h1>
-        <p className="mt-1 text-xs text-muted-foreground">
-          Open a previous analysis run or configure a repository and time range to run a new one.
-        </p>
-      </div>
-
-      <div className="grid items-start gap-6 lg:grid-cols-2">
-        {/* Past Runs */}
-        <section className="rounded-xl border border-border bg-card p-6">
+    <div className="mx-auto flex max-w-2xl flex-col gap-6 pt-8">
+      {/* Past Runs */}
+      <section className="rounded-xl border border-border bg-card p-6">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2">
             <History className="size-4 text-muted-foreground" />
@@ -108,10 +100,7 @@ export function StartView({
       {/* New Analysis */}
       <section className="rounded-xl border border-border bg-card p-6">
         <div className="flex flex-wrap items-center justify-between gap-4">
-          <div>
-            <h2 className="text-sm font-medium text-foreground">New Analysis</h2>
-            <p className="mt-0.5 text-xs text-muted-foreground">Pick a repository and timeline range.</p>
-          </div>
+          <h2 className="text-sm font-medium text-foreground">New Analysis</h2>
           <button
             onClick={onRunAnalysis}
             disabled={analyzing}
@@ -207,7 +196,6 @@ export function StartView({
           </p>
         )}
       </section>
-      </div>
     </div>
   )
 }
