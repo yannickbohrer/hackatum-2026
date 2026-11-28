@@ -1,6 +1,9 @@
-"""System components inside executable artifacts (ADR 0011): folder hypothesis + deterministic clustering.
+"""System components inside every artifact (ADR 0011): folder hypothesis + deterministic clustering.
 
-Per executable artifact:
+The components are the graph's nodes (`component_map`); declared modules (`module_map`) are kept as the reference
+the lens compares against.
+
+Per artifact (executable or library):
   1. graph     undirected, weighted graph over entities (Java classes / TS files) from import edges.
                Shared-code rule (ADR 0013 / 0015): edges INTO data-only types (records, DTOs, accessor-only
                interfaces, entities, plain TS types) and INTO stateless static utilities are DROPPED from the
@@ -320,7 +323,7 @@ def shared_kinds(m: dict, worktree: Path) -> dict[str, str]:
 
 def build(cfg: dict, m: dict, unit_view: dict, worktree: Path, resolution: float = RESOLUTION,
           max_listed: int = MAX_LISTED, shared: dict[str, str] | None = None) -> dict:
-    arts = [a for a in unit_view["artifacts"] if a["type"] == "executable"]
+    arts = list(unit_view["artifacts"])
     classes, ts_files = m["classes"], m["ts_files"]
     shared = shared_kinds(m, worktree) if shared is None else shared
     per_art = defaultdict(dict)
@@ -398,6 +401,36 @@ def declared_groups(m: dict, unit_view: dict) -> dict[str, dict]:
         out[nid] = {"members": g["members"], "artifact": owner or None, "files": len(g["files"]), "loc": g["loc"],
                     "folders": [[g["module"], len(g["members"])]], "module": g["module"], "lang": g["lang"]}
     return out
+
+
+def component_groups(comp_view: dict, m: dict, unit_view: dict) -> dict[str, dict]:
+    """The component partition: every clustered entity belongs to its Louvain component (`build`). Node id
+    `m:<component name>`; components of a browser artifact carry ` (web)` (server and client share folder names);
+    a name used in several artifacts gets ` [<artifact name>]`. Returns node id → {members, artifact, files, loc,
+    folders, component, lang} in the shape of `declared_groups`, so `partition_graph` computes the same facts."""
+    arts = {a["id"]: a for a in unit_view.get("artifacts", [])}
+    named = []
+    for art in sorted(comp_view["per_artifact"], key=lambda x: x["artifact"]):
+        a = arts.get(art["artifact"], {})
+        web = " (web)" if a.get("runtime") == "browser" else ""
+        for c in art["components"]:
+            named.append((c["name"] + web, a.get("name", art["artifact"]), art["artifact"], c))
+    uses = Counter(n for n, _, _, _ in named)
+    out = {}
+    for name, aname, aid, c in named:
+        nid = "m:" + (name if uses[name] == 1 else f"{name} [{aname}]")
+        langs = Counter((m["classes"].get(e) or m["ts_files"].get(e) or {}).get("lang", "") for e in c["members"])
+        lang = sorted(langs.items(), key=lambda t: (-t[1], t[0]))[0][0]
+        out[nid] = {"members": c["members"], "artifact": aid, "files": c["files"], "loc": c["loc"],
+                    "folders": c["folders"], "component": c["id"], "lang": lang}
+    return dict(sorted(out.items()))
+
+
+def component_map(comp_view: dict, m: dict, unit_view: dict, cfg: dict, rest: dict, shared: dict[str, str]) -> dict:
+    """The graph: graph facts over the Louvain components of every artifact, with REST edges."""
+    groups = component_groups(comp_view, m, unit_view)
+    entity_node = {e: nid for nid, g in groups.items() for e in g["members"]}
+    return partition_graph(groups, {**m, "_shared_kinds": shared}, cfg, rest_pairs(entity_node, rest))
 
 
 def rest_pairs(entity_node: dict[str, str], rest: dict) -> dict[tuple[str, str], int]:
@@ -490,7 +523,7 @@ def partition_graph(groups: dict[str, dict], m: dict, cfg: dict, rest: dict[tupl
         g = groups[nid]
         mem = g["members"]
         out_nodes.append({
-            "id": nid, "name": nid[2:], "artifact": g["artifact"], "layer": layer[nid],
+            "id": nid, "name": nid[2:], "artifact": g["artifact"], "lang": g.get("lang", ""), "layer": layer[nid],
             "instability": instab[nid],
             "classes": len(mem), "loc": g["loc"], "files": g["files"], "folders": g["folders"],
             "exposure": round(sum(1 for e in mem if e in referenced) / len(mem), 4) if mem else 0.0,

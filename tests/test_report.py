@@ -63,9 +63,29 @@ def test_report_is_deterministic(tmp_path):
     assert strip(r1) == strip(r2)
 
 
-def test_foundation_is_declared_modules(tmp_path):
+def test_foundation_is_declared_modules_fallback(tmp_path):
     a, r = _report(tmp_path)
-    assert r["foundation"] == "declared_modules"       # ADR 0018: the map is the declared structure
+    # fixture repo has no build files/artifacts, so component_map is empty and report falls back to module_map
+    assert r["foundation"] == "declared_modules"
     java = {m["name"] for m in a["modules"]}
     assert java <= {m["name"] for m in r["modules"]}   # every declared Java module is a map node
     assert r["counts"]["boundary_breaks"] == a["counts"]["boundary_breaks"]   # nothing absorbed
+
+
+def test_foundation_uses_component_map_when_present(tmp_path):
+    import subprocess
+    fx = make_fixture(tmp_path / "repo", ("boundary_break", "new_cycle"))
+    # Commit a Gradle build file so deploy/units detect an executable artifact and build component_map
+    (fx["worktree"] / "build.gradle").write_text("plugins { id 'java' }\n")
+    env = {"GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t", "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@t"}
+    subprocess.run(["git", "add", "build.gradle"], cwd=fx["worktree"], check=True)
+    subprocess.run(["git", "commit", "-q", "-m", "add gradle"], cwd=fx["worktree"], env=env, check=True)
+    sha = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=fx["worktree"], text=True).strip()
+    a = analyze_snapshot(CONFIG, repos.load_weights(), fx["worktree"], fx["git_dir"], sha, fx["committed_at"])
+    r = build_report(a, "0" * 64, {"static_runtime_s": 1.5}, fx["worktree"])
+    assert a["component_map"]["nodes"]
+    assert r["foundation"] == "components"
+    assert {m["id"] for m in r["modules"]} == {n["id"] for n in a["component_map"]["nodes"]}
+    assert all(m["deployable_unit"] for m in r["modules"])
+    mod_names = {m["name"] for m in r["modules"]}
+    assert all(m in mod_names for f in r["findings"] for m in f["modules"])

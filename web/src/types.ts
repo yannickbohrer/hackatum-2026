@@ -241,7 +241,7 @@ export interface Report {
   fix_first?: FixFirstItem[]
   drift_report?: unknown | null
   snapshots?: Snapshot[]
-  foundation?: "declared_modules"
+  foundation?: "components" | "declared_modules"
   /** non-trivial cycles of the module map, one list of module ids each (ADR 0018) */
   sccs?: string[][]
   largest_scc_by_artifact?: Record<string, number>

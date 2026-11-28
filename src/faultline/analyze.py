@@ -29,7 +29,7 @@ def analyze_snapshot(cfg: dict, weights: dict, worktree: Path, git_dir: Path, sh
     product_files = [f for f in m["files"] if not deploy.non_product(f, deployables["non_product_globs"])]
     unit_view = units.build(cfg, deployables, m, worktree, frameworks.detect(worktree, product_files))
     shared = components.shared_kinds(m, worktree)
-    comp_view = components.build(cfg, m, unit_view, worktree, shared=shared)   # clustering lens (ADR 0018)
+    comp_view = components.build(cfg, m, unit_view, worktree, shared=shared)   # system components per artifact
     ts_files, tedges = m["ts_files"], m["ts_edges"]
     allowed = set(cfg.get("rules", {}).get("allowed", []))
     rule = rules.compile(cfg)   # repo architecture rule (ADR 0018): which cross-module import is a break
@@ -43,7 +43,8 @@ def analyze_snapshot(cfg: dict, weights: dict, worktree: Path, git_dir: Path, sh
                            worktree)
     fx["lcom4_ts"] = ts_cohesion.build(m, worktree)   # drill-down evidence only (ADR 0015)
     comp_view["client_server_pairs"] = components.client_server_pairs(comp_view, fx["rest"], m)
-    mmap = components.module_map(m, unit_view, cfg, fx["rest"], shared)   # the map: declared modules (ADR 0018)
+    cmap = components.component_map(comp_view, m, unit_view, cfg, fx["rest"], shared)   # the graph: components
+    mmap = components.module_map(m, unit_view, cfg, fx["rest"], shared)   # declared modules: reference for the lens
     feats = features.build(mmap, unit_view, fx["rest"], cfg)            # roles + cross-tier features (ADR 0018)
     lens = components.lens(comp_view, mmap, m, shared)                  # clustering lens: fused/split/misplaced
     back_set = set(back)
@@ -284,6 +285,7 @@ def analyze_snapshot(cfg: dict, weights: dict, worktree: Path, git_dir: Path, sh
         "deployables": deployables,
         "units": unit_view,
         "components": comp_view,
+        "component_map": cmap,
         "module_map": mmap,
         "features": feats,
         "lens": lens,

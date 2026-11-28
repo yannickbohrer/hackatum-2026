@@ -136,3 +136,41 @@ def test_every_cycle_is_flagged_per_artifact():
     assert not nodes["m:c"]["in_largest_scc"] and nodes["m:c"]["scc"] is None
     assert g["counts"]["largest_scc_by_artifact"] == {"art:srv": 2, "art:web": 3}
     assert nodes["m:b"]["evidence"]["fan_in_modules"] == [{"module": "m:a", "imports": 1}]
+
+
+def test_component_map_clusters_all_artifacts_including_libraries(tmp_path):
+    left, el = _clique("shop.L", 4)
+    right, er = _clique("shop.R", 4)
+    classes = {cid: _cls(cid, "orders" if cid in left else "billing") for cid in left + right}
+    for c in classes.values():
+        c["types"][0]["methods"] = [{"name": "run", "start": 2, "end": 4}]
+        p = tmp_path / c["file"]
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text("class X {\n void run() {\n a();\n b();\n }\n}\n")
+    lib_files = {}
+    for name in ("a", "b", "c"):
+        fp = f"packages/ui/src/btn/{name}.ts"
+        p = tmp_path / fp
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text("export function f() { return 1; }\n")
+        lib_files[f"f:{fp}"] = {"id": f"f:{fp}", "name": f"{name}.ts", "file": fp, "module": "ui:btn",
+                                "lang": "ts", "loc": 5, "decls": ["function"], "types": []}
+    m = {"classes": classes, "class_edges": {**el, **er, (left[0], right[0]): 2},
+         "ts_files": lib_files, "ts_edges": {("f:packages/ui/src/btn/a.ts", "f:packages/ui/src/btn/b.ts"): 1},
+         "files": sorted([c["file"] for c in classes.values()] + [f["file"] for f in lib_files.values()]),
+         "enforced": []}
+    uv = {"artifacts": [
+        {"id": "art:gradle:Shop", "name": "Shop", "type": "executable", "runtime": "server",
+         "source_roots": ["src/main/java"]},
+        {"id": "art:angular:ui", "name": "ui", "type": "library", "runtime": "library",
+         "source_roots": ["packages/ui/src"]},
+    ]}
+    shared = components.shared_kinds(m, tmp_path)
+    cv = components.build({}, m, uv, tmp_path, shared=shared)
+    assert {a["artifact"] for a in cv["per_artifact"]} == {"art:gradle:Shop", "art:angular:ui"}
+    cm = components.component_map(cv, m, uv, {}, {"links": []}, shared)
+    nodes = {n["id"]: n for n in cm["nodes"]}
+    assert {"m:orders", "m:billing", "m:ui:btn"} == set(nodes)
+    assert nodes["m:ui:btn"]["artifact"] == "art:angular:ui" and nodes["m:ui:btn"]["lang"] == "ts"
+    assert len(cm["entity_node"]) == len(classes) + len(lib_files)
+    assert cm["counts"]["modules"] == 3 and cm["counts"]["cross_module_imports"] == 1
