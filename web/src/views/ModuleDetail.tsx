@@ -1,11 +1,17 @@
 import { useMemo, useState } from "react"
-import { ArrowDownLeft, ArrowLeft, ArrowUpRight } from "lucide-react"
+import { ArrowDownLeft, ArrowLeft, ArrowUpRight, Search } from "lucide-react"
 
 import { FindingDetail } from "@/components/FindingDetail"
-import { DimensionPill, Pill } from "@/components/Pills"
+import { DimensionPill } from "@/components/Pills"
+import { Badge } from "@/components/ui/badge"
+import { Button } from "@/components/ui/button"
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
+import { Input } from "@/components/ui/input"
+import { ScrollArea } from "@/components/ui/scroll-area"
+import { Separator } from "@/components/ui/separator"
 import { fmt } from "@/lib/format"
 import { cn } from "@/lib/utils"
-import type { Module, Report, UiConfig } from "@/types"
+import type { Finding, Module, Report, UiConfig } from "@/types"
 
 interface Props {
   report: Report
@@ -35,6 +41,11 @@ export function ModuleDetail({
 }: Props) {
   const mod: Module | undefined = report.modules.find((m) => m.name === moduleName)
 
+  const [inQuery, setInQuery] = useState("")
+  const [outQuery, setOutQuery] = useState("")
+  const [findingQuery, setFindingQuery] = useState("")
+  const [selectedFindingId, setSelectedFindingId] = useState<string | null>(initialFindingId)
+
   const { incoming, outgoing } = useMemo(() => {
     const inc: Conn[] = []
     const out: Conn[] = []
@@ -55,35 +66,64 @@ export function ModuleDetail({
       .filter((f) => config.dimensionFilter === "all" || f.dimension === config.dimensionFilter)
   }, [report.findings, moduleName, config.dimensionFilter])
 
-  const [selectedFindingId, setSelectedFindingId] = useState<string | null>(initialFindingId)
+  const filteredIncoming = useMemo(() => {
+    const q = inQuery.trim().toLowerCase()
+    return q ? incoming.filter((c) => c.other.toLowerCase().includes(q)) : incoming
+  }, [incoming, inQuery])
+
+  const filteredOutgoing = useMemo(() => {
+    const q = outQuery.trim().toLowerCase()
+    return q ? outgoing.filter((c) => c.other.toLowerCase().includes(q)) : outgoing
+  }, [outgoing, outQuery])
+
+  const filteredFindings = useMemo(() => {
+    const q = findingQuery.trim().toLowerCase()
+    return q
+      ? moduleFindings.filter((f) => `${f.entity.name} ${f.entity.file ?? ""} ${f.dimension}`.toLowerCase().includes(q))
+      : moduleFindings
+  }, [moduleFindings, findingQuery])
 
   if (!mod) {
     return (
       <div className="flex flex-col items-start gap-4">
-        <button onClick={onBack} className="inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground">
-          <ArrowLeft className="size-4" /> Back to {backLabel}
-        </button>
+        <Button variant="ghost" size="sm" onClick={onBack}>
+          <ArrowLeft className="size-3.5" /> Back to {backLabel}
+        </Button>
         <p className="text-sm text-muted-foreground">Module &ldquo;{moduleName}&rdquo; not found.</p>
       </div>
     )
   }
 
-  const activeFinding = moduleFindings.find((f) => f.id === selectedFindingId) ?? moduleFindings[0] ?? null
+  const activeFinding: Finding | null =
+    filteredFindings.find((f) => f.id === selectedFindingId) ??
+    moduleFindings.find((f) => f.id === selectedFindingId) ??
+    filteredFindings[0] ??
+    null
   const roleBrief = report.module_roles[mod.id]
 
   return (
     <div className="flex flex-col gap-6">
       <div className="flex flex-col gap-3">
-        <button onClick={onBack} className="inline-flex w-fit items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground">
+        <Button variant="ghost" size="sm" onClick={onBack} className="-ml-2.5 w-fit text-muted-foreground">
           <ArrowLeft className="size-3.5" />
           Back to {backLabel}
-        </button>
+        </Button>
 
-        <div className="flex flex-wrap items-center gap-2.5">
+        <div className="flex flex-wrap items-center gap-2">
           <h1 className="text-2xl font-semibold tracking-tight">{mod.name}</h1>
-          <Pill className="bg-muted text-muted-foreground">L{mod.layer}</Pill>
-          {mod.in_largest_scc && <Pill className="bg-rose-500/10 text-rose-700 dark:bg-rose-500/15 dark:text-rose-300">cycle</Pill>}
-          {mod.has_rule_test && <Pill className="bg-emerald-500/10 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300">rule test</Pill>}
+          <Badge variant="secondary" className="font-mono">
+            L{mod.layer}
+          </Badge>
+          {mod.in_largest_scc && (
+            <Badge variant="destructive" className="font-mono uppercase">
+              cycle
+            </Badge>
+          )}
+          {mod.has_rule_test && (
+            <Badge variant="outline" className="border-emerald-500/30 font-mono text-emerald-700 uppercase dark:text-emerald-300">
+              rule test
+            </Badge>
+          )}
         </div>
 
         {roleBrief && <p className="max-w-3xl text-sm leading-relaxed text-muted-foreground">{roleBrief}</p>}
@@ -99,100 +139,162 @@ export function ModuleDetail({
         <Stat label="Breaks in" value={fmt(mod.boundary_breaks_in)} warn={mod.boundary_breaks_in >= config.highBreaksThreshold} />
       </dl>
 
-      {/* Incoming & Outgoing Connections */}
-      <section className="grid gap-4 lg:grid-cols-2">
-        <ConnectionList title={`Incoming (${incoming.length})`} icon={ArrowDownLeft} items={incoming} onSelectModule={onSelectModule} />
-        <ConnectionList title={`Outgoing (${outgoing.length})`} icon={ArrowUpRight} items={outgoing} onSelectModule={onSelectModule} />
+      {/* Searchable Incoming, Outgoing, and Findings selector on top */}
+      <section className="grid gap-4 lg:grid-cols-3">
+        <ConnectionCard
+          title={`Incoming (${filteredIncoming.length}/${incoming.length})`}
+          icon={ArrowDownLeft}
+          query={inQuery}
+          onQueryChange={setInQuery}
+          placeholder="Search incoming…"
+          items={filteredIncoming}
+          onSelectModule={onSelectModule}
+        />
+
+        <ConnectionCard
+          title={`Outgoing (${filteredOutgoing.length}/${outgoing.length})`}
+          icon={ArrowUpRight}
+          query={outQuery}
+          onQueryChange={setOutQuery}
+          placeholder="Search outgoing…"
+          items={filteredOutgoing}
+          onSelectModule={onSelectModule}
+        />
+
+        <Card size="sm" className="min-w-0">
+          <CardHeader className="gap-2.5">
+            <CardTitle className="font-mono text-xs uppercase tracking-wider text-muted-foreground">
+              Findings ({filteredFindings.length}/{moduleFindings.length})
+            </CardTitle>
+            <div className="relative">
+              <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
+              <Input
+                value={findingQuery}
+                onChange={(e) => setFindingQuery(e.target.value)}
+                placeholder="Search findings…"
+                className="h-8 pl-8 text-xs"
+              />
+            </div>
+          </CardHeader>
+          <CardContent>
+            {filteredFindings.length === 0 ? (
+              <p className="py-4 text-xs text-muted-foreground">No matching findings.</p>
+            ) : (
+              <ScrollArea className="h-56 pr-3">
+                <ul className="flex flex-col gap-1">
+                  {filteredFindings.map((f) => (
+                    <li key={f.id}>
+                      <button
+                        onClick={() => setSelectedFindingId(f.id)}
+                        className={cn(
+                          "w-full rounded-md px-2.5 py-2 text-left transition-colors",
+                          f.id === activeFinding?.id ? "bg-muted" : "hover:bg-muted/50",
+                        )}
+                      >
+                        <span className="block truncate text-xs font-medium text-foreground">
+                          {f.rank !== undefined && <span className="mr-1.5 font-mono text-muted-foreground">#{f.rank}</span>}
+                          {f.entity.name}
+                        </span>
+                        <span className="mt-1 flex items-center gap-1.5">
+                          <DimensionPill d={f.dimension} />
+                        </span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </ScrollArea>
+            )}
+          </CardContent>
+        </Card>
       </section>
 
-      {/* Findings */}
-      <section className="flex flex-col gap-3">
-        <h2 className="text-xs font-medium uppercase tracking-wider text-muted-foreground">Findings ({moduleFindings.length})</h2>
-        {moduleFindings.length === 0 ? (
-          <p className="rounded-xl border border-dashed border-border p-5 text-xs text-muted-foreground">
-            No findings touching {mod.name}.
-          </p>
-        ) : (
-          <div className="grid min-w-0 gap-5 lg:grid-cols-[290px_minmax(0,1fr)]">
-            <ul className="flex max-h-[640px] min-w-0 flex-col gap-1 overflow-y-auto pr-1">
-              {moduleFindings.map((f) => (
-                <li key={f.id}>
-                  <button
-                    onClick={() => setSelectedFindingId(f.id)}
-                    className={cn(
-                      "w-full rounded-lg px-3 py-2 text-left transition-colors",
-                      f.id === activeFinding?.id ? "bg-muted" : "hover:bg-muted/50",
-                    )}
-                  >
-                    <span className="block truncate text-sm font-medium text-foreground">
-                      {f.rank !== undefined && <span className="mr-1.5 font-mono text-xs text-muted-foreground">#{f.rank}</span>}
-                      {f.entity.name}
-                    </span>
-                    <span className="mt-1 flex items-center gap-1.5">
-                      <DimensionPill d={f.dimension} />
-                    </span>
-                  </button>
-                </li>
-              ))}
-            </ul>
-
-            {activeFinding && <FindingDetail finding={activeFinding} judgedTop={report.receipt.judged} />}
-          </div>
-        )}
-      </section>
+      {/* Selected Finding Detail at the bottom */}
+      {activeFinding && (
+        <>
+          <Separator />
+          <section className="min-w-0">
+            <FindingDetail finding={activeFinding} judgedTop={report.receipt.judged} />
+          </section>
+        </>
+      )}
     </div>
   )
 }
 
 function Stat({ label, value, warn }: { label: string; value: string; warn?: boolean }) {
   return (
-    <div className="rounded-xl border border-border bg-card px-4 py-3">
-      <dt className="text-[11px] text-muted-foreground">{label}</dt>
-      <dd className={cn("mt-1 font-mono text-lg font-semibold", warn ? "text-amber-600 dark:text-amber-300" : "text-foreground")}>{value}</dd>
-    </div>
+    <Card size="sm">
+      <CardContent className="py-0.5">
+        <dt className="text-[11px] text-muted-foreground">{label}</dt>
+        <dd className={cn("mt-1 font-mono text-lg font-semibold", warn ? "text-amber-600 dark:text-amber-300" : "text-foreground")}>
+          {value}
+        </dd>
+      </CardContent>
+    </Card>
   )
 }
 
-function ConnectionList({
+function ConnectionCard({
   title,
   icon: Icon,
+  query,
+  onQueryChange,
+  placeholder,
   items,
   onSelectModule,
 }: {
   title: string
   icon: React.ComponentType<{ className?: string }>
+  query: string
+  onQueryChange: (v: string) => void
+  placeholder: string
   items: Conn[]
   onSelectModule: (name: string) => void
 }) {
   return (
-    <div className="rounded-xl border border-border bg-card p-4">
-      <h3 className="mb-2.5 flex items-center gap-1.5 text-xs font-medium uppercase tracking-wider text-muted-foreground">
-        <Icon className="size-3.5" />
-        {title}
-      </h3>
-      {items.length === 0 ? (
-        <p className="py-2 text-xs text-muted-foreground">None</p>
-      ) : (
-        <ul className="max-h-[260px] divide-y divide-border overflow-y-auto pr-1">
-          {items.map((c) => (
-            <li key={c.other}>
-              <button
-                onClick={() => onSelectModule(c.other)}
-                className="group flex w-full items-center justify-between gap-2 py-2 text-left text-xs transition-colors"
-              >
-                <span className="flex min-w-0 items-center gap-2">
-                  <span className="truncate font-medium text-foreground group-hover:text-indigo-600 dark:group-hover:text-indigo-300">
-                    {c.other}
-                  </span>
-                  {c.back && <span className="font-mono text-[10px] text-rose-600 dark:text-rose-400">back</span>}
-                  {c.breaks > 0 && <span className="font-mono text-[10px] text-amber-600 dark:text-amber-400">{c.breaks} brk</span>}
-                </span>
-                <span className="shrink-0 font-mono text-muted-foreground">{fmt(c.weight)}</span>
-              </button>
-            </li>
-          ))}
-        </ul>
-      )}
-    </div>
+    <Card size="sm" className="min-w-0">
+      <CardHeader className="gap-2.5">
+        <CardTitle className="flex items-center gap-1.5 font-mono text-xs uppercase tracking-wider text-muted-foreground">
+          <Icon className="size-3.5" />
+          {title}
+        </CardTitle>
+        <div className="relative">
+          <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
+          <Input
+            value={query}
+            onChange={(e) => onQueryChange(e.target.value)}
+            placeholder={placeholder}
+            className="h-8 pl-8 text-xs"
+          />
+        </div>
+      </CardHeader>
+      <CardContent>
+        {items.length === 0 ? (
+          <p className="py-4 text-xs text-muted-foreground">None</p>
+        ) : (
+          <ScrollArea className="h-56 pr-3">
+            <ul className="divide-y divide-border">
+              {items.map((c) => (
+                <li key={c.other}>
+                  <button
+                    onClick={() => onSelectModule(c.other)}
+                    className="group flex w-full items-center justify-between gap-2 py-2 text-left text-xs transition-colors"
+                  >
+                    <span className="flex min-w-0 items-center gap-2">
+                      <span className="truncate font-medium text-foreground group-hover:text-indigo-600 dark:group-hover:text-indigo-300">
+                        {c.other}
+                      </span>
+                      {c.back && <span className="font-mono text-[10px] text-rose-600 dark:text-rose-400">back</span>}
+                      {c.breaks > 0 && <span className="font-mono text-[10px] text-amber-600 dark:text-amber-400">{c.breaks} brk</span>}
+                    </span>
+                    <span className="shrink-0 font-mono text-muted-foreground">{fmt(c.weight)}</span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </ScrollArea>
+        )}
+      </CardContent>
+    </Card>
   )
 }

@@ -1,6 +1,7 @@
 import { ExternalLink } from "lucide-react"
 
 import { CodeBlock } from "@/components/ui/code-block"
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { DimensionPill, Pill } from "@/components/Pills"
 import { cn } from "@/lib/utils"
 import { codeSpans, langOf, pct } from "@/lib/format"
@@ -43,32 +44,36 @@ export function FindingDetail({ finding: f, judgedTop, onSelectModule }: Props) 
         </div>
       </header>
 
-      <div className="grid min-w-0 gap-5 2xl:grid-cols-2">
+      <div className="grid min-w-0 gap-5 lg:grid-cols-2">
         <div className="flex min-w-0 flex-col gap-5">
-          <section className="min-w-0 rounded-xl border border-border bg-card p-5">
-            <h4 className="mb-3 text-[11px] font-medium uppercase tracking-wider text-muted-foreground">Measured facts</h4>
-            <ul className="flex flex-col gap-3">
-              {f.facts.map((x) => (
-                <li key={x.id} className={cn(x.converging === false && "opacity-50")}>
-                  <div className="flex items-baseline justify-between gap-4 text-sm">
-                    <span className="text-foreground">{x.label}</span>
-                    <span className="shrink-0 font-mono text-xs text-muted-foreground">
-                      {x.pct !== undefined ? pct(x.pct) : x.value}
-                    </span>
-                  </div>
-                  {x.pct !== undefined && (
-                    <div className="relative mt-1.5 h-1 rounded-full bg-muted">
-                      <div
-                        className={cn("h-full rounded-full", x.converging !== false ? "bg-indigo-500 dark:bg-indigo-400" : "bg-muted-foreground/40")}
-                        style={{ width: `${x.pct * 100}%` }}
-                      />
+          <Card className="min-w-0">
+            <CardHeader>
+              <CardTitle className="font-mono text-[11px] uppercase tracking-wider text-muted-foreground">Measured facts</CardTitle>
+            </CardHeader>
+            <CardContent>
+              <ul className="flex flex-col gap-3">
+                {f.facts.map((x) => (
+                  <li key={x.id} className={cn(x.converging === false && "opacity-50")}>
+                    <div className="flex items-baseline justify-between gap-4 text-sm">
+                      <span className="text-foreground">{x.label}</span>
+                      <span className="shrink-0 font-mono text-xs text-muted-foreground">
+                        {x.pct !== undefined ? pct(x.pct) : x.value}
+                      </span>
                     </div>
-                  )}
-                </li>
-              ))}
-            </ul>
-            {f.downweight && <p className="mt-3 text-xs text-amber-600 dark:text-amber-300/80">Downweighted: {f.downweight}</p>}
-          </section>
+                    {x.pct !== undefined && (
+                      <div className="relative mt-1.5 h-1 rounded-full bg-muted">
+                        <div
+                          className={cn("h-full rounded-full", x.converging !== false ? "bg-indigo-500 dark:bg-indigo-400" : "bg-muted-foreground/40")}
+                          style={{ width: `${x.pct * 100}%` }}
+                        />
+                      </div>
+                    )}
+                  </li>
+                ))}
+              </ul>
+              {f.downweight && <p className="mt-3 text-xs text-amber-600 dark:text-amber-300/80">Downweighted: {f.downweight}</p>}
+            </CardContent>
+          </Card>
 
           <JudgmentCard f={f} judgedTop={judgedTop} onCite={jump} />
         </div>
@@ -103,9 +108,9 @@ export function FindingDetail({ finding: f, judgedTop, onSelectModule }: Props) 
             </div>
           ))}
           {!f.snippets?.length && (
-            <p className="rounded-xl border border-dashed border-border p-5 text-xs text-muted-foreground">
-              No code snippets attached to this finding.
-            </p>
+            <Card className="border-dashed">
+              <CardContent className="text-xs text-muted-foreground">No code snippets attached to this finding.</CardContent>
+            </Card>
           )}
         </section>
       </div>
@@ -115,38 +120,43 @@ export function FindingDetail({ finding: f, judgedTop, onSelectModule }: Props) 
 
 function JudgmentCard({ f, judgedTop, onCite }: { f: Finding; judgedTop: number; onCite: (sid: string) => void }) {
   const j = f.judgment
-  const frame = "rounded-xl border border-border bg-card p-5"
   if (!j)
     return (
-      <section className={cn(frame, "border-dashed text-xs text-muted-foreground")}>
-        {f.rank !== undefined && f.rank <= judgedTop
-          ? "Judgment dropped by citation/fact validators."
-          : `Not judged (top ${judgedTop} findings are judged).`}
-      </section>
+      <Card className="border-dashed">
+        <CardContent className="text-xs text-muted-foreground">
+          {f.rank !== undefined && f.rank <= judgedTop
+            ? "Judgment dropped by citation/fact validators."
+            : `Not judged (top ${judgedTop} findings are judged).`}
+        </CardContent>
+      </Card>
     )
   if (j.abstain)
     return (
-      <section className={frame}>
-        <JudgmentHeader j={j} n={0} />
-        <p className="mt-2.5 text-sm text-foreground">Abstained: {j.abstain_reason}</p>
-      </section>
+      <Card>
+        <CardContent>
+          <JudgmentHeader j={j} n={0} />
+          <p className="mt-2.5 text-sm text-foreground">Abstained: {j.abstain_reason}</p>
+        </CardContent>
+      </Card>
     )
   const fc = j.first_cut_refactor
   const n = j.root_cause_diagnosis.citations.length + fc.citations.length
   return (
-    <section className={frame}>
-      <JudgmentHeader j={j} n={n} />
-      <dl className="mt-3.5 flex flex-col gap-3.5 text-sm leading-relaxed">
-        <Block label="Symptom" text={j.symptom_summary} />
-        <Block label="Root cause" text={j.root_cause_diagnosis.text} cites={j.root_cause_diagnosis.citations} onCite={onCite} />
-        <Block
-          label={`First cut · ${fc.tactic}${fc.target_module ? ` → ${fc.target_module}` : ""}`}
-          text={fc.text}
-          cites={fc.citations}
-          onCite={onCite}
-        />
-      </dl>
-    </section>
+    <Card>
+      <CardContent>
+        <JudgmentHeader j={j} n={n} />
+        <dl className="mt-3.5 flex flex-col gap-3.5 text-sm leading-relaxed">
+          <Block label="Symptom" text={j.symptom_summary} />
+          <Block label="Root cause" text={j.root_cause_diagnosis.text} cites={j.root_cause_diagnosis.citations} onCite={onCite} />
+          <Block
+            label={`First cut · ${fc.tactic}${fc.target_module ? ` → ${fc.target_module}` : ""}`}
+            text={fc.text}
+            cites={fc.citations}
+            onCite={onCite}
+          />
+        </dl>
+      </CardContent>
+    </Card>
   )
 }
 
