@@ -141,7 +141,17 @@ export function ModuleDetail({
         <Stat label="Breaks in" value={fmt(mod.boundary_breaks_in)} warn={mod.boundary_breaks_in >= config.highBreaksThreshold} />
       </dl>
 
-      {/* Searchable Incoming, Outgoing, and Findings on top (Lists | Flow graph) */}
+      {/* Selected Finding Detail on top */}
+      {activeFinding && (
+        <>
+          <section id="finding-detail" className="min-w-0 scroll-mt-20">
+            <FindingDetail finding={activeFinding} judgedTop={report.receipt.judged} />
+          </section>
+          <Separator />
+        </>
+      )}
+
+      {/* Searchable Incoming, Outgoing, and Findings (Lists | Flow graph) */}
       <Tabs defaultValue="lists" className="gap-3">
         <TabsList>
           <TabsTrigger value="lists" className="text-xs">
@@ -198,7 +208,10 @@ export function ModuleDetail({
                       {filteredFindings.map((f) => (
                         <li key={f.id}>
                           <button
-                            onClick={() => setSelectedFindingId(f.id)}
+                            onClick={() => {
+                              setSelectedFindingId(f.id)
+                              document.getElementById("finding-detail")?.scrollIntoView({ behavior: "smooth", block: "start" })
+                            }}
                             className={cn(
                               "w-full rounded-md px-2.5 py-2 text-left transition-colors",
                               f.id === activeFinding?.id ? "bg-muted" : "hover:bg-muted/50",
@@ -231,16 +244,6 @@ export function ModuleDetail({
           />
         </TabsContent>
       </Tabs>
-
-      {/* Selected Finding Detail at the bottom */}
-      {activeFinding && (
-        <>
-          <Separator />
-          <section className="min-w-0">
-            <FindingDetail finding={activeFinding} judgedTop={report.receipt.judged} />
-          </section>
-        </>
-      )}
     </div>
   )
 }
