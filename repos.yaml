@@ -104,8 +104,47 @@ osm:
     S1: {ref: master}
     S0: {before: "2025-03-01T00:00:00Z"}
   window_days: 365
-  # Declared modules (ADR 0018), filled in Phase 5: Rails resources (model + controllers + views + helpers grouped by
-  # name), namespaces (api/), lib/. Rule: Rails layers (models must not reference controllers/helpers).
+  # Declared modules (ADR 0018): Rails resources by naming convention (faultline.model_ruby docstring has the rule).
+  # Model + controllers + helpers + mailers/jobs/notifiers + JS of one resource form one module (`changesets`);
+  # Application* base classes, concerns and unmatched shared helpers/validators form `application`; lib/<x>/ folders
+  # are `lib/<x>`, loose lib files `lib`.
+  ruby:
+    roots: [app, lib]
+    js_root: app/assets/javascripts
+    shared_module: application
+    # api/ controllers render the same resources as XML/JSON (API 0.6) with the same models, so they join their
+    # resource (api/changesets_controller.rb → changesets). Controllers without a resource outside api/
+    # (capabilities, maps, permissions, versions) stay in module `api` with ApiController and ApiAbility.
+    fold_namespaces: [api]
+    inflections: {}            # singular → plural irregulars; the English default rule covers OSM
+  # Rails layer rule (ADR 0018). Real Rails layering, not style:
+  #  - models are the bottom layer and must not know the request layer (controllers, controller concerns) or the
+  #    view layer (helpers); controllers must not use other controllers (shared code belongs in concerns or base
+  #    classes). Inheriting from a base controller (ElementsController, Messages::MailboxesController, ...) is how
+  #    Rails shares controller code, so a target that is the source's superclass is exempt (except_inheritance),
+  #    and so are ApplicationController / ApiController. At the pinned SHA these pairs find 0 violations (checked:
+  #    no model references a controller, concern or helper; all 33 controller -> controller uses are inheritance).
+  #  - lib/ is the app's own library code (config.autoload_lib); it must not depend on the application layers
+  #    (models, controllers, helpers), or app -> lib -> app becomes a cycle. These are the real violations here
+  #    (lib/diff_reader.rb -> Node/Way/Relation, lib/spam_scorer -> Report/SpammyPhrase, ...).
+  rules:
+    kind: layers
+    layers:
+      model: ["app/models/*"]
+      controller: ["app/controllers/*_controller.rb"]
+      controller_concern: ["app/controllers/concerns/*"]
+      helper: ["app/helpers/*"]
+      lib: ["lib/*"]
+    forbidden:
+      - [model, controller]
+      - [model, controller_concern]
+      - [model, helper]
+      - [controller, controller]
+      - [lib, model]
+      - [lib, controller]
+      - [lib, controller_concern]
+      - [lib, helper]
+    except: [ApplicationController, ApiController]
   non_product:
     - "test/*"
     - "spec/*"

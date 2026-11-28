@@ -12,6 +12,8 @@ _LANG = Language(tsr.language())
 _parser: Parser | None = None
 
 MIXIN_METHODS = {"include", "extend", "prepend"}
+ASSOCIATIONS = {"belongs_to", "has_many", "has_one", "has_and_belongs_to_many"}
+ASSOCIATION_OPTIONS = {"class_name", "through", "source", "polymorphic"}
 ATTR_METHODS = {"attr_accessor", "attr_reader", "attr_writer"}
 RAILS_MACROS = {
     "belongs_to", "has_many", "has_one", "has_and_belongs_to_many",
@@ -127,6 +129,18 @@ def parse(src: bytes) -> dict:
                     current_type["fields"].append(fname)
         elif mname in RAILS_MACROS and current_type is not None:
             current_type["annotations"].append(mname)
+            if mname in ASSOCIATIONS and args:
+                assoc = {"macro": mname, "name": _string_value(src, args[0]), "line": line}
+                for a in args[1:]:
+                    if a.type != "pair":
+                        continue
+                    key = a.child_by_field_name("key")
+                    kname = _text(src, key).lstrip(":").rstrip(":") if key is not None else ""
+                    if kname in ASSOCIATION_OPTIONS:
+                        val = a.child_by_field_name("value")
+                        assoc[kname] = (_string_value(src, val) if val is not None and val.type != "true"
+                                        else True) if val is not None else None
+                current_type["associations"].append(assoc)
 
     def walk(nodes, scope: list[str], current_type: dict | None) -> None:
         for node in nodes:
@@ -158,6 +172,7 @@ def parse(src: bytes) -> dict:
                     "end": node.end_point[0] + 1,
                     "methods": [],
                     "fields": [],
+                    "associations": [],
                 }
                 out["types"].append(trec)
                 body = node.child_by_field_name("body")

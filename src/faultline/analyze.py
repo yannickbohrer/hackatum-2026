@@ -6,7 +6,8 @@ import math
 from collections import Counter, defaultdict
 from pathlib import Path
 
-from . import components, deploy, features, facts_extra, frameworks, gitlog, graphalgo, model, ts_cohesion, units
+from . import (components, deploy, features, facts_extra, frameworks, gitlog, graphalgo, model, model_ruby, rules,
+               ts_cohesion, units)
 
 SCHEMA = "faultline.analysis/3"   # /3: facts only, no findings/percentiles/scores (ADR 0009)
 
@@ -31,6 +32,7 @@ def analyze_snapshot(cfg: dict, weights: dict, worktree: Path, git_dir: Path, sh
     comp_view = components.build(cfg, m, unit_view, worktree, shared=shared)   # clustering lens (ADR 0018)
     ts_files, tedges = m["ts_files"], m["ts_edges"]
     allowed = set(cfg.get("rules", {}).get("allowed", []))
+    rule = rules.compile(cfg)   # the repo's architecture rule (ADR 0018); none → no boundary breaks
     github = cfg.get("github")
 
     # ---- module graph (Java) ----------------------------------------------------
@@ -47,14 +49,14 @@ def analyze_snapshot(cfg: dict, weights: dict, worktree: Path, git_dir: Path, sh
     back_set = set(back)
     layer = graphalgo.layers(mods, mweights, back)
 
-    # boundary breaks: cross-module imports outside <target>.api/.domain/.dto
+    # boundary breaks: cross-module imports the repo rule forbids (Artemis: outside <target>.api/.domain/.dto)
     cross, breaks = [], []
     for (a, b) in sorted(cedges):
         ma, mb = classes[a]["module"], classes[b]["module"]
         if ma == mb or ma == model.ROOT_MODULE:
             continue
         cross.append((a, b))
-        if allowed and classes[b]["subpackage"] not in allowed:
+        if rule.violates(classes[a], classes[b]):
             breaks.append((a, b))
     break_set = set(breaks)
     breaks_by_medge = Counter((classes[a]["module"], classes[b]["module"]) for a, b in breaks)
@@ -198,7 +200,7 @@ def analyze_snapshot(cfg: dict, weights: dict, worktree: Path, git_dir: Path, sh
         sub = Counter(classes[b]["subpackage"] or "(module root)" for _, b in items)
         campaigns.append({
             "id": f"camp:api:{mname}", "target_module": mname,
-            "title": f"Put {mname} behind its api package",
+            "title": components.campaign_title(rule, mname),
             "violations": len(items), "enforced": mname in m["enforced"],
             "source_modules": len(src_mods),
             "top_sources": [[k, v] for k, v in sorted(src_mods.items(), key=lambda t: (-t[1], t[0]))[:5]],
@@ -236,6 +238,7 @@ def analyze_snapshot(cfg: dict, weights: dict, worktree: Path, git_dir: Path, sh
             "files": files_parsed, "files_ok": r4(1 - m["parse_errors"] / files_parsed) if files_parsed else 1.0,
             "java_imports_resolved": r4(ji["resolved"] / ji["internal"]) if ji["internal"] else 1.0,
             "ts_imports_resolved": r4(ti["resolved"] / ti["internal"]) if ti["internal"] else 1.0,
+            **({"ruby": model_ruby.coverage(m["ruby"])} if "ruby" in m else {}),
         },
         "counts": {
             "java_main_files": len(classes), "java_loc": sum(c["loc"] for c in classes.values()),
@@ -253,7 +256,8 @@ def analyze_snapshot(cfg: dict, weights: dict, worktree: Path, git_dir: Path, sh
         "features": feats,
         "lens": lens,
         "facts_extra": fx,
-        "rules": {"source": cfg.get("rules", {}).get("kind"), "allowed": sorted(allowed), "enforced": m["enforced"]},
+        "rules": {"source": cfg.get("rules", {}).get("kind"), "allowed": sorted(allowed), "enforced": m["enforced"],
+                  "definition": rule.describe()},
         "modules": modules_out,
         "module_edges": edges_out,
         "sccs": [s for s in sccs if len(s) > 1],
