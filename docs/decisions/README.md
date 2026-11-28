@@ -10,10 +10,12 @@ Short ADRs: context, decision, consequences. Add a new numbered file instead of 
 | [0004](0004-feedback-arc-set-refinement.md) | Feedback arc set: Eades–Lin–Smyth plus sifting | Accepted |
 | [0005](0005-llm-backend-and-validation.md) | LLM behind `complete(prompt, schema)`, cached and validated | Accepted |
 | [0006](0006-web-stack.md) | Web: Vite + React with Magic UI and Aceternity, dist committed | Accepted |
-| [0007](0007-module-map-layout.md) | Module map: heaviest back-edges, banded layers, barycenter order | Accepted |
+| [0007](0007-module-map-layout.md) | Module map: heaviest back-edges, banded layers, barycenter order | Superseded by 0014 |
 | [0008](0008-challenge-scope.md) | Challenge scope: Nextcloud + OSM, report as app page, bonus if time, Gemini, functionality first | Accepted |
 | [0009](0009-facts-findings-ranking.md) | Separate facts, findings and ranking; facts first, ranking designed later | Accepted |
 | [0010](0010-top-down-components.md) | Top-down: system components first, details under verified problems; repo-only, external libs as black boxes; PoC ranking removed | Accepted |
 | [0011](0011-component-identification.md) | System components: deployable units + deterministic signal fusion, measured against a reference, no LLM | Accepted (direction) |
 | [0012](0012-ui-overview-and-navigation.md) | UI navigation: Graph landing, System Modules, Global KPIs, Config, and module drill-down | Accepted |
 | [0013](0013-runtime-role-evidence.md) | Runtime roles from generic signals (deployment files, entry points, message-only boundaries); framework readers only verify; dev tools marked | Accepted |
+| [0014](0014-graph-visualization-and-schema-scope.md) | Graph visualization (React Flow + ELKjs, breadcrumb drill-down, Focus+Context), `IMPORTS`-only edges, no DSM/co-change/worker | Accepted |
+| [0015](0015-architecture-metrics-and-false-positive-filters.md) | Architecture-level metrics (Propagation Cost, Modularity Q, Instability I + SDP), false-positive filters, excluded code-level metrics | Proposed |
