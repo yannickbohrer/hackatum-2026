@@ -1,4 +1,7 @@
-# Repositories Faultline analyses. Clones live in ~/.cache/faultline, never in this repo.
+# Repositories Faultline analyses (git/snapshot metadata only; source roots and components are discovered
+# automatically from the repository). Any git URL or owner/repo can also be passed directly without an entry here.
+# Clones live in ~/.cache/faultline, never in this repo.
+
 artemis:
   url: https://github.com/ls1intum/Artemis.git
   github: ls1intum/Artemis
@@ -7,69 +10,9 @@ artemis:
   snapshots:
     S1: {ref: develop}
     S0: {before: "2025-03-01T00:00:00Z"}
-  java:
-    main_root: src/main/java
-    test_root: src/test/java
-    root_package: de.tum.cit.aet.artemis
-  ts:
-    root: src/main/webapp/app          # main client root: plain module names (exam, course, …)
-    roots:                             # in-repo library (ADR 0010); prefixed module names stay unique
-      - {path: packages/tum-aet-ui/src/lib, prefix: tum-aet-ui}
-      - {path: packages/tum-aet-ui/src, prefix: tum-aet-ui}
-    tsconfig: tsconfig.json
-  rules:
-    kind: allowed_subpackages        # Artemis ArchUnit module-access rule
-    allowed: [api, domain, dto]
-    rule_test_marker: AbstractModuleAccessArchitectureTest
   window_days: 365
-  # Evaluation only (ADR 0011): runtime roles Artemis is known to have, from its admin docs (core server, web
-  # client in the browser, dedicated build agent, AI worker). Read only by `faultline units` to score variants;
-  # never by `analyze`, never evidence, not part of analysis.json.
   evaluation:
     roles: ["art:gradle:Artemis", "art:angular:artemis", "mod:Artemis:buildagent", "mod:Artemis:aiworker"]
-  # Non-product code is out of scope (ADR 0010). Generic defaults (tests, specs, fixtures, CI/IDE folders) live in
-  # faultline.deploy.DEFAULT_NON_PRODUCT; these are Artemis-specific additions. fnmatch globs ('*' also matches '/').
-  non_product:
-    - "src/test/*"
-    - "documentation/*"
-    - "supporting_scripts/*"
-    - "packages/tum-aet-ui/consumer/*"
-    - "packages/tum-aet-ui/.storybook/*"
-    - "deployment/docker/playwright*"
-    - "deployment/docker/artemis/config/playwright*"
-    # multi-node env files are used only by test-server / playwright setups (staging ≠ prod, ADR 0013)
-    - "deployment/docker/artemis/config/node*.env"
-    - "deployment/docker/e2e-*"
-    - "deployment/docker/test-server-*"
-    - "deployment/docker/saml-test*"
-    - "deployment/docker/oidc-test*"
-    - "gradle/test.gradle"
-    - "skills/*"
-    # generated OpenAPI client (gradle/openapi.gradle, .openapi-generator-ignore): generated code, not product design
-    - "src/main/webapp/app/openapi/*"
-    # exercise starter code per programming language (student templates, not Artemis itself); the server's own
-    # templates (account, mail, error.html, dataexport, …) stay product code
-    - "src/main/resources/templates/assembler/*"
-    - "src/main/resources/templates/bash/*"
-    - "src/main/resources/templates/c/*"
-    - "src/main/resources/templates/c_plus_plus/*"
-    - "src/main/resources/templates/c_sharp/*"
-    - "src/main/resources/templates/dart/*"
-    - "src/main/resources/templates/empty/*"
-    - "src/main/resources/templates/go/*"
-    - "src/main/resources/templates/haskell/*"
-    - "src/main/resources/templates/java/*"
-    - "src/main/resources/templates/javascript/*"
-    - "src/main/resources/templates/kotlin/*"
-    - "src/main/resources/templates/matlab/*"
-    - "src/main/resources/templates/ocaml/*"
-    - "src/main/resources/templates/python/*"
-    - "src/main/resources/templates/r/*"
-    - "src/main/resources/templates/ruby/*"
-    - "src/main/resources/templates/rust/*"
-    - "src/main/resources/templates/swift/*"
-    - "src/main/resources/templates/typescript/*"
-    - "src/main/resources/templates/vhdl/*"
 
 nextcloud:
   url: https://github.com/nextcloud/server.git
@@ -80,58 +23,6 @@ nextcloud:
     S1: {ref: master}
     S0: {before: "2025-03-01T00:00:00Z"}
   window_days: 365
-  # Declared modules (ADR 0018), shared by PHP and the web frontend (faultline.model_php / model_js). Ordered path
-  # rules, first match wins; `*` = one path segment, `{1}` = captured segment, `{id}` = <id> from `id_xml`.
-  php:
-    roots: [apps, core, lib]
-    modules:
-      - {match: "apps/*", module: "apps/{id}", id_xml: "appinfo/info.xml"}   # OCA\<App>
-      - {match: "core", module: "core"}                                       # OC\Core
-      # OC\<Sub>; files directly in lib/private (OC\AllConfig, …) form `lib/private`, lib/private/legacy holds the
-      # namespace-less OC_* classes
-      - {match: "lib/private/*", module: "lib/private/{1}"}
-      - {match: "lib/private", module: "lib/private"}
-      # OCP is ONE module: it is the public API facade (interfaces, events, value types, 1,100 files in 76
-      # sub-namespaces that mirror OC\<Sub>). The question it answers is "app → public API or private code?",
-      # and 76 extra nodes would bury the map; its internal structure is not a boundary anybody enforces.
-      - {match: "lib/public", module: "lib/public"}
-      - {match: "lib/unstable", module: "lib/unstable"}                       # NCU, the experimental API
-      - {match: "lib", module: "lib"}                                         # lib/OC.php (global \OC), base.php
-    rest: appframework           # REST facts: appinfo/routes.php + #[ApiRoute]/#[FrontpageRoute] (rest_php)
-    rest_app: {"apps/*": "{1}", "core": "core"}   # module → app id (default URL root /apps/<id>, '' for core)
-  js:
-    roots: ["apps/*/src", "core/src"]
-    paths: {"~/*": ["*"]}        # vite.config.ts: `~/` = repository root (cross-app imports)
-  # Architecture rule (ADR 0018): apps use the public API (OCP\, NCU\), not the private server code (OC\, the
-  # global \OC service locator, legacy OC_* classes). Exception, decided from the code: OC\Core\Command\Base is
-  # the base class for occ console commands (30 app commands extend it; OCP has no equivalent), so extending it
-  # is the sanctioned way to write a command, not a reach into internals. Everything else in OC\Core (events,
-  # sharing types, ConfigLexicon, FileUtils) still counts.
-  rules:
-    kind: forbidden_namespace
-    sources: ["apps/*"]
-    forbidden: ["OC\\", "OC_"]
-    except: ["OC\\Core\\Command\\Base"]
-  non_product:
-    - "tests/*"
-    - "apps/*/tests/*"
-    - "3rdparty/*"
-    - "vendor/*"
-    - "vendor-bin/*"
-    - "build/*"
-    - "cypress/*"
-    - "apps/*/l10n/*"
-    - "core/l10n/*"
-    - "dist/*"
-    - "apps/*/js/*"            # compiled bundles; sources live in apps/*/src
-    - "apps/*/composer/*"      # generated per-app composer autoloader (autoload_*.php, ClassLoader)
-    - "lib/composer/*"         # generated server autoloader (composer vendor-dir)
-    - "lib/l10n/*"
-    - "apps/testing/*"         # test-support app (fake providers for the integration tests)
-    - "*/__mocks__/*"
-    - "__mocks__/*"
-    - "*.cy.ts"
-    - "*/src/tests/*"
 
 osm:
   url: https://github.com/openstreetmap/openstreetmap-website.git
@@ -142,52 +33,3 @@ osm:
     S1: {ref: master}
     S0: {before: "2025-03-01T00:00:00Z"}
   window_days: 365
-  # Declared modules (ADR 0018): Rails resources by naming convention (faultline.model_ruby docstring has the rule).
-  # Model + controllers + helpers + mailers/jobs/notifiers + JS of one resource form one module (`changesets`);
-  # Application* base classes, concerns and unmatched shared helpers/validators form `application`; lib/<x>/ folders
-  # are `lib/<x>`, loose lib files `lib`.
-  ruby:
-    roots: [app, lib]
-    js_root: app/assets/javascripts
-    shared_module: application
-    # api/ controllers render the same resources as XML/JSON (API 0.6) with the same models, so they join their
-    # resource (api/changesets_controller.rb → changesets). Controllers without a resource outside api/
-    # (capabilities, maps, permissions, versions) stay in module `api` with ApiController and ApiAbility.
-    fold_namespaces: [api]
-    inflections: {}            # singular → plural irregulars; the English default rule covers OSM
-  # Rails layer rule (ADR 0018). Real Rails layering, not style:
-  #  - models are the bottom layer and must not know the request layer (controllers, controller concerns) or the
-  #    view layer (helpers); controllers must not use other controllers (shared code belongs in concerns or base
-  #    classes). Inheriting from a base controller (ElementsController, Messages::MailboxesController, ...) is how
-  #    Rails shares controller code, so a target that is the source's superclass is exempt (except_inheritance),
-  #    and so are ApplicationController / ApiController. At the pinned SHA these pairs find 0 violations (checked:
-  #    no model references a controller, concern or helper; all 33 controller -> controller uses are inheritance).
-  #  - lib/ is the app's own library code (config.autoload_lib); it must not depend on the application layers
-  #    (models, controllers, helpers), or app -> lib -> app becomes a cycle. These are the real violations here
-  #    (lib/diff_reader.rb -> Node/Way/Relation, lib/spam_scorer -> Report/SpammyPhrase, ...).
-  rules:
-    kind: layers
-    layers:
-      model: ["app/models/*"]
-      controller: ["app/controllers/*_controller.rb"]
-      controller_concern: ["app/controllers/concerns/*"]
-      helper: ["app/helpers/*"]
-      lib: ["lib/*"]
-    forbidden:
-      - [model, controller]
-      - [model, controller_concern]
-      - [model, helper]
-      - [controller, controller]
-      - [lib, model]
-      - [lib, controller]
-      - [lib, controller_concern]
-      - [lib, helper]
-    except: [ApplicationController, ApiController]
-  non_product:
-    - "test/*"
-    - "spec/*"
-    - "vendor/*"
-    - "script/*"
-    - "db/migrate/*"
-    - "config/locales/*"
-    - "docker/*"

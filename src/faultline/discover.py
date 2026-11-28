@@ -211,7 +211,11 @@ def discover_php(prod_files: list[str]) -> dict:
     for r in roots:
         modules.append({"match": f"{r}/*", "module": f"{r}/{{1}}"})
         modules.append({"match": r, "module": r})
-    return {"roots": roots, "modules": modules}
+    out: dict = {"roots": roots, "modules": modules}
+    if any(f.endswith("/appinfo/routes.php") for f in prod_files):
+        out["rest"] = "appframework"
+        out["rest_app"] = {f"{r}/*": "{1}" for r in roots if r == "apps"} | ({"core": "core"} if "core" in roots else {})
+    return out
 
 
 def discover_ruby(prod_files: list[str]) -> dict:
@@ -232,17 +236,18 @@ def discover_ruby(prod_files: list[str]) -> dict:
 
 
 def discover_js(prod_files: list[str], ts_cfg: dict, php_cfg: dict, ruby_cfg: dict) -> dict:
-    """Multi-root JS/Vue frontend (e.g. Nextcloud apps/*/src) when not already covered by `ts` or `ruby`."""
+    """Multi-root JS/TS/Vue frontend (e.g. apps/*/src, core/src) when not already covered by `ts` or `ruby`."""
     if ts_cfg or ruby_cfg:
         return {}
     js_files = [
         f for f in prod_files
-        if f.endswith(JS_EXTS) and not f.endswith((".spec.js", ".test.js", ".min.js"))
+        if f.endswith(JS_EXTS + TS_EXTS) and not f.endswith((".spec.js", ".test.js", ".spec.ts", ".test.ts",
+                                                             ".min.js", ".d.ts"))
     ]
     if not js_files:
         return {}
     if php_cfg:
-        # Match `<top>/*/src` or `<top>/src` patterns where JS/Vue files live alongside PHP roots
+        # Match `<top>/*/src` or `<top>/src` patterns where JS/TS/Vue files live alongside PHP roots
         roots: set[str] = set()
         for f in js_files:
             parts = f.split("/")
@@ -251,7 +256,7 @@ def discover_js(prod_files: list[str], ts_cfg: dict, php_cfg: dict, ruby_cfg: di
             elif len(parts) >= 3 and parts[1] == "src":
                 roots.add(f"{parts[0]}/src")
         if roots:
-            return {"roots": sorted(roots)}
+            return {"roots": sorted(roots), "paths": {"~/*": ["*"]}}
     top = Counter(f.split("/", 1)[0] for f in js_files if "/" in f)
     roots_list = sorted(d for d, n in top.items() if n >= 3) or sorted(top)
     if not roots_list:
@@ -268,15 +273,17 @@ def discover_config(worktree: Path, all_files: list[str], artifacts: list[dict],
     java = discover_java(worktree, prod_files, all_files, artifacts)
     if java:
         cfg["java"] = java
-    ts = discover_ts(prod_files, all_files, artifacts)
-    if ts:
-        cfg["ts"] = ts
     php = discover_php(prod_files)
     if php:
         cfg["php"] = php
     ruby = discover_ruby(prod_files)
     if ruby:
         cfg["ruby"] = ruby
+    # For multi-root Vue/JS/TS frontends alongside PHP (e.g. apps/*/src), model_js handles .ts + .js + .vue together
+    has_vue = any(f.endswith(".vue") for f in prod_files)
+    ts = {} if (php and has_vue) else discover_ts(prod_files, all_files, artifacts)
+    if ts:
+        cfg["ts"] = ts
     js = discover_js(prod_files, ts, php, ruby)
     if js:
         cfg["js"] = js

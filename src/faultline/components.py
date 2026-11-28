@@ -195,14 +195,7 @@ def adjusted_rand_index(a: dict[str, str], b: dict[str, str]) -> float:
 # ---- per artifact -------------------------------------------------------------------------------------
 
 def _owner(path: str, arts: list[dict]) -> str | None:
-    best, blen = None, -1
-    for a in arts:
-        for r in a["source_roots"]:
-            if r == "." or path == r or path.startswith(r + "/"):
-                ln = 0 if r == "." else len(r)
-                if ln > blen:
-                    best, blen = a["id"], ln
-    return best
+    return units.owner_of(path, arts)
 
 
 def _artifact_graph(ents: dict[str, dict], edges: dict[tuple[str, str], int], shared: dict[str, str]):
@@ -227,16 +220,40 @@ def _cluster_artifact(art: dict, ents: dict[str, dict], edges: dict[tuple[str, s
     ids, folder, graph, kinds = _artifact_graph(ents, edges, shared)
     labels, levels = louvain(ids, graph, connected_seed(ids, graph, folder), resolution)
 
-    # components named by dominant folder; several communities with the same dominant folder get #2, #3 …
+    # components named by dominant folder; if several communities share a dominant folder, refine by next
+    # subpath segment inside that folder before falling back to #2, #3 …
     comm_members = defaultdict(list)
     for e in ids:
         comm_members[labels[e]].append(e)
     order = sorted(comm_members, key=lambda c: (-len(comm_members[c]), c))
+    dom_of = {c: sorted(Counter(folder[e] for e in comm_members[c]).items(), key=lambda t: (-t[1], t[0]))[0][0]
+              for c in order}
+    dom_counts = Counter(dom_of.values())
     name_of, used = {}, Counter()
+
+    def _subpath_label(dom: str, mem: list[str]) -> str | None:
+        prefix = dom.rstrip("/") + "/"
+        subs = Counter()
+        for e in mem:
+            f = ents[e]["file"]
+            if f.startswith(prefix):
+                rest = f[len(prefix):]
+                if "/" in rest:
+                    subs[rest.split("/", 1)[0]] += 1
+        if not subs:
+            return None
+        top, cnt = sorted(subs.items(), key=lambda t: (-t[1], t[0]))[0]
+        return f"{dom}/{top}" if cnt >= 2 else None
+
     for c in order:
-        dom = sorted(Counter(folder[e] for e in comm_members[c]).items(), key=lambda t: (-t[1], t[0]))[0][0]
-        used[dom] += 1
-        name_of[c] = dom if used[dom] == 1 else f"{dom}#{used[dom]}"
+        dom = dom_of[c]
+        cand = dom
+        if dom_counts[dom] > 1 and used[dom] >= 1:
+            sub = _subpath_label(dom, comm_members[c])
+            if sub and used[sub] == 0:
+                cand = sub
+        used[cand] += 1
+        name_of[c] = cand if used[cand] == 1 else f"{cand}#{used[cand]}"
     aname = art["name"]
     comp_of = {e: f"comp:{aname}:{name_of[labels[e]]}" for e in ids}
 
@@ -310,6 +327,9 @@ def shared_kinds(m: dict, worktree: Path) -> dict[str, str]:
     shared: dict[str, str] = {}
     for cid in sorted(classes):
         c = classes[cid]
+        if c.get("lang") == "php" and c.get("kind") in ("interface", "enum"):
+            shared[cid] = "data_only"
+            continue
         lines = deploy.read(worktree, c["file"]).splitlines()
         if units.java_data_only(c, lines):
             shared[cid] = "data_only"
