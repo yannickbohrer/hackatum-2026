@@ -101,10 +101,14 @@ def _label(e: dict, k: str, v, modules_by_name: dict[str, dict]) -> str:
 
 
 def graph_of(analysis: dict) -> dict:
-    """The module map (ADR 0018): declared modules of every language with REST edges; {} for an older analysis
-    without it (then the Java-only declared packages are used)."""
-    g = analysis.get("module_map") or {}
-    return g if g.get("nodes") else {}
+    """The graph: the system components (Louvain components per artifact, analysis.json › component_map) with
+    REST edges. An older analysis without it falls back to the declared module map, then to {} (Java-only
+    declared packages)."""
+    for key in ("component_map", "module_map"):
+        g = analysis.get(key) or {}
+        if g.get("nodes"):
+            return g
+    return {}
 
 
 def component_entities(analysis: dict) -> dict:
@@ -661,7 +665,7 @@ def build_report(analysis: dict, analysis_sha256: str, run_meta: dict, worktree:
                                                          "instability": n.get("instability", 0.0)}
                    for n in g["nodes"]]
         module_edges = g["edges"]
-        roles = {n["id"]: f"{n['classes']} {'files' if n['name'].endswith(' (web)') else 'classes'} · "
+        roles = {n["id"]: f"{n['classes']} {'files' if n.get('lang') in ('ts', 'js') or n['name'].endswith(' (web)') else 'classes'} · "
                           f"{n['loc']} LOC" + (f" · in cycle {n['scc'] + 1}" if n.get("scc") is not None else "")
                  for n in g["nodes"]}
         dsm = {"order": [n["id"] for n in sorted(g["nodes"], key=lambda n: (n["layer"], n["name"]))]}
@@ -708,7 +712,7 @@ def build_report(analysis: dict, analysis_sha256: str, run_meta: dict, worktree:
         "module_roles": roles,
         "dsm": dsm,
         "campaigns": campaigns,
-        "foundation": "declared_modules",
+        "foundation": "components" if (analysis.get("component_map") or {}).get("nodes") else "declared_modules",
         "sccs": g.get("sccs", analysis.get("sccs", [])),
         "largest_scc_by_artifact": g.get("counts", {}).get("largest_scc_by_artifact", {}),
         "findings": findings,

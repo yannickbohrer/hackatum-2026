@@ -22,13 +22,61 @@ CACHE = Path(os.environ.get("FAULTLINE_CACHE", Path.home() / ".cache" / "faultli
 LOCK_PATH = PROJECT_ROOT / "repos.lock.json"
 _SAFE_HOST = re.compile(r"^[A-Za-z0-9.-]+$")
 _SAFE_PATH = re.compile(r"^/[A-Za-z0-9._/-]+$")
+DEFAULT_SHALLOW_SINCE = "2024-03-01"
+GITHUB_URL_RE = re.compile(r"^(?:https?://github\.com/|git@github\.com:)([^/]+/[^/]+?)(?:\.git)?/?$")
+SLUG_RE = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
+META_KEYS = ("url", "github", "branch", "shallow_since", "snapshots", "window_days", "evaluation")
 
 
-def load_config(name: str) -> dict:
-    cfg = yaml.safe_load((PROJECT_ROOT / "repos.yaml").read_text())
-    if name not in cfg:
-        raise SystemExit(f"unknown repo {name!r}; known: {', '.join(sorted(cfg))}")
-    return {"name": name, **cfg[name]}
+def is_remote_spec(spec: str) -> bool:
+    return spec.startswith(("https://", "http://", "git@", "ssh://", "file://")) or bool(SLUG_RE.match(spec))
+
+
+def parse_remote(spec: str) -> tuple[str, str, str | None]:
+    """Parse a git URL or `owner/repo` slug into `(repo_name, clone_url, github_slug_or_None)`."""
+    if SLUG_RE.match(spec):
+        slug = spec.removesuffix(".git")
+        url = f"https://github.com/{slug}.git"
+        name = slug.split("/", 1)[1].lower()
+        return name, url, slug
+    m = GITHUB_URL_RE.match(spec)
+    github = m.group(1) if m else None
+    tail = spec.rstrip("/").rsplit("/", 1)[-1].rsplit(":", 1)[-1].removesuffix(".git")
+    name = re.sub(r"[^A-Za-z0-9._-]+", "-", tail).strip("-").lower() or "repo"
+    return name, spec, github
+
+
+def resolve_name(spec: str) -> str:
+    return parse_remote(spec)[0] if is_remote_spec(spec) else spec
+
+
+def _yaml_repos() -> dict:
+    p = PROJECT_ROOT / "repos.yaml"
+    return (yaml.safe_load(p.read_text()) or {}) if p.exists() else {}
+
+
+def load_config(spec: str) -> dict:
+    """Minimal git/window metadata for a repo name or remote URL. Language roots and rules are never loaded
+    from repos.yaml; `discover.discover_config` derives source roots deterministically from the repo itself."""
+    if is_remote_spec(spec):
+        name, url, github = parse_remote(spec)
+        return {"name": name, "url": url, "github": github, "window_days": 365,
+                "shallow_since": DEFAULT_SHALLOW_SINCE, "snapshots": {"S1": {"ref": "HEAD"}}}
+    all_yaml = _yaml_repos()
+    if spec in all_yaml:
+        raw = all_yaml[spec] or {}
+        meta = {k: raw[k] for k in META_KEYS if k in raw}
+        meta.setdefault("window_days", 365)
+        return {"name": spec, **meta}
+    lock = read_lock()
+    if spec in lock:
+        entry = lock[spec]
+        _, _, github = parse_remote(entry["url"])
+        return {"name": spec, "url": entry["url"], "github": github, "branch": entry.get("branch"),
+                "shallow_since": entry.get("shallow_since", DEFAULT_SHALLOW_SINCE),
+                "snapshots": {"S1": {"ref": entry.get("branch") or "HEAD"}}, "window_days": 365}
+    known = sorted(set(all_yaml) | set(lock))
+    raise SystemExit(f"unknown repo {spec!r}; pass a git URL / owner/repo, or one of: {', '.join(known)}")
 
 
 def load_weights() -> dict:
@@ -53,33 +101,43 @@ def write_lock(lock: dict) -> None:
     LOCK_PATH.write_text(json.dumps(lock, indent=2, sort_keys=True) + "\n")
 
 
-def fetch(name: str, update: bool = False) -> dict:
-    """Clone (if needed) and pin snapshots. Re-running with an existing pin is a no-op."""
-    cfg = load_config(name)
+def fetch(spec: str, update: bool = False) -> dict:
+    """Clone (if needed) and pin snapshots. Accepts a known repo name, `owner/repo`, or any git URL."""
+    cfg = load_config(spec)
+    name = cfg["name"]
     bare = bare_path(name)
+    branch = cfg.get("branch")
+    shallow_since = cfg.get("shallow_since", DEFAULT_SHALLOW_SINCE)
     if not bare.exists():
         bare.parent.mkdir(parents=True, exist_ok=True)
-        subprocess.run(
-            ["git", "clone", "--bare", "--single-branch", "--branch", cfg["branch"],
-             f"--shallow-since={cfg['shallow_since']}", cfg["url"], str(bare)],
-            check=True,
-        )
+        cmd = ["git", "clone", "--bare", "--single-branch"]
+        if branch:
+            cmd += ["--branch", branch]
+        if shallow_since and not cfg["url"].startswith("file://"):
+            cmd.append(f"--shallow-since={shallow_since}")
+        cmd += [cfg["url"], str(bare)]
+        subprocess.run(cmd, check=True)
+    if not branch:
+        try:
+            branch = git(bare, "symbolic-ref", "--short", "HEAD").strip()
+        except subprocess.CalledProcessError:
+            branch = "HEAD"
     lock = read_lock()
     if name in lock and not update:
         for snap in lock[name]["snapshots"].values():
             worktree(name, snap["sha"])
         return lock[name]
-    if update:
-        git(bare, "fetch", "origin", f"+{cfg['branch']}:{cfg['branch']}")
+    if update and branch != "HEAD":
+        git(bare, "fetch", "origin", f"+{branch}:{branch}")
     snaps = {}
-    for label, spec in sorted(cfg["snapshots"].items()):
-        if "ref" in spec:
-            sha = git(bare, "rev-parse", spec["ref"]).strip()
+    for label, sspec in sorted(cfg.get("snapshots", {"S1": {"ref": "HEAD"}}).items()):
+        if "ref" in sspec:
+            sha = git(bare, "rev-parse", sspec["ref"]).strip()
         else:
-            sha = git(bare, "rev-list", "-1", "--first-parent", f"--before={spec['before']}", cfg["branch"]).strip()
+            sha = git(bare, "rev-list", "-1", "--first-parent", f"--before={sspec['before']}", branch).strip()
         committed_at = git(bare, "log", "-1", "--format=%cI", sha).strip()
-        snaps[label] = {"sha": sha, "committed_at": committed_at, "spec": spec}
-    lock[name] = {"url": cfg["url"], "branch": cfg["branch"], "shallow_since": cfg["shallow_since"], "snapshots": snaps}
+        snaps[label] = {"sha": sha, "committed_at": committed_at, "spec": sspec}
+    lock[name] = {"url": cfg["url"], "branch": branch, "shallow_since": shallow_since, "snapshots": snaps}
     write_lock(lock)
     for snap in snaps.values():
         worktree(name, snap["sha"])
@@ -94,10 +152,11 @@ def worktree(name: str, sha: str) -> Path:
     return path
 
 
-def snapshot(name: str, label: str) -> dict:
+def snapshot(spec: str, label: str) -> dict:
+    name = resolve_name(spec)
     lock = read_lock()
     if name not in lock:
-        fetch(name)
+        fetch(spec)
         lock = read_lock()
     snap = lock[name]["snapshots"][label]
     return {"sha": snap["sha"], "committed_at": snap["committed_at"],

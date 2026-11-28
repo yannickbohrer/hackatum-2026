@@ -6,8 +6,8 @@ import math
 from collections import Counter, defaultdict
 from pathlib import Path
 
-from . import (components, deploy, features, facts_extra, frameworks, gitlog, graphalgo, model, model_ruby, rules,
-               ts_cohesion, units)
+from . import (components, deploy, discover, features, facts_extra, frameworks, gitlog, graphalgo, model, model_ruby,
+               rules, ts_cohesion, units)
 
 SCHEMA = "faultline.analysis/3"   # /3: facts only, no findings/percentiles/scores (ADR 0009)
 
@@ -23,13 +23,19 @@ def r4(x: float) -> float:
 
 
 def analyze_snapshot(cfg: dict, weights: dict, worktree: Path, git_dir: Path, sha: str, committed_at: str) -> dict:
+    if not any(cfg.get(k) for k in ("java", "ts", "php", "js", "ruby")):
+        files = model.list_files(git_dir, sha)
+        pre_dep = deploy.discover(cfg, worktree, files)
+        pre_prod = [f for f in files if not deploy.non_product(f, pre_dep["non_product_globs"])]
+        pre_arts, _, _ = units.artifacts(pre_dep, pre_prod, worktree)
+        cfg = {**cfg, **discover.discover_config(worktree, files, pre_arts, pre_dep["non_product_globs"])}
     m = model.build(cfg, worktree, git_dir, sha)
     classes, cedges = m["classes"], m["class_edges"]
     deployables = deploy.discover(cfg, worktree, m["files"], classes)
     product_files = [f for f in m["files"] if not deploy.non_product(f, deployables["non_product_globs"])]
     unit_view = units.build(cfg, deployables, m, worktree, frameworks.detect(worktree, product_files))
     shared = components.shared_kinds(m, worktree)
-    comp_view = components.build(cfg, m, unit_view, worktree, shared=shared)   # clustering lens (ADR 0018)
+    comp_view = components.build(cfg, m, unit_view, worktree, shared=shared)   # system components per artifact
     ts_files, tedges = m["ts_files"], m["ts_edges"]
     allowed = set(cfg.get("rules", {}).get("allowed", []))
     rule = rules.compile(cfg)   # repo architecture rule (ADR 0018): which cross-module import is a break
@@ -43,7 +49,8 @@ def analyze_snapshot(cfg: dict, weights: dict, worktree: Path, git_dir: Path, sh
                            worktree)
     fx["lcom4_ts"] = ts_cohesion.build(m, worktree)   # drill-down evidence only (ADR 0015)
     comp_view["client_server_pairs"] = components.client_server_pairs(comp_view, fx["rest"], m)
-    mmap = components.module_map(m, unit_view, cfg, fx["rest"], shared)   # the map: declared modules (ADR 0018)
+    cmap = components.component_map(comp_view, m, unit_view, cfg, fx["rest"], shared)   # the graph: components
+    mmap = components.module_map(m, unit_view, cfg, fx["rest"], shared)   # declared modules: reference for the lens
     feats = features.build(mmap, unit_view, fx["rest"], cfg)            # roles + cross-tier features (ADR 0018)
     lens = components.lens(comp_view, mmap, m, shared)                  # clustering lens: fused/split/misplaced
     back_set = set(back)
@@ -304,6 +311,7 @@ def analyze_snapshot(cfg: dict, weights: dict, worktree: Path, git_dir: Path, sh
         "deployables": deployables,
         "units": unit_view,
         "components": comp_view,
+        "component_map": cmap,
         "module_map": mmap,
         "features": feats,
         "lens": lens,

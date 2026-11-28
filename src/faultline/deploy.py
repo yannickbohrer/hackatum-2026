@@ -32,6 +32,9 @@ JAVA_CONST = re.compile(r"static\s+final\s+String\s+(\w+)\s*=\s*([^;]+);")
 # generic non-product defaults (ADR 0010); repos.yaml `non_product` adds repo-specific globs on top
 DEFAULT_NON_PRODUCT = [
     "test/*", "tests/*", "*/test/*", "*/tests/*", "*/__tests__/*", "spec/*", "*/spec/*",
+    "e2e/*", "*/e2e/*", ".storybook/*", "*/.storybook/*",
+    "*/openapi/*", "openapi/*", "*/generated/*", "generated/*",
+    "docs/*", "documentation/*", "node_modules/*", "*/node_modules/*", "vendor/*", "*/vendor/*", "3rdparty/*",
     "*.spec.ts", "*.spec.js", "*.test.ts", "*.test.js", "*_test.go", "*_test.py", "test_*.py", "*_spec.rb",
     "*.stories.ts", "*.stories.tsx", "*.fixtures.ts", "*test.helpers.ts", "*test-setup.ts", "*test-providers.ts",
     ".github/*", ".gitlab/*", ".idea/*", ".vscode/*", ".husky/*", ".devcontainer/*",
@@ -503,6 +506,15 @@ def k8s_workloads(worktree: Path, files: list[str]) -> list[dict]:
 
 # ---- entry point ----------------------------------------------------------------------------------
 
+def _is_template_unit(u: dict) -> bool:
+    """Build manifests inside a `templates/` folder or with template placeholders (`${…}`, `{{…}}`) in their
+    name are project scaffolds/starter templates, not deployable artifacts of this repo."""
+    segs = set(u.get("root", "").lower().split("/"))
+    name = u.get("name", "")
+    return bool(segs & {"template", "templates", "scaffold", "scaffolds", "archetype", "archetypes"}) or \
+        "${" in name or "{{" in name
+
+
 def discover(cfg: dict, worktree: Path, files: list[str], classes: dict[str, dict] | None = None) -> dict:
     globs = non_product_globs(cfg)
     prod = [f for f in files if not non_product(f, globs)]
@@ -511,7 +523,8 @@ def discover(cfg: dict, worktree: Path, files: list[str], classes: dict[str, dic
     return {
         "non_product_globs": globs,
         "files": {"total": len(files), "product": len(prod)},
-        "build": sorted((u for r in readers for u in r(worktree, prod)), key=lambda u: u["id"]),
+        "build": sorted((u for r in readers for u in r(worktree, prod) if not _is_template_unit(u)),
+                        key=lambda u: u["id"]),
         "compose": compose_facts(worktree, prod),
         "k8s": k8s_workloads(worktree, prod),
         "non_production_deployment_files": sorted(f for f in files if non_production_deployment(f)
