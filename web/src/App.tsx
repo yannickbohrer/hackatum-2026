@@ -263,6 +263,10 @@ export default function App() {
   }
 
   const runAnalysis = async () => {
+    if (config.repo === "custom" && !config.customRepoUrl?.trim()) {
+      setAnalysisStatus("Enter a Git repository URL (e.g. https://github.com/owner/repo) or pick a repository from the list.")
+      return
+    }
     setAnalyzing(true)
     setAnalysisStatus(null)
     const payload: Record<string, unknown> = {
@@ -296,7 +300,12 @@ export default function App() {
           ? `${data.note}`
           : `Analysis complete for ${config.repo} (${formatTimelineSummary(config)}).`,
       )
-    } catch {
+    } catch (err) {
+      if (!(err instanceof TypeError)) {
+        // The server answered but not with usable JSON: show what happened instead of "static mode".
+        setAnalysisStatus(`Analysis failed: ${err instanceof Error ? err.message : String(err)}`)
+        return
+      }
       setAnalysisStatus(
         `No local Faultline server is attached (static mode). Start with \`faultline web ${config.repo} --serve\` to run analyses from the browser, or run \`faultline analyze ${config.repo}\` && \`faultline explain ${config.repo}\` from the terminal.`,
       )

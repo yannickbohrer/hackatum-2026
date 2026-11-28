@@ -117,6 +117,8 @@ def _run_analysis(payload: dict, site_dir: Path) -> tuple[dict, str | None]:
         repo_name = cfg["name"]
     else:
         repo_name = str(payload.get("repo") or "").strip()
+        if repo_name == "custom":
+            raise ValueError("Enter a Git repository URL for a custom analysis")
         if not repo_name or not SAFE_SEG.match(repo_name):
             raise ValueError("Invalid repository name")
         cfg = repos.load_config(repo_name)
@@ -293,6 +295,8 @@ def _make_handler(site_dir: Path):
                 self._send_json(200, resp)
             except (KeyError, ValueError, FileNotFoundError) as exc:
                 self._send_json(400, {"error": str(exc)})
+            except SystemExit as exc:  # repos.* signal bad input (unknown repo, bad URL) with SystemExit
+                self._send_json(400, {"error": str(exc.code or "Invalid request")})
             except Exception as exc:
                 self._send_json(500, {"error": str(exc)})
 

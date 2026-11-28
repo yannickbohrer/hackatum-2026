@@ -422,3 +422,24 @@ def test_score_is_mean_of_present_facts_not_padded_to_three():
                                                "sdp_violation": 1.0}, {})
     by = {f["entity"]["id"]: f["score"] for f in out}
     assert by["a"] == 1.0  # a lone maximal fact is not diluted by two empty slots
+
+
+def test_analyze_api_returns_400_for_unknown_repo_instead_of_dropping_the_request(tmp_path):
+    import http.client
+    import json
+    import threading
+    import http.server
+
+    from faultline import web
+
+    srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), web._make_handler(tmp_path))
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    try:
+        for body in ({"repo": "custom"}, {"repo": "nope-not-a-repo"}):
+            conn = http.client.HTTPConnection("127.0.0.1", srv.server_address[1], timeout=10)
+            conn.request("POST", "/api/analyze", json.dumps(body), {"Content-Type": "application/json"})
+            resp = conn.getresponse()
+            assert resp.status == 400, body
+            assert json.loads(resp.read())["error"]
+    finally:
+        srv.shutdown()
