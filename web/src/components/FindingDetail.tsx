@@ -45,77 +45,75 @@ export function FindingDetail({ finding: f, judgedTop, onSelectModule }: Props) 
       </header>
 
       <div className="grid min-w-0 gap-5 lg:grid-cols-2">
-        <div className="flex min-w-0 flex-col gap-5">
-          <Card className="min-w-0 border-[#022D94]/20 bg-[#F2F5FA]/70 dark:border-[#262B35] dark:bg-[#13161C]">
-            <CardHeader>
-              <CardTitle className="font-mono text-[11px] font-semibold uppercase tracking-wider text-[#022D94] dark:text-[#93C5FD]">
-                Measured facts
-              </CardTitle>
-            </CardHeader>
-            <CardContent>
-              <ul className="flex flex-col gap-3">
-                {f.facts.map((x) => (
-                  <li key={x.id} className={cn(x.converging === false && "opacity-50")}>
-                    <div className="flex items-baseline justify-between gap-4 text-sm">
-                      <span className="text-foreground">{x.label}</span>
-                      <span className="shrink-0 font-mono text-xs text-muted-foreground">
-                        {x.pct !== undefined ? pct(x.pct) : x.value}
-                      </span>
+        <Card className="min-w-0 border-[#022D94]/20 bg-[#F2F5FA]/70 dark:border-[#262B35] dark:bg-[#13161C]">
+          <CardHeader>
+            <CardTitle className="font-mono text-[11px] font-semibold uppercase tracking-wider text-[#022D94] dark:text-[#93C5FD]">
+              Measured facts
+            </CardTitle>
+          </CardHeader>
+          <CardContent>
+            <ul className="flex flex-col gap-3">
+              {f.facts.map((x) => (
+                <li key={x.id} className={cn(x.converging === false && "opacity-50")}>
+                  <div className="flex items-baseline justify-between gap-4 text-sm">
+                    <span className="text-foreground">{x.label}</span>
+                    <span className="shrink-0 font-mono text-xs text-muted-foreground">
+                      {x.pct !== undefined ? pct(x.pct) : x.value}
+                    </span>
+                  </div>
+                  {x.pct !== undefined && (
+                    <div className="relative mt-1.5 h-1.5 rounded-full bg-muted">
+                      <div
+                        className={cn("h-full rounded-full", x.converging !== false ? "bg-[#022D94] dark:bg-[#4D8DFF]" : "bg-muted-foreground/40")}
+                        style={{ width: `${x.pct * 100}%` }}
+                      />
                     </div>
-                    {x.pct !== undefined && (
-                      <div className="relative mt-1.5 h-1.5 rounded-full bg-muted">
-                        <div
-                          className={cn("h-full rounded-full", x.converging !== false ? "bg-[#022D94] dark:bg-[#4D8DFF]" : "bg-muted-foreground/40")}
-                          style={{ width: `${x.pct * 100}%` }}
-                        />
-                      </div>
-                    )}
-                  </li>
-                ))}
-              </ul>
-              {f.downweight && <p className="mt-3 text-xs text-rose-600 dark:text-rose-400">Downweighted: {f.downweight}</p>}
-            </CardContent>
-          </Card>
+                  )}
+                </li>
+              ))}
+            </ul>
+            {f.downweight && <p className="mt-3 text-xs text-rose-600 dark:text-rose-400">Downweighted: {f.downweight}</p>}
+          </CardContent>
+        </Card>
 
-          <JudgmentCard f={f} judgedTop={judgedTop} onCite={jump} />
-        </div>
-
-        <section className="flex min-w-0 flex-col gap-4">
-          {(f.snippets ?? []).map((s) => (
-            <div key={s.id} id={`snip-${s.id}`} className="min-w-0 scroll-mt-24">
-              <p className="mb-1.5 text-xs text-muted-foreground">
-                <span className="font-mono text-foreground">{s.id}</span> · L{s.start}–{s.end} · {s.why}
-              </p>
-              <div className="max-h-[480px] overflow-auto rounded-lg border border-border">
-                <CodeBlock
-                  language={langOf(s.file)}
-                  filename={s.file}
-                  code={s.code}
-                  startingLineNumber={s.start}
-                  highlightLines={highlights(s.id)}
-                  headerRight={
-                    s.permalink && (
-                      <a
-                        href={s.permalink}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="flex items-center gap-1 font-sans text-xs text-[#93C5FD] hover:text-white"
-                      >
-                        GitHub <ExternalLink className="size-3" />
-                      </a>
-                    )
-                  }
-                />
-              </div>
-            </div>
-          ))}
-          {!f.snippets?.length && (
-            <Card className="border-dashed">
-              <CardContent className="text-xs text-muted-foreground">No code snippets attached to this finding.</CardContent>
-            </Card>
-          )}
-        </section>
+        <JudgmentCard f={f} judgedTop={judgedTop} onCite={jump} />
       </div>
+
+      <section className="flex min-w-0 flex-col gap-4">
+        {(f.snippets ?? []).map((s) => (
+          <div key={s.id} id={`snip-${s.id}`} className="min-w-0 scroll-mt-24">
+            <p className="mb-1.5 text-xs text-muted-foreground">
+              <span className="font-mono text-foreground">{s.id}</span> · L{s.start}–{s.end} · {s.why}
+            </p>
+            <div className="max-h-[480px] overflow-auto rounded-lg border border-border">
+              <CodeBlock
+                language={langOf(s.file)}
+                filename={s.file}
+                code={s.code}
+                startingLineNumber={s.start}
+                highlightLines={highlights(s.id)}
+                headerRight={
+                  s.permalink && (
+                    <a
+                      href={s.permalink}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="flex shrink-0 items-center gap-1 font-sans text-xs text-[#93C5FD] hover:text-white"
+                    >
+                      GitHub <ExternalLink className="size-3" />
+                    </a>
+                  )
+                }
+              />
+            </div>
+          </div>
+        ))}
+        {!f.snippets?.length && (
+          <Card className="border-dashed">
+            <CardContent className="text-xs text-muted-foreground">No code snippets attached to this finding.</CardContent>
+          </Card>
+        )}
+      </section>
     </article>
   )
 }
