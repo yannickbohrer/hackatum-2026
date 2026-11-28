@@ -1,7 +1,7 @@
-import { useRef } from "react"
-import { ArrowRight, History, Loader2, Play, Upload } from "lucide-react"
+import { Loader2, Play } from "lucide-react"
 
 import type { PastRun } from "@/App"
+import { PastRunsSection } from "@/components/PastRunsSection"
 import { REPOS } from "@/lib/config"
 import { cn } from "@/lib/utils"
 import type { TimelineMode, UiConfig } from "@/types"
@@ -29,73 +29,14 @@ export function StartView({
   onSelectRun,
   onLoadReportFile,
 }: Props) {
-  const fileInputRef = useRef<HTMLInputElement>(null)
-
   return (
     <div className="mx-auto flex max-w-2xl flex-col gap-6 pt-8">
-      {/* Past Runs */}
-      <section className="rounded-xl border border-border bg-card p-6 shadow-xs">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-2">
-            <History className="size-4 text-[#022D94] dark:text-[#60A5FA]" />
-            <h2 className="text-base font-bold tracking-tight text-[#022D94] dark:text-white">Past Runs</h2>
-          </div>
-
-          <div>
-            <input
-              ref={fileInputRef}
-              type="file"
-              accept=".json,application/json"
-              className="hidden"
-              onChange={(e) => {
-                const file = e.target.files?.[0]
-                if (file) onLoadReportFile(file)
-                e.target.value = ""
-              }}
-            />
-            <button
-              onClick={() => fileInputRef.current?.click()}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-background px-3 py-1.5 text-xs font-medium text-foreground transition-colors hover:bg-muted"
-            >
-              <Upload className="size-3.5" />
-              Load report.json
-            </button>
-          </div>
-        </div>
-
-        {loadingRuns && pastRuns.length === 0 ? (
-          <p className="mt-4 text-xs text-muted-foreground">Checking for available runs…</p>
-        ) : pastRuns.length === 0 ? (
-          <p className="mt-4 rounded-lg border border-dashed border-border p-4 text-xs text-muted-foreground">
-            No past runs found. Start a new analysis below or load a local <code className="font-mono">report.json</code>.
-          </p>
-        ) : (
-          <ul className="mt-4 divide-y divide-border">
-            {pastRuns.map((run) => (
-              <li key={run.id}>
-                <button
-                  onClick={() => onSelectRun(run)}
-                  className="group flex w-full items-center justify-between gap-3 py-3 text-left transition-colors hover:text-[#005EA8] dark:hover:text-[#60A5FA]"
-                >
-                  <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-xs">
-                    <span className="text-sm font-semibold text-foreground group-hover:text-[#005EA8] dark:group-hover:text-[#60A5FA]">
-                      {run.repo}
-                    </span>
-                    <span className="font-mono text-muted-foreground">{run.sha.slice(0, 10)}</span>
-                    <span className="font-mono text-muted-foreground">{run.committed_at.slice(0, 10)}</span>
-                    {run.window && (
-                      <span className="font-mono text-muted-foreground">
-                        {run.window.from.slice(0, 10)} → {run.window.to.slice(0, 10)}
-                      </span>
-                    )}
-                  </div>
-                  <ArrowRight className="size-4 shrink-0 text-muted-foreground transition-transform group-hover:translate-x-0.5 group-hover:text-[#005EA8] dark:group-hover:text-[#60A5FA]" />
-                </button>
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
+      <PastRunsSection
+        pastRuns={pastRuns}
+        loading={loadingRuns}
+        onSelectRun={onSelectRun}
+        onLoadReportFile={onLoadReportFile}
+      />
 
       {/* New Analysis */}
       <section className="rounded-xl border border-border bg-card p-6 shadow-xs">

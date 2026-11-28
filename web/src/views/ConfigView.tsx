@@ -1,7 +1,7 @@
-import { useRef } from "react"
-import { History, Loader2, Play, RotateCcw, Upload } from "lucide-react"
+import { Loader2, Play, RotateCcw } from "lucide-react"
 
 import type { PastRun } from "@/App"
+import { PastRunsSection } from "@/components/PastRunsSection"
 import { isConfigModified, REPOS } from "@/lib/config"
 import { cn } from "@/lib/utils"
 import type { Dimension, EdgeMode, Report, TimelineMode, UiConfig } from "@/types"
@@ -34,7 +34,6 @@ export function ConfigView({
   onLoadReportFile,
 }: Props) {
   const modified = isConfigModified(config)
-  const fileInputRef = useRef<HTMLInputElement>(null)
 
   return (
     <div className="flex flex-col gap-6">
@@ -123,62 +122,12 @@ export function ConfigView({
       </section>
 
       {/* 2 · Past Runs */}
-      <section className="rounded-xl border border-border bg-card p-6 shadow-xs">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-2">
-            <History className="size-4 text-[#022D94] dark:text-[#60A5FA]" />
-            <h2 className="text-base font-bold tracking-tight text-[#022D94] dark:text-white">Past Runs</h2>
-          </div>
-
-          <div>
-            <input
-              ref={fileInputRef}
-              type="file"
-              accept=".json,application/json"
-              className="hidden"
-              onChange={(e) => {
-                const file = e.target.files?.[0]
-                if (file) onLoadReportFile(file)
-                e.target.value = ""
-              }}
-            />
-            <button
-              onClick={() => fileInputRef.current?.click()}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-background px-3 py-1.5 text-xs font-medium text-foreground transition-colors hover:bg-muted"
-            >
-              <Upload className="size-3.5" />
-              Load report.json
-            </button>
-          </div>
-        </div>
-
-        <ul className="mt-4 divide-y divide-border">
-          {pastRuns.map((run) => {
-            const active = run.id === activeRunId
-            return (
-              <li key={run.id} className="flex items-center justify-between gap-3 py-2.5 text-xs">
-                <div className="flex min-w-0 items-center gap-2.5">
-                  <span className="truncate font-medium text-foreground">{run.repo}</span>
-                  <span className="font-mono text-muted-foreground">{run.sha.slice(0, 10)}</span>
-                  <span className="font-mono text-muted-foreground">{run.committed_at.slice(0, 10)}</span>
-                </div>
-                {active ? (
-                  <span className="shrink-0 rounded-md bg-muted px-2 py-0.5 font-mono text-[11px] text-muted-foreground">
-                    Active
-                  </span>
-                ) : (
-                  <button
-                    onClick={() => onSelectRun(run)}
-                    className="shrink-0 rounded-md border border-border px-2.5 py-1 text-xs text-foreground transition-colors hover:bg-muted"
-                  >
-                    Load
-                  </button>
-                )}
-              </li>
-            )
-          })}
-        </ul>
-      </section>
+      <PastRunsSection
+        pastRuns={pastRuns}
+        activeRunId={activeRunId}
+        onSelectRun={onSelectRun}
+        onLoadReportFile={onLoadReportFile}
+      />
 
       {/* 3 · Filters & Thresholds */}
       <div className="grid gap-6 md:grid-cols-2">
