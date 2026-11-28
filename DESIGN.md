@@ -178,7 +178,7 @@ A cool, paper-white report printed in CHECK24 blue, with red and amber kept for 
 **Character:** One neutral grotesque carries every role; hierarchy comes from size and weight steps, with tabular monospace reserved for measured values.
 
 ### Hierarchy
-- **Display** (600, 2.25rem, 1.1): headline numbers on the overview (Global KPIs).
+- **Display** (600, 2.25rem, 1.1): the verdict headline and headline numbers on the Graph page.
 - **Headline** (600, 1.875rem, 1.2): the module name on Module Detail.
 - **Title** (600, 1.5rem, 1.33): page titles ("artemis overview", "Config", "Past runs") and finding names; module stats use 1.5rem too.
 - **Subhead** (600, 0.875rem): section headings inside a page ("Top findings", "Measured facts", "Dependencies"), in CHECK24 blue.

@@ -42,8 +42,20 @@ def cmd_analyze(a):
 
 
 def cmd_explain(a):
-    raise SystemExit("`faultline explain` is retired until the ranking exists (ADR 0009); "
-                     f"use `faultline report {a.repo}` to build report.json without an LLM")
+    from .explain import write_explained_report
+
+    snap = repos.snapshot(a.repo, a.snapshot)
+    path = write_explained_report(out_dir(a.repo, snap["sha"]), snap["worktree"], top_n=a.top,
+                                  weights=repos.load_weights())
+    rep = json.loads(path.read_text())
+    rc = rep["receipt"]
+    ff = rep.get("fix_first") or []
+    active = sum(1 for x in ff if not x.get("justified_hub"))
+    hubs = sum(1 for x in ff if x.get("justified_hub"))
+    print(f"explain {a.repo}@{snap['sha'][:10]}: {active} fix-first, {hubs} justified hubs dismissed "
+          f"({rc['llm_backend']}/{rc['model']}, {rc['llm_calls']} calls, {rc['cache_hits']} cache hits, "
+          f"{rc['citations_verified']} citations verified, {rc.get('downgraded_to_abstain', 0)} downgraded)")
+    print(f"  {path}")
 
 
 def cmd_report(a):
@@ -82,14 +94,14 @@ def main(argv=None):
     f.add_argument("repo"); f.add_argument("--update", action="store_true")
     f.set_defaults(fn=cmd_fetch)
     for name, fn, helptext in (("analyze", cmd_analyze, "deterministic facts → analysis.json"),
-                               ("explain", cmd_explain, "retired: LLM judgments (use `report`)"),
+                               ("explain", cmd_explain, "ADR 0017 grounded LLM judge → report.json"),
                                ("report", cmd_report, "report.json for the web page (no LLM; mock ranking)"),
                                ("web", cmd_web, "static page reading report.json"),
                                ("units", cmd_units, "artifacts / runtime-role candidates / variants (text)")):
         s = sub.add_parser(name, help=helptext)
         s.add_argument("repo"); s.add_argument("--snapshot", default="S1")
         if name == "explain":
-            s.add_argument("--top", type=int, default=5)
+            s.add_argument("--top", type=int, default=8)
         if name == "web":
             s.add_argument("--serve", action="store_true"); s.add_argument("--port", type=int, default=8724)
         if name == "units":

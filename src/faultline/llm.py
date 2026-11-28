@@ -25,7 +25,7 @@ from .repos import CACHE
 GATEWAY_URL = os.environ.get("FAULTLINE_GATEWAY", "https://llm.hackatum.check24.de/api/v1/proxy/anthropic/auto")
 KEY_FILE = Path.home() / ".config" / "faultline" / "llm_key"
 GEMINI_KEY_FILE = Path.home() / ".config" / "faultline" / "gemini_key"
-MODEL = os.environ.get("FAULTLINE_MODEL", "claude-opus-5-5")
+MODEL = os.environ.get("FAULTLINE_MODEL", "claude-haiku-5-5")
 GEMINI_MODEL = os.environ.get("FAULTLINE_GEMINI_MODEL", "gemini-3.8-flash")
 # USD per 1M tokens from the gateway's model catalogue (2026-11-28); converted at a fixed rate
 PRICES_USD = {"claude-opus-5-5": (4.00, 20.00), "claude-sonnet-5-5": (2.00, 10.00), "claude-haiku-5-5": (0.12, 0.59)}
@@ -105,8 +105,8 @@ def complete(prompt: str, schema: dict) -> tuple[dict, dict]:
     client = anthropic.Anthropic(auth_token=_key(), base_url=GATEWAY_URL, max_retries=3, timeout=300)
     resp = client.messages.create(
         model=MODEL,
-        max_tokens=16000,
-        output_config={"effort": "medium", "format": {"type": "json_schema", "schema": schema}},
+        max_tokens=8192,
+        output_config={"format": {"type": "json_schema", "schema": schema}},
         messages=[{"role": "user", "content": prompt}],
     )
     if resp.stop_reason == "refusal":
@@ -119,20 +119,22 @@ def complete(prompt: str, schema: dict) -> tuple[dict, dict]:
 
 def complete_gemini(prompt: str, schema: dict, attempts: int = 4) -> tuple[dict, dict]:
     """Same contract as complete(), via Google AI Studio's REST API (no extra dependency)."""
+    import sys
     import time
     import urllib.error
     import urllib.request
 
     url = f"https://generativelanguage.googleapis.com/v1beta/models/{GEMINI_MODEL}:generateContent"
     body = json.dumps({"contents": [{"role": "user", "parts": [{"text": prompt}]}],
-                       "generationConfig": {"responseMimeType": "application/json",
+                       "generationConfig": {"temperature": 0,
+                                            "responseMimeType": "application/json",
                                             "responseJsonSchema": schema}}).encode()
     last = None
     for i in range(attempts):
         req = urllib.request.Request(url, data=body, method="POST", headers={
             "Content-Type": "application/json", "x-goog-api-key": _gemini_key() or ""})
         try:
-            with urllib.request.urlopen(req, timeout=180) as r:
+            with urllib.request.urlopen(req, timeout=90) as r:
                 d = json.loads(r.read())
             text = "".join(p.get("text", "") for p in d["candidates"][0]["content"]["parts"] if not p.get("thought"))
             u = d.get("usageMetadata", {})
@@ -142,7 +144,19 @@ def complete_gemini(prompt: str, schema: dict, attempts: int = 4) -> tuple[dict,
             last = f"HTTP {e.code}: {e.read()[:200]!r}"
             if e.code not in (429, 500, 503):
                 break
+            if i + 1 < attempts:
+                wait = 3 * (2 ** i)
+                print(f"  [gemini] {GEMINI_MODEL} HTTP {e.code}, retrying in {wait}s ({i + 1}/{attempts})...",
+                      file=sys.stderr, flush=True)
+                time.sleep(wait)
+                continue
         except (urllib.error.URLError, TimeoutError) as e:
             last = repr(e)
-        time.sleep(5 * 2 ** i)
+            if i + 1 < attempts:
+                wait = 3 * (2 ** i)
+                print(f"  [gemini] {GEMINI_MODEL} error {last}, retrying in {wait}s ({i + 1}/{attempts})...",
+                      file=sys.stderr, flush=True)
+                time.sleep(wait)
+                continue
+        break
     raise RuntimeError(f"gemini {GEMINI_MODEL} failed: {last}")

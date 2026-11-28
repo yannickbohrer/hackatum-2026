@@ -1,69 +1,32 @@
-import { RotateCcw } from "lucide-react"
+import { BadgeCheck, ChevronDown } from "lucide-react"
 
 import type { PastRun } from "@/App"
-import { AnalysisForm } from "@/components/AnalysisForm"
-import { Field } from "@/components/form"
+import { InfoTip } from "@/components/InfoTip"
 import { PageHeader, SettingsSection } from "@/components/layout"
 import { PastRunsSection } from "@/components/PastRunsSection"
-import { Segmented } from "@/components/Segmented"
-import { Button } from "@/components/ui/button"
-import { Checkbox } from "@/components/ui/checkbox"
-import { Label } from "@/components/ui/label"
-import { Slider } from "@/components/ui/slider"
-import { isConfigModified } from "@/lib/config"
-import type { Dimension, EdgeMode, Report, UiConfig } from "@/types"
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible"
+import { fmt } from "@/lib/format"
+import type { Report } from "@/types"
+import { ComponentsView } from "@/views/Components"
 
 interface Props {
   report: Report
-  config: UiConfig
-  onChange: (patch: Partial<UiConfig>) => void
-  onReset: () => void
-  onRunAnalysis: () => void
-  analyzing: boolean
-  analysisStatus: string | null
   pastRuns: PastRun[]
   activeRunId: string | null
   onSelectRun: (run: PastRun) => void
   onLoadReportFile: (file: File) => void
+  onSelectModule?: (name: string) => void
 }
 
-export function ConfigView({
-  report,
-  config,
-  onChange,
-  onReset,
-  onRunAnalysis,
-  analyzing,
-  analysisStatus,
-  pastRuns,
-  activeRunId,
-  onSelectRun,
-  onLoadReportFile,
-}: Props) {
-  const modified = isConfigModified(config)
+export function ConfigView({ report, pastRuns, activeRunId, onSelectRun, onLoadReportFile, onSelectModule }: Props) {
+  const rc = report.receipt
 
   return (
     <div className="mx-auto flex max-w-5xl flex-col gap-8">
-      <PageHeader title="Config">
-        {modified && (
-          <Button variant="outline" size="sm" onClick={onReset}>
-            <RotateCcw /> Reset filters and thresholds
-          </Button>
-        )}
-      </PageHeader>
+      <PageHeader title="Runs & Receipt" />
 
       <div>
-        <SettingsSection title="Analysis">
-          <AnalysisForm
-            config={config}
-            onChange={onChange}
-            onRunAnalysis={onRunAnalysis}
-            analyzing={analyzing}
-            analysisStatus={analysisStatus}
-          />
-        </SettingsSection>
-
-        <SettingsSection title="Past runs">
+        <SettingsSection title="Switch or load a report">
           <PastRunsSection
             pastRuns={pastRuns}
             activeRunId={activeRunId}
@@ -72,151 +35,55 @@ export function ConfigView({
           />
         </SettingsSection>
 
-        <SettingsSection title="Graph filters">
-          <div className="grid gap-6 sm:grid-cols-2">
-            <Field label="Edges">
-              <Segmented<EdgeMode>
-                label="Graph edges"
-                value={config.edgeMode}
-                onChange={(edgeMode) => onChange({ edgeMode })}
-                options={[
-                  ["back", "Back-edges"],
-                  ["breaks", "Breaks"],
-                  ["all", "All"],
-                ]}
-              />
-            </Field>
-            <Field label="Edge cap">
-              <Segmented<number>
-                label="Edge cap"
-                value={config.edgeLimit}
-                onChange={(edgeLimit) => onChange({ edgeLimit })}
-                options={[
-                  [12, "Top 12"],
-                  [30, "Top 30"],
-                  [Infinity, "All"],
-                ]}
-              />
-            </Field>
-            <Range
-              label="Min edge weight"
-              display={String(config.minEdgeWeight)}
-              min={1}
-              max={100}
-              value={config.minEdgeWeight}
-              onChange={(minEdgeWeight) => onChange({ minEdgeWeight })}
-            />
-            <div className="flex flex-col gap-3 sm:pt-6">
-              <Label className="font-normal">
-                <Checkbox checked={config.cycleOnly} onCheckedChange={(v) => onChange({ cycleOnly: v === true })} />
-                Cycle members only
-              </Label>
-              <Label className="font-normal">
-                <Checkbox checked={config.hideIsolated} onCheckedChange={(v) => onChange({ hideIsolated: v === true })} />
-                Hide isolated modules
-              </Label>
-            </div>
-          </div>
-        </SettingsSection>
-
-        <SettingsSection title="Findings">
-          <Field label="Dimension">
-            <Segmented<"all" | Dimension>
-              label="Findings dimension"
-              value={config.dimensionFilter}
-              onChange={(dimensionFilter) => onChange({ dimensionFilter })}
-              options={[
-                ["all", "All"],
-                ["coupling", "Coupling"],
-                ["change_risk", "Change risk"],
-              ]}
-            />
-          </Field>
-        </SettingsSection>
-
-        <SettingsSection title="Alert thresholds">
-          <div className="grid gap-6 sm:grid-cols-3">
-            <Range
-              label="Boundary breaks"
-              display={`≥ ${config.highBreaksThreshold}`}
-              min={5}
-              max={500}
-              step={5}
-              value={config.highBreaksThreshold}
-              onChange={(highBreaksThreshold) => onChange({ highBreaksThreshold })}
-            />
-            <Range
-              label="Exposure"
-              display={`≥ ${config.highExposureThreshold}%`}
-              min={10}
-              max={100}
-              step={5}
-              value={config.highExposureThreshold}
-              onChange={(highExposureThreshold) => onChange({ highExposureThreshold })}
-            />
-            <Range
-              label="Incoming fan-in"
-              display={`≥ ${config.highFanInThreshold}`}
-              min={2}
-              max={30}
-              value={config.highFanInThreshold}
-              onChange={(highFanInThreshold) => onChange({ highFanInThreshold })}
-            />
-          </div>
-        </SettingsSection>
-
-        <SettingsSection title="Loaded run">
-          <dl className="grid grid-cols-[auto_1fr] gap-x-6 gap-y-1.5 text-sm">
+        <SettingsSection title="Verification receipt">
+          <dl className="grid grid-cols-[auto_1fr] gap-x-6 gap-y-2 text-sm">
             <dt className="text-muted-foreground">Repository</dt>
             <dd className="font-mono">{report.repo.name}</dd>
             <dt className="text-muted-foreground">Commit</dt>
             <dd className="font-mono">
               {report.repo.sha.slice(0, 10)} · {report.repo.committed_at.slice(0, 10)}
             </dd>
-            <dt className="text-muted-foreground">Analysis sha256</dt>
-            <dd className="font-mono">{report.analysis.sha256.slice(0, 16)}</dd>
+            <dt className="flex items-center gap-1 text-muted-foreground">
+              Analysis SHA-256
+              <InfoTip title="Deterministic analysis fingerprint">
+                Stages 1–5 are 100% deterministic and produce byte-identical analysis.json for the same commit SHA.
+              </InfoTip>
+            </dt>
+            <dd className="font-mono">{report.analysis.sha256.slice(0, 20)}</dd>
+            <dt className="text-muted-foreground">Parsed files</dt>
+            <dd className="font-mono">
+              {fmt(rc.parse_coverage.files)} ({(rc.parse_coverage.files_ok * 100).toFixed(2)}% ok) · {fmt(rc.loc)} LOC
+            </dd>
+            <dt className="text-muted-foreground">LLM Judge</dt>
+            <dd className="font-mono">
+              {rc.llm_backend} / {rc.model} · {rc.judged} candidates judged · {rc.llm_calls} calls ({rc.cache_hits} cache hits)
+            </dd>
+            <dt className="flex items-center gap-1 text-muted-foreground">
+              Citation verification
+              <InfoTip title="Mechanical interval verification (ADR 0017)">
+                Every positive rubric check must cite exact line ranges inside the sent code slice. Invalid citations are stripped; checks with 0 valid citations get at most 1 retry and are otherwise downgraded to abstain.
+              </InfoTip>
+            </dt>
+            <dd className="inline-flex items-center gap-1.5 font-mono text-emerald-700 dark:text-emerald-400">
+              <BadgeCheck className="size-3.5" />
+              {rc.citations_verified} verified · {rc.retries ?? 0} retries · {rc.downgraded_to_abstain ?? 0} downgraded ·{" "}
+              {rc.dismissed_hubs ?? 0} hubs dismissed
+            </dd>
           </dl>
+        </SettingsSection>
+
+        <SettingsSection title="Debug: Components & Artifacts">
+          <Collapsible>
+            <CollapsibleTrigger className="group inline-flex items-center gap-1.5 text-sm font-medium text-muted-foreground transition-colors hover:text-foreground">
+              <ChevronDown className="size-4 transition-transform group-data-[state=closed]:-rotate-90" />
+              Inspect build artifacts, role candidates &amp; clustering details
+            </CollapsibleTrigger>
+            <CollapsibleContent className="mt-6 border-t border-border pt-6">
+              <ComponentsView report={report} onSelectModule={onSelectModule} />
+            </CollapsibleContent>
+          </Collapsible>
         </SettingsSection>
       </div>
     </div>
-  )
-}
-
-function Range({
-  label,
-  display,
-  value,
-  onChange,
-  min,
-  max,
-  step = 1,
-}: {
-  label: string
-  display: string
-  value: number
-  onChange: (v: number) => void
-  min: number
-  max: number
-  step?: number
-}) {
-  return (
-    <Field
-      label={
-        <span className="flex flex-1 items-baseline justify-between gap-3">
-          {label}
-          <span className="font-mono text-foreground">{display}</span>
-        </span>
-      }
-    >
-      <Slider
-        aria-label={label}
-        min={min}
-        max={max}
-        step={step}
-        value={[value]}
-        onValueChange={([v]) => onChange(v)}
-        className="py-1.5"
-      />
-    </Field>
   )
 }

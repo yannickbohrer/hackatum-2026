@@ -48,6 +48,10 @@ def analyze_snapshot(cfg: dict, weights: dict, worktree: Path, git_dir: Path, sh
     lens = components.lens(comp_view, mmap, m, shared)                  # clustering lens: fused/split/misplaced
     back_set = set(back)
     layer = graphalgo.layers(mods, mweights, back)
+    instab = graphalgo.instability(mods, mweights)
+    prop_cost = graphalgo.propagation_cost(mods, mweights)
+    mod_partition = {cid: c["module"] for cid, c in classes.items()}
+    mod_q = graphalgo.newman_modularity([(a, b, 1) for (a, b) in sorted(cedges)], mod_partition)
 
     # boundary breaks: cross-module imports the repo rule forbids (Artemis: outside <target>.api/.domain/.dto)
     cross, breaks = [], []
@@ -214,7 +218,8 @@ def analyze_snapshot(cfg: dict, weights: dict, worktree: Path, git_dir: Path, sh
     for c in classes.values():
         mod_loc[c["module"]] += c["loc"]
     modules_out = [{
-        "id": f"m:{mn}", "name": mn, "layer": layer[mn], "classes": len(mod_classes[mn]), "loc": mod_loc[mn],
+        "id": f"m:{mn}", "name": mn, "layer": layer[mn], "instability": instab[mn],
+        "classes": len(mod_classes[mn]), "loc": mod_loc[mn],
         "exposure": mraw[f"m:{mn}"]["exposure"], "fan_in_modules": mraw[f"m:{mn}"]["fan_in_modules"],
         "fan_out_modules": mraw[f"m:{mn}"]["fan_out_modules"],
         "boundary_breaks_in": mraw[f"m:{mn}"]["boundary_breaks_in"],
@@ -225,8 +230,23 @@ def analyze_snapshot(cfg: dict, weights: dict, worktree: Path, git_dir: Path, sh
         "rest_endpoints": sorted({p for c in mod_classes[mn] for p in classes[c]["request_mapping"]})[:12],
     } for mn in mods]
     dsm_order = sorted(mods, key=lambda mn: (layer[mn], mn))
-    edges_out = [[f"m:{a}", f"m:{b}", w, {"back_edge": (a, b) in back_set, "breaks": breaks_by_medge.get((a, b), 0)}]
-                 for (a, b), w in sorted(mweights.items())]
+    sdp_violations = 0
+    edges_out = []
+    for (a, b), w in sorted(mweights.items()):
+        is_back = (a, b) in back_set
+        brks = breaks_by_medge.get((a, b), 0)
+        is_sdp = instab[a] < instab[b]
+        if is_sdp:
+            sdp_violations += 1
+        flags = []
+        if is_back:
+            flags.append("cycle_edge")
+        if brks > 0:
+            flags.append("layer_violation")
+        if is_sdp:
+            flags.append("sdp_violation")
+        edges_out.append([f"m:{a}", f"m:{b}", w, {"back_edge": is_back, "breaks": brks,
+                                                  "sdp_violation": is_sdp, "flags": flags}])
 
     files_parsed = m["files_parsed"]
     ji, ti = m["java_imports"], m["ts_imports"]
@@ -251,6 +271,7 @@ def analyze_snapshot(cfg: dict, weights: dict, worktree: Path, git_dir: Path, sh
             "class_edges": len(cedges), "ts_edges": len(tedges), "modules": len(mods),
             "module_edges": len(mweights), "largest_scc": len(sccs[0]) if sccs else 0,
             "cross_module_imports": len(cross), "boundary_breaks": len(breaks), "back_edges": len(back),
+            "sdp_violations": sdp_violations, "propagation_cost": prop_cost, "modularity_q": mod_q,
             "entities": len(entities),
             **({"php_classes": sum(1 for c in classes.values() if c["lang"] == "php"),
                 "php_loc": sum(c["loc"] for c in classes.values() if c["lang"] == "php")} if "php_imports" in m else {}),

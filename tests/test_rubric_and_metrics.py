@@ -1,0 +1,159 @@
+"""Tests for ADR 0015 architecture metrics and ADR 0017 grounded LLM judge verifier."""
+
+from __future__ import annotations
+
+from faultline import explain, graphalgo, llm, report, repos
+from faultline.analyze import analyze_snapshot
+from fixture import CONFIG, make_fixture
+
+
+def test_propagation_cost_and_instability():
+    # Chain A -> B -> C: A reaches {A,B,C}=3, B reaches {B,C}=2, C reaches {C}=1 -> 6/9
+    nodes = ["A", "B", "C"]
+    edges = {("A", "B"): 5, ("B", "C"): 2}
+    assert graphalgo.propagation_cost(nodes, edges) == round(6 / 9, 4)
+    instab = graphalgo.instability(nodes, edges)
+    assert instab == {"A": 1.0, "B": 0.5, "C": 0.0}
+    # Adding C -> A creates a full cycle: propagation_cost = 1.0
+    assert graphalgo.propagation_cost(nodes, {**edges, ("C", "A"): 1}) == 1.0
+
+
+def test_newman_modularity_separates_clean_communities():
+    # Two cliques (a1,a2,a3) and (b1,b2,b3) with no cross edges -> Q = 0.5
+    edges = [("a1", "a2", 1), ("a2", "a3", 1), ("a1", "a3", 1),
+             ("b1", "b2", 1), ("b2", "b3", 1), ("b1", "b3", 1)]
+    part = {"a1": "A", "a2": "A", "a3": "A", "b1": "B", "b2": "B", "b3": "B"}
+    assert graphalgo.newman_modularity(edges, part) == 0.5
+
+
+def test_interval_citation_verifier_strips_invalid_and_flags_retry():
+    raw = {
+        "H3_JUSTIFIED_HUB": {"citations": [], "reasoning": "Not a hub", "verdict": "false"},
+        "C1_MIXED_RESPONSIBILITY": {
+            "citations": [
+                {"file": "src/Foo.java", "start_line": 12, "end_line": 20},  # valid
+                {"file": "src/Foo.java", "start_line": 90, "end_line": 95},  # outside allowed_ranges
+                {"file": "src/Other.java", "start_line": 12, "end_line": 15},  # wrong file
+            ],
+            "reasoning": "Mixes HTTP and DB",
+            "verdict": "true",
+        },
+        "C2_AVOIDABLE_CYCLE_LINK": {
+            "citations": [{"file": "src/Foo.java", "start_line": 30, "end_line": 25}],  # start > end
+            "reasoning": "Cycle link",
+            "verdict": "true",
+        },
+        "C3_LAYER_LEAKAGE": {"citations": [], "reasoning": "None", "verdict": "false"},
+        "H1_MONOLITHIC_METHOD": {"citations": [], "reasoning": "Unclear", "verdict": "abstain"},
+        "H2_HIGH_BLAST_RADIUS_STATE": {"citations": [], "reasoning": "None", "verdict": "false"},
+        "recommended_action": "Extract DB calls.",
+    }
+    checks, stats = explain.verify_rubric_output(raw, "src/Foo.java", [[1, 40], [120, 180]])
+    assert len(checks["C1_MIXED_RESPONSIBILITY"]["citations"]) == 1
+    assert checks["C1_MIXED_RESPONSIBILITY"]["citations"][0] == {"file": "src/Foo.java", "start_line": 12, "end_line": 20}
+    assert stats["verified_citations"] == 1
+    assert stats["stripped_citations"] == 3
+    assert stats["failed_citation_checks"] == ["C2_AVOIDABLE_CYCLE_LINK"]
+
+
+def test_justified_hub_and_severity():
+    base = {cid: {"verdict": "false"} for cid in explain.CHECK_IDS}
+    base["H3_JUSTIFIED_HUB"] = {"verdict": "true"}
+    hub, count, sev = explain.compute_severity(base)
+    assert hub is True and count == 0 and sev == "LOW"
+
+    base["C3_LAYER_LEAKAGE"] = {"verdict": "true"}
+    hub, count, sev = explain.compute_severity(base)
+    assert hub is False and count == 1 and sev == "MEDIUM"
+
+    base["C1_MIXED_RESPONSIBILITY"] = {"verdict": "true"}
+    hub, count, sev = explain.compute_severity(base)
+    assert hub is False and count == 2 and sev == "HIGH"
+
+
+def test_retry_then_abstain_downgrade(monkeypatch):
+    bad_output = {
+        cid: {"citations": [], "reasoning": "No cite", "verdict": "false"} for cid in explain.CHECK_IDS
+    }
+    bad_output["C1_MIXED_RESPONSIBILITY"] = {
+        "citations": [{"file": "src/Foo.java", "start_line": 500, "end_line": 510}],
+        "reasoning": "Bad line range",
+        "verdict": "true",
+    }
+    bad_output["recommended_action"] = "Split class."
+
+    calls = []
+
+    def fake_cached_complete(task, prompt_version, prompt, payload, schema, stats, stub_fn):
+        calls.append(task)
+        return bad_output, f"key-{len(calls)}"
+
+    monkeypatch.setattr(llm, "cached_complete", fake_cached_complete)
+    cand = {
+        "finding_id": "f:abc",
+        "stage5_rank": 1,
+        "entity": {"id": "c:Foo", "kind": "class", "name": "Foo", "module": "core", "file": "src/Foo.java"},
+        "dimension": "coupling",
+        "score": 0.9,
+        "file_path": "src/Foo.java",
+        "node_id": "core.Foo",
+        "structural_context": {"metrics": {}},
+        "allowed_ranges": [[1, 50]],
+        "slice_text": "1: class Foo {}",
+        "snippets": [],
+    }
+    entry, meta = explain.judge_candidate(cand, "demo", "deadbeef", llm.Stats())
+    assert calls == ["judge_rubric", "judge_rubric_retry"]
+    assert meta["retries"] == 1
+    assert meta["downgraded_to_abstain"] == 1
+    c1 = next(c for c in entry["checks"] if c["check_id"] == "C1_MIXED_RESPONSIBILITY")
+    assert c1["verdict"] == "abstain"
+
+
+def test_end_to_end_stub_explain_on_fixture(tmp_path, monkeypatch):
+    monkeypatch.setenv("FAULTLINE_LLM", "stub")
+    fx = make_fixture(tmp_path / "repo", mutants=("boundary_break", "new_cycle"))
+    weights = repos.load_weights()
+    a = analyze_snapshot(CONFIG, weights, fx["worktree"], fx["git_dir"], fx["sha"], fx["committed_at"])
+    assert "propagation_cost" in a["counts"]
+    assert "modularity_q" in a["counts"]
+    assert all("instability" in m for m in a["modules"])
+    rep = explain.build_explained_report(a, "sha0", {"static_runtime_s": 0.1}, fx["worktree"], top_n=5, weights=weights)
+    assert isinstance(rep["fix_first"], list)
+    assert rep["drift_report"] is None
+    assert rep["receipt"]["llm_backend"] == "stub"
+    for item in rep["fix_first"]:
+        assert [c["check_id"] for c in item["checks"]] == explain.CHECK_IDS
+        assert item["severity"] in ("HIGH", "MEDIUM", "LOW")
+        assert isinstance(item["justified_hub"], bool)
+
+
+def test_ast_slicer_keeps_class_header_and_top_two_methods():
+    imports = "\n".join(f"import com.example.pkg{i}.Dep{i};" for i in range(1, 96))
+    body = """
+public class BigService {
+    private final Dep1 dep1;
+    public BigService(Dep1 dep1) { this.dep1 = dep1; }
+
+    public int helper() { return 1; }
+
+    public int firstComplex(int x) {
+        if (x > 1) { if (x > 2) { if (x > 3) { return 3; } return 2; } return 1; }
+        return 0;
+    }
+
+    public int secondComplex(int y) {
+        if (y > 1) { if (y > 2) { return 2; } return 1; }
+        return 0;
+    }
+}
+"""
+    src = f"package com.example;\n{imports}\n{body}"
+    decl_line = next(i for i, ln in enumerate(src.splitlines(), 1) if "public class BigService" in ln)
+    assert decl_line > 90
+    ranges, top_methods = report._ast_slice_intervals("src/BigService.java", src, {"decl": [decl_line, decl_line + 25]}, [12], 300)
+    assert any(a <= decl_line <= b for a, b in ranges), f"class header at L{decl_line} missing from {ranges}"
+    names = [m["name"] for m in top_methods]
+    assert names == ["firstComplex", "secondComplex"], names
+    for m in top_methods:
+        assert any(a <= m["start"] <= b for a, b in ranges)

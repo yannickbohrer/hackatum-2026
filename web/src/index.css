@@ -176,3 +176,24 @@
     cursor: pointer;
     }
 }
+
+/* Keep React Flow canvas, controls, and edges synced with app theme and flicker-free on hover */
+.react-flow {
+  --xy-background-color: var(--card);
+  --xy-background-color-default: var(--card);
+  --xy-controls-button-background-color: var(--card);
+  --xy-controls-button-background-color-hover: var(--muted);
+  --xy-controls-button-color: var(--foreground);
+  --xy-controls-button-border-color: var(--border);
+  background-color: var(--card) !important;
+}
+.react-flow__background {
+  background-color: var(--card) !important;
+}
+.react-flow__node {
+  cursor: pointer !important;
+}
+.react-flow__edges,
+.react-flow__edge-labels {
+  pointer-events: none !important;
+}

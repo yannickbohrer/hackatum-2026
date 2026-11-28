@@ -33,7 +33,7 @@ The LLM sits on top of facts, not instead of them. Facts, scores and ranks are d
 ## Capabilities and Constraints
 
 - Two dimensions only: structural coupling and boundaries, and change risk.
-- Views (ADR 0012): Graph (landing; module graph plus timeline bar), Modules (directory of system modules), Global KPIs (repo-wide facts, campaigns, top findings), Config (display filters and thresholds), and a Module Detail drill-down with facts, role brief, connections and cited findings.
+- Views (ADR 0012, Global KPIs since removed): Graph (landing; verdict headline, repo-wide stats, module graph with timeline bar, top findings), Modules (directory of system modules), Components (artifacts, runtime roles, components), Config (display filters and thresholds), and a Module Detail drill-down with facts, role brief, connections and cited findings.
 - Client-side config only changes display and highlighting; it never changes facts.
 - The page reads nothing but `report.json`; any report can be dropped in. `web/dist` is committed and serving a report must not require Node.
 - Stack: Vite + React 19 + TypeScript + Tailwind v4, built from shadcn, Magic UI and Aceternity components rather than bespoke components (team decision, ADR 0006).

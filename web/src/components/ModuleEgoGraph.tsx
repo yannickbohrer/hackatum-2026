@@ -162,10 +162,21 @@ export function ModuleEgoGraph({ moduleName, incoming, outgoing, onSelectModule 
               <g
                 key={`ln-${c.other}`}
                 transform={`translate(${LEFT_X},${y})`}
-                className={cn("cursor-pointer transition-opacity", dimmed && "opacity-30")}
+                className={cn("cursor-pointer outline-none transition-opacity [&:focus-visible>rect]:stroke-ring [&:focus-visible>rect]:stroke-[3]", dimmed && "opacity-45")}
+                role="button"
+                tabIndex={0}
+                aria-label={`${c.other}: ${c.weight} imports${c.breaks ? `, ${c.breaks} breaks` : ""}. Open module.`}
                 onMouseEnter={() => setHover(c.other)}
                 onMouseLeave={() => setHover(null)}
+                onFocus={() => setHover(c.other)}
+                onBlur={() => setHover(null)}
                 onClick={() => onSelectModule(c.other)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" || e.key === " ") {
+                    e.preventDefault()
+                    onSelectModule(c.other)
+                  }
+                }}
               >
                 <rect
                   width={NODE_W}
@@ -213,10 +224,21 @@ export function ModuleEgoGraph({ moduleName, incoming, outgoing, onSelectModule 
               <g
                 key={`rn-${c.other}`}
                 transform={`translate(${RIGHT_X},${y})`}
-                className={cn("cursor-pointer transition-opacity", dimmed && "opacity-30")}
+                className={cn("cursor-pointer outline-none transition-opacity [&:focus-visible>rect]:stroke-ring [&:focus-visible>rect]:stroke-[3]", dimmed && "opacity-45")}
+                role="button"
+                tabIndex={0}
+                aria-label={`${c.other}: ${c.weight} imports${c.breaks ? `, ${c.breaks} breaks` : ""}. Open module.`}
                 onMouseEnter={() => setHover(c.other)}
                 onMouseLeave={() => setHover(null)}
+                onFocus={() => setHover(c.other)}
+                onBlur={() => setHover(null)}
                 onClick={() => onSelectModule(c.other)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" || e.key === " ") {
+                    e.preventDefault()
+                    onSelectModule(c.other)
+                  }
+                }}
               >
                 <rect
                   width={NODE_W}

@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select"
 import { REPOS } from "@/lib/config"
+import { codeSpans } from "@/lib/format"
 import { cn } from "@/lib/utils"
 import type { TimelineMode, UiConfig } from "@/types"
 
@@ -85,8 +86,16 @@ export function AnalysisForm({ config, onChange, onRunAnalysis, analyzing, analy
           {analyzing ? "Running…" : "Run analysis"}
         </Button>
         {analysisStatus && (
-          <p role="status" className="rounded-lg bg-muted px-3.5 py-2.5 text-xs text-foreground">
-            {analysisStatus}
+          <p role="status" className="rounded-lg bg-muted px-3.5 py-2.5 text-xs leading-relaxed text-foreground">
+            {codeSpans(analysisStatus).map((part, i) =>
+              part.code ? (
+                <code key={i} className="rounded bg-background px-1 py-0.5 font-mono text-[11px]">
+                  {part.text}
+                </code>
+              ) : (
+                <span key={i}>{part.text}</span>
+              ),
+            )}
           </p>
         )}
       </div>

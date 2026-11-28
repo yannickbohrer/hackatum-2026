@@ -226,7 +226,8 @@ def build_report(analysis: dict, analysis_sha256: str, run_meta: dict, worktree:
     if g:   # the module map: declared modules of every language (ADR 0018)
         modules = [{k: n[k] for k in ("id", "name", "layer", "classes", "loc", "exposure", "fan_in_modules",
                                       "fan_out_modules", "boundary_breaks_in", "has_rule_test", "in_largest_scc",
-                                      "top_classes")} | {"deployable_unit": n["artifact"], "scc": n["scc"]}
+                                      "top_classes")} | {"deployable_unit": n["artifact"], "scc": n["scc"],
+                                                         "instability": n.get("instability", 0.0)}
                    for n in g["nodes"]]
         module_edges = g["edges"]
         roles = {n["id"]: f"{n['classes']} {'files' if n['name'].endswith(' (web)') else 'classes'} · "
@@ -237,16 +238,20 @@ def build_report(analysis: dict, analysis_sha256: str, run_meta: dict, worktree:
         gc = g["counts"]
         graph_counts = {"modules": gc["modules"], "module_edges": gc["import_edges"],
                         "largest_scc": gc["largest_scc"], "cross_module_imports": gc["cross_module_imports"],
-                        "boundary_breaks": gc["boundary_breaks"], "back_edges": gc["back_edges"]}
+                        "boundary_breaks": gc["boundary_breaks"], "back_edges": gc["back_edges"],
+                        "sdp_violations": gc.get("sdp_violations", 0),
+                        "propagation_cost": gc.get("propagation_cost", 0.0),
+                        "modularity_q": gc.get("modularity_q", 0.0)}
     else:   # older analysis without clustering: declared packages
         modules = [{k: m[k] for k in ("id", "name", "layer", "classes", "loc", "exposure", "fan_in_modules",
                                       "fan_out_modules", "boundary_breaks_in", "has_rule_test", "in_largest_scc",
-                                      "top_classes")} for m in analysis["modules"]]
+                                      "top_classes")} | {"instability": m.get("instability", 0.0)} for m in analysis["modules"]]
         module_edges = analysis["module_edges"]
         roles = {m["id"]: f"{m['classes']} classes · {m['loc']} LOC" for m in analysis["modules"]}
         dsm, campaigns = analysis["dsm"], analysis["campaigns"]
-        graph_counts = {k: c[k] for k in ("modules", "module_edges", "largest_scc", "cross_module_imports",
-                                          "boundary_breaks", "back_edges")}
+        graph_counts = {k: c.get(k, 0) for k in ("modules", "module_edges", "largest_scc", "cross_module_imports",
+                                                 "boundary_breaks", "back_edges", "sdp_violations",
+                                                 "propagation_cost", "modularity_q")}
     pc = analysis["parse_coverage"]
     return {
         "schema": SCHEMA,
@@ -306,6 +311,347 @@ def lens_findings(analysis: dict, worktree: Path | None, max_lines: int = 60) ->
         if worktree is not None and r:
             f["snippets"] = snippets(r, worktree, analysis["repo"]["sha"], analysis["repo"]["github"], max_lines)
     return out
+
+
+def _merge_ranges(intervals: list[tuple[int, int]], total_lines: int, max_lines: int) -> list[list[int]]:
+    """Merge overlapping/adjacent 1-based inclusive intervals while staying within max_lines total."""
+    clamped = []
+    for a, b in intervals:
+        a = max(1, min(a, total_lines))
+        b = max(a, min(b, total_lines))
+        clamped.append((a, b))
+    if not clamped:
+        return []
+    # Respect priority order when truncating to max_lines, then sort merged ranges by start line.
+    chosen: list[tuple[int, int]] = []
+    used = 0
+    for a, b in clamped:
+        # Subtract already covered lines
+        pieces = [(a, b)]
+        for ca, cb in chosen:
+            nxt = []
+            for pa, pb in pieces:
+                if pb < ca or pa > cb:
+                    nxt.append((pa, pb))
+                else:
+                    if pa < ca:
+                        nxt.append((pa, ca - 1))
+                    if pb > cb:
+                        nxt.append((cb + 1, pb))
+            pieces = nxt
+        for pa, pb in pieces:
+            rem = max_lines - used
+            if rem <= 0:
+                break
+            take_b = min(pb, pa + rem - 1)
+            chosen.append((pa, take_b))
+            used += take_b - pa + 1
+        if used >= max_lines:
+            break
+    chosen.sort()
+    merged: list[list[int]] = []
+    for a, b in chosen:
+        if merged and a <= merged[-1][1] + 1:
+            merged[-1][1] = max(merged[-1][1], b)
+        else:
+            merged.append([a, b])
+    return merged
+
+
+def _short_cycle_path(start: str, edges: list) -> list[str]:
+    """Shortest directed cycle starting and ending at `start` via deterministic BFS."""
+    from collections import deque
+
+    adj: dict[str, list[str]] = defaultdict(list)
+    for a_raw, b_raw, _, meta in edges:
+        if meta.get("kind") == "rest":
+            continue
+        a, b = a_raw.removeprefix("m:"), b_raw.removeprefix("m:")
+        if a != b:
+            adj[a].append(b)
+    for k in adj:
+        adj[k].sort()
+    q = deque([(start, [start])])
+    seen = set()
+    while q:
+        node, path = q.popleft()
+        if len(path) > 6:
+            continue
+        for nxt in adj.get(node, []):
+            if nxt == start and len(path) >= 2:
+                return path + [start]
+            if nxt not in seen:
+                seen.add(nxt)
+                q.append((nxt, path + [nxt]))
+    return []
+
+
+def _ast_method_spans(path: str, src_bytes: bytes, src_text: str) -> list[dict]:
+    """Return AST/lizard method spans sorted by (-ccn, -length, start) for AST-guided slicing."""
+    import lizard
+
+    ext = Path(path).suffix.lower()
+    ast_methods: list[dict] = []
+    if ext == ".java":
+        from . import parse_java
+        parsed = parse_java.parse(src_bytes)
+        for t in parsed.get("types", []):
+            for m in t.get("methods", []):
+                if isinstance(m, dict) and "start" in m and "end" in m:
+                    ast_methods.append({"name": m["name"], "start": m["start"], "end": m["end"], "ccn": 0})
+    elif ext in (".ts", ".tsx", ".js", ".jsx", ".vue"):
+        from . import parse_ts
+        parsed = parse_ts.parse_vue(src_bytes) if ext == ".vue" else parse_ts.parse(src_bytes, jsx=ext in (".tsx", ".js", ".jsx"))
+        for t in parsed.get("types", []):
+            for m in t.get("methods", []):
+                if isinstance(m, dict) and "start" in m and "end" in m:
+                    ast_methods.append({"name": m["name"], "start": m["start"], "end": m["end"], "ccn": 0})
+        for fn in parsed.get("functions", []):
+            if isinstance(fn, dict) and "start" in fn and "end" in fn:
+                ast_methods.append({"name": fn["name"], "start": fn["start"], "end": fn["end"], "ccn": 0})
+    elif ext == ".php":
+        from . import parse_php
+        parsed = parse_php.parse(src_bytes)
+        for t in parsed.get("types", []):
+            for m in t.get("methods", []):
+                if isinstance(m, dict) and "start" in m and "end" in m:
+                    ast_methods.append({"name": m["name"], "start": m["start"], "end": m["end"], "ccn": 0})
+    elif ext == ".rb":
+        from . import parse_ruby
+        parsed = parse_ruby.parse(src_bytes)
+        for t in parsed.get("types", []):
+            for m in t.get("methods", []):
+                if isinstance(m, dict) and "start" in m and "end" in m:
+                    ast_methods.append({"name": m["name"], "start": m["start"], "end": m["end"], "ccn": 0})
+
+    # Enrich with lizard CCN so we pick the top 2 highest-complexity / longest methods
+    try:
+        info = lizard.analyze_file.analyze_source_code(path, src_text)
+        liz_funcs = [
+            {"name": f.name.split("::")[-1], "ccn": f.cyclomatic_complexity, "start": f.start_line, "end": f.end_line}
+            for f in info.function_list
+        ]
+    except Exception:
+        liz_funcs = []
+
+    if liz_funcs:
+        # Match lizard CCN onto AST spans by name + overlapping line range
+        for am in ast_methods:
+            for lf in liz_funcs:
+                if am["name"] == lf["name"] and not (am["end"] < lf["start"] or am["start"] > lf["end"]):
+                    am["ccn"] = max(am["ccn"], lf["ccn"])
+        for lf in liz_funcs:
+            if not any(am["name"] == lf["name"] and not (am["end"] < lf["start"] or am["start"] > lf["end"])
+                       for am in ast_methods):
+                ast_methods.append(lf)
+
+    ast_methods.sort(key=lambda m: (-m["ccn"], -(m["end"] - m["start"]), m["start"], m["name"]))
+    return ast_methods
+
+
+def _ast_slice_intervals(path: str, src_text: str, e: dict, viol_lines: list[int],
+                         max_lines: int) -> tuple[list[list[int]], list[dict]]:
+    """Build AST-guided multi-chunk intervals (ADR 0017 / Handoff §2B):
+      1. Imports + guaranteed class/module declaration header & fields (never truncated by long import blocks)
+      2. Violation lines (±10 lines, or enclosing AST method if inside a body)
+      3. Top 1-2 highest-complexity / longest methods
+    """
+    src = src_text.splitlines()
+    total = len(src)
+    if total == 0:
+        return [], []
+    src_bytes = src_text.encode("utf-8", "replace")
+    methods = _ast_method_spans(path, src_bytes, src_text)
+
+    raw_intervals: list[tuple[int, int]] = []
+    decl = e.get("decl")
+    # 1a. Top imports (up to first 45 lines or declaration start)
+    imp_end = min(total, (decl[0] - 1) if decl and decl[0] > 1 else 45, 45)
+    if imp_end >= 1:
+        raw_intervals.append((1, imp_end))
+    # 1b. Guaranteed class/module declaration header + injected fields/constructor (even if imports > 85 lines)
+    if decl and isinstance(decl[0], int):
+        raw_intervals.append((decl[0], min(total, decl[0] + 28)))
+    elif imp_end < total:
+        raw_intervals.append((1, min(total, 60)))
+
+    # 2. Violation lines: snap to enclosing AST method if inside a method, else ±10 context
+    for ln in viol_lines[:6]:
+        enclosing = next((m for m in methods if m["start"] <= ln <= m["end"]), None)
+        if enclosing and (enclosing["end"] - enclosing["start"] + 1) <= 60:
+            raw_intervals.append((enclosing["start"], enclosing["end"]))
+        else:
+            raw_intervals.append((max(1, ln - 10), min(total, ln + 10)))
+
+    # 3. Top 2 highest-complexity / longest methods
+    top_methods: list[dict] = []
+    if methods:
+        for m in methods:
+            if len(top_methods) >= 2:
+                break
+            if any(not (m["end"] < prev["start"] or m["start"] > prev["end"]) for prev in top_methods):
+                continue
+            top_methods.append(m)
+            raw_intervals.append((m["start"], min(m["end"], m["start"] + 95)))
+    elif e.get("worst_fn"):
+        wfn = e["worst_fn"]
+        if isinstance(wfn.get("start"), int) and isinstance(wfn.get("end"), int):
+            top_methods.append(wfn)
+            raw_intervals.append((wfn["start"], min(wfn["end"], wfn["start"] + 110)))
+
+    return _merge_ranges(raw_intervals, total, max_lines), top_methods
+
+
+def build_candidates(analysis: dict, worktree: Path | None, top_n: int = 8, max_lines: int = 300) -> list[dict]:
+    """Stage 5 -> Stage 6 candidate payloads (ADR 0017 / docs/llm-judge-handoff.md §2).
+
+    Produces Top `top_n` file-level candidates with:
+      - `structural_context`: file_path, stage5_rank, metrics, scc_context, layer_violations, top_callers
+      - `slice_text` (1-based line-numbered composite slice ~250-280 lines) + `allowed_ranges` + `snippets`
+    """
+    from .deploy import read
+
+    findings = mock_findings(analysis)
+    ents = analysis["entities"]
+    g = graph_of(analysis)
+    nodes = g.get("nodes", []) if g else analysis.get("modules", [])
+    edges = g.get("edges", []) if g else analysis.get("module_edges", [])
+    mod_by_name = {n["name"]: n for n in nodes}
+    sha = analysis["repo"]["sha"]
+    github = analysis["repo"].get("github")
+
+    candidates = []
+    for f in findings:
+        if len(candidates) >= top_n:
+            break
+        eid = f["entity"]["id"]
+        path = f["entity"].get("file")
+        if not path or eid not in ents:
+            continue
+        e = ents[eid]
+        mname = f["entity"]["module"]
+        mod = mod_by_name.get(mname, {})
+        ch_ev = (e["evidence"].get("churn") or [{}])[0]
+        metrics = {
+            "fan_in": e["facts"].get("fan_in_modules", 0),
+            "fan_out": e["facts"].get("fan_out_modules", 0),
+            "churn_90d": ch_ev.get("commits", 0),
+            "fix_commits": ch_ev.get("fix_commits", 0),
+            "weighted_churn": ch_ev.get("weighted", 0.0),
+            "cyclomatic_complexity": e["facts"].get("complexity", 0),
+            "loc": e.get("loc", 0),
+            "boundary_breaks_in": e["facts"].get("boundary_breaks_in", 0),
+            "boundary_breaks_out": e["facts"].get("boundary_breaks_out", 0),
+            "back_edge_imports": e["facts"].get("back_edge_imports", 0),
+        }
+
+        cycle_path = _short_cycle_path(mname, edges) if mod.get("in_largest_scc") else []
+        cycle_imports = [
+            {"symbol": ev.get("entity", ""), "line": ev.get("line"), "edge": ev.get("edge", [])}
+            for ev in (e["evidence"].get("back_edge_imports") or [])[:8]
+            if isinstance(ev, dict) and "line" in ev
+        ]
+        scc_context = {
+            "in_cycle": bool(mod.get("in_largest_scc")),
+            "cycle_path": cycle_path,
+            "cycle_imports": cycle_imports,
+        }
+
+        layer_violations = []
+        for ev in (e["evidence"].get("boundary_breaks_out") or [])[:8]:
+            if isinstance(ev, dict) and "line" in ev:
+                layer_violations.append({"kind": "boundary_break", "target": ev.get("entity", ""), "line": ev["line"]})
+        for ev in (e["evidence"].get("back_edge_imports") or [])[:8]:
+            if isinstance(ev, dict) and "line" in ev:
+                layer_violations.append({"kind": "back_edge", "target": ev.get("entity", ""),
+                                         "edge": ev.get("edge", []), "line": ev["line"]})
+        # Module-level SDP violations outgoing from this component
+        for a_raw, b_raw, w, meta in edges:
+            if a_raw.removeprefix("m:") == mname and meta.get("sdp_violation"):
+                b_name = b_raw.removeprefix("m:")
+                layer_violations.append({
+                    "kind": "sdp_violation",
+                    "target": b_name,
+                    "detail": f"{mname} (I={mod.get('instability', 0):.2f}) -> {b_name} (I={mod_by_name.get(b_name, {}).get('instability', 0):.2f}, {w} imports)",
+                })
+
+        top_callers = []
+        for ev in (e["evidence"].get("boundary_breaks_in") or [])[:5]:
+            if isinstance(ev, dict) and ev.get("file"):
+                caller_id = ev.get("entity", "")
+                caller_ent = ents.get(caller_id, {})
+                caller_mod = caller_ent.get("module", "")
+                top_callers.append({
+                    "file": ev["file"],
+                    "entity": caller_id,
+                    "module": caller_mod,
+                    "instability": mod_by_name.get(caller_mod, {}).get("instability"),
+                })
+        if not top_callers:
+            for fm in ((e["evidence"].get("fan_in_modules") or [{}])[0].get("modules") or [])[:5]:
+                top_callers.append({"module": fm, "instability": mod_by_name.get(fm, {}).get("instability")})
+
+        # AST-guided multi-chunk slice (§2B)
+        allowed_ranges: list[list[int]] = []
+        slice_lines: list[str] = []
+        cand_snippets: list[dict] = []
+        if worktree is not None:
+            src_text = read(worktree, path)
+            src = src_text.splitlines()
+            if src:
+                viol_lines = sorted({ev["line"] for k in ("boundary_breaks_out", "back_edge_imports")
+                                     for ev in (e["evidence"].get(k) or [])
+                                     if isinstance(ev, dict) and isinstance(ev.get("line"), int)})
+                allowed_ranges, top_methods = _ast_slice_intervals(path, src_text, e, viol_lines, max_lines)
+                decl = e.get("decl")
+                for idx, (a, b) in enumerate(allowed_ranges, 1):
+                    if idx > 1:
+                        prev_b = allowed_ranges[idx - 2][1]
+                        if a > prev_b + 1:
+                            slice_lines.append(f"// ... (lines {prev_b + 1}-{a - 1} omitted)")
+                    chunk = src[a - 1:b]
+                    for offset, line_txt in enumerate(chunk):
+                        slice_lines.append(f"{a + offset}: {line_txt}")
+                    matched_m = next((m for m in top_methods if a <= m["start"] <= b), None)
+                    if a == 1:
+                        why = "imports & header"
+                    elif decl and a <= decl[0] <= b:
+                        why = "class declaration & fields"
+                    elif matched_m:
+                        why = f"complex method ({matched_m['name']}, CCN {matched_m.get('ccn', '?')})"
+                    else:
+                        why = "violation context"
+                    cand_snippets.append({
+                        "id": f"s{idx}", "file": path, "start": a, "end": b, "why": why,
+                        "permalink": _permalink(github, sha, path, a, b),
+                        "code": "\n".join(chunk),
+                    })
+
+        candidates.append({
+            "finding_id": f["id"],
+            "stage5_rank": f["rank"],
+            "entity": f["entity"],
+            "dimension": f["dimension"],
+            "score": f["score"],
+            "file_path": path,
+            "node_id": f"{mname}.{f['entity']['name']}",
+            "structural_context": {
+                "file_path": path,
+                "stage5_rank": f["rank"],
+                "module": mname,
+                "module_instability": mod.get("instability", 0.0),
+                "metrics": metrics,
+                "scc_context": scc_context,
+                "layer_violations": layer_violations[:12],
+                "top_callers": top_callers,
+                "worst_fn": e.get("worst_fn"),
+                "data_class": e.get("data_class", False),
+            },
+            "allowed_ranges": allowed_ranges,
+            "slice_text": "\n".join(slice_lines),
+            "snippets": cand_snippets,
+        })
+    return candidates
 
 
 def write_report(out_dir: Path, worktree: Path | None, weights: dict | None = None) -> Path:

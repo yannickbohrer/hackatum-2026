@@ -12,7 +12,8 @@ from fixture import CONFIG, make_fixture
 REPORT_KEYS = {"schema", "repo", "window", "analysis", "counts", "receipt", "modules", "module_edges",
                "module_roles", "dsm", "campaigns", "findings"}
 COUNTS = {"java_main_files", "java_loc", "ts_files", "ts_loc", "class_edges", "modules", "module_edges",
-          "largest_scc", "cross_module_imports", "boundary_breaks", "back_edges", "findings"}
+          "largest_scc", "cross_module_imports", "boundary_breaks", "back_edges", "sdp_violations",
+          "propagation_cost", "modularity_q", "findings"}
 RECEIPT = {"loc", "static_runtime_s", "llm_backend", "model", "llm_calls", "cache_hits", "cost_eur",
            "citations_verified", "judged", "abstained", "dropped", "parse_coverage"}
 MODULE = {"id", "name", "layer", "classes", "loc", "exposure", "fan_in_modules", "fan_out_modules",

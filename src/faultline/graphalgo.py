@@ -132,3 +132,70 @@ def layers(nodes: list[str], edges: dict[tuple[str, str], int], back: list[tuple
     for n in sorted(nodes):
         visit(n)
     return layer
+
+
+def propagation_cost(nodes: list[str], edges: dict[tuple[str, str], int]) -> float:
+    """Share of node pairs (u, v) where v is reachable from u (including u itself; MacCormack et al.)."""
+    n = len(nodes)
+    if n == 0:
+        return 0.0
+    succ: dict[str, list[str]] = {u: [] for u in sorted(nodes)}
+    for (a, b) in sorted(edges):
+        if a in succ and b in succ and a != b:
+            succ[a].append(b)
+    reachable_pairs = 0
+    for start in sorted(succ):
+        seen = {start}
+        stack = [start]
+        while stack:
+            v = stack.pop()
+            for w in succ[v]:
+                if w not in seen:
+                    seen.add(w)
+                    stack.append(w)
+        reachable_pairs += len(seen)
+    return round(reachable_pairs / (n * n), 4)
+
+
+def instability(nodes: list[str], edges: dict[tuple[str, str], int]) -> dict[str, float]:
+    """Robert C. Martin instability I = Ce / (Ca + Ce) per node from distinct incoming/outgoing neighbours."""
+    inc: dict[str, set[str]] = {u: set() for u in nodes}
+    out: dict[str, set[str]] = {u: set() for u in nodes}
+    for (a, b) in sorted(edges):
+        if a in inc and b in inc and a != b:
+            out[a].add(b)
+            inc[b].add(a)
+    res: dict[str, float] = {}
+    for u in sorted(nodes):
+        ca, ce = len(inc[u]), len(out[u])
+        res[u] = round(ce / (ca + ce), 4) if (ca + ce) else 0.0
+    return res
+
+
+def newman_modularity(edges: list[tuple[str, str, int]], partition: dict[str, str]) -> float:
+    """Undirected weighted Newman modularity Q in [-0.5, 1.0] for a node -> community partition."""
+    # Collapse directed edges into undirected positive weights between partitioned nodes
+    undir: dict[tuple[str, str], int] = {}
+    for a, b, w in edges:
+        if a == b or w <= 0 or a not in partition or b not in partition:
+            continue
+        key = (a, b) if a < b else (b, a)
+        undir[key] = undir.get(key, 0) + w
+    m = sum(undir.values())
+    if m == 0:
+        return 0.0
+    deg: dict[str, int] = {}
+    in_comm: dict[str, int] = {}
+    for (a, b), w in undir.items():
+        deg[a] = deg.get(a, 0) + w
+        deg[b] = deg.get(b, 0) + w
+        if partition[a] == partition[b]:
+            c = partition[a]
+            in_comm[c] = in_comm.get(c, 0) + w
+    comm_deg: dict[str, int] = {}
+    for node, d in deg.items():
+        c = partition[node]
+        comm_deg[c] = comm_deg.get(c, 0) + d
+    two_m = 2.0 * m
+    q = sum((in_comm.get(c, 0) / m) - (d / two_m) ** 2 for c, d in comm_deg.items())
+    return round(q, 4)

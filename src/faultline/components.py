@@ -450,6 +450,10 @@ def partition_graph(groups: dict[str, dict], m: dict, cfg: dict, rest: dict[tupl
         if art not in largest_by_art or len(s) > len(cyc[largest_by_art[art]]):
             largest_by_art[art] = i
     largest = {n for i in largest_by_art.values() for n in cyc[i]}
+    instab = graphalgo.instability(nodes, weights)
+    prop_cost = graphalgo.propagation_cost(nodes, weights)
+    entity_edges = [(a, b, 1) for edges in (m["class_edges"], m["ts_edges"]) for (a, b) in sorted(edges)]
+    mod_q = graphalgo.newman_modularity(entity_edges, entity_node)
 
     # boundary breaks: a class import across nodes that the repo rule forbids (rules.compile; Artemis: into a
     # non-allowed subpackage), sources in the Java root package excluded (they are the application shell)
@@ -487,6 +491,7 @@ def partition_graph(groups: dict[str, dict], m: dict, cfg: dict, rest: dict[tupl
         mem = g["members"]
         out_nodes.append({
             "id": nid, "name": nid[2:], "artifact": g["artifact"], "layer": layer[nid],
+            "instability": instab[nid],
             "classes": len(mem), "loc": g["loc"], "files": g["files"], "folders": g["folders"],
             "exposure": round(sum(1 for e in mem if e in referenced) / len(mem), 4) if mem else 0.0,
             "fan_in_modules": len(fan_in[nid]), "fan_out_modules": len(fan_out[nid]),
@@ -499,10 +504,26 @@ def partition_graph(groups: dict[str, dict], m: dict, cfg: dict, rest: dict[tupl
         })
 
     breaks_by_edge = Counter((entity_node[a], entity_node[b]) for nid in breaks for a, b, _ in breaks[nid])
-    edges_out = [[a, b, w, {"back_edge": (a, b) in back_set, "breaks": breaks_by_edge.get((a, b), 0),
-                            "kind": "imports", **{k: v for k, v in imports[(a, b)].items() if k != "weight"}}]
-                 for (a, b), w in sorted(weights.items())]
-    edges_out += [[a, b, n, {"back_edge": False, "breaks": 0, "kind": "rest"}] for (a, b), n in sorted(rest.items())]
+    sdp_violations = 0
+    edges_out = []
+    for (a, b), w in sorted(weights.items()):
+        is_back = (a, b) in back_set
+        brks = breaks_by_edge.get((a, b), 0)
+        is_sdp = instab[a] < instab[b]
+        if is_sdp:
+            sdp_violations += 1
+        flags = []
+        if is_back:
+            flags.append("cycle_edge")
+        if brks > 0:
+            flags.append("layer_violation")
+        if is_sdp:
+            flags.append("sdp_violation")
+        edges_out.append([a, b, w, {"back_edge": is_back, "breaks": brks, "sdp_violation": is_sdp,
+                                    "flags": flags, "kind": "imports",
+                                    **{k: v for k, v in imports[(a, b)].items() if k != "weight"}}])
+    edges_out += [[a, b, n, {"back_edge": False, "breaks": 0, "sdp_violation": False, "flags": [], "kind": "rest"}]
+                  for (a, b), n in sorted(rest.items())]
 
     by_id = {n["id"]: n for n in out_nodes}
     campaigns = []
@@ -530,6 +551,7 @@ def partition_graph(groups: dict[str, dict], m: dict, cfg: dict, rest: dict[tupl
                    "largest_scc": max((len(s) for s in cyc), default=0),
                    "largest_scc_by_artifact": {a: len(cyc[i]) for a, i in sorted(largest_by_art.items())},
                    "back_edges": len(back), "cross_module_imports": cross,
+                   "sdp_violations": sdp_violations, "propagation_cost": prop_cost, "modularity_q": mod_q,
                    "boundary_breaks": sum(len(v) for v in breaks.values())},
     }
 

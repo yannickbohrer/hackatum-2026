@@ -1,14 +1,49 @@
-import { useMemo, useState } from "react"
-import { motion } from "motion/react"
+import { createContext, memo, useContext, useEffect, useMemo, useState } from "react"
+import ELK from "elkjs/lib/elk.bundled.js"
+import {
+  Background,
+  BaseEdge,
+  Controls,
+  Handle,
+  MarkerType,
+  Position,
+  ReactFlow,
+  ReactFlowProvider,
+  useInternalNode,
+  useReactFlow,
+  type Edge as FlowEdge,
+  type EdgeProps,
+  type Node as FlowNode,
+  type NodeProps,
+} from "@xyflow/react"
+import "@xyflow/react/dist/style.css"
+import {
+  AlertTriangle,
+  ArrowRight,
+  BadgeCheck,
+  CheckCircle2,
+  ChevronRight,
+  Info,
+  Layers,
+  RotateCcw,
+  ShieldCheck,
+  SlidersHorizontal,
+  X,
+} from "lucide-react"
 
+import { InfoTip } from "@/components/InfoTip"
 import { Segmented } from "@/components/Segmented"
 import { TimelineBar } from "@/components/TimelineBar"
+import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
-import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
-import { moduleAlerts } from "@/lib/config"
-import { fmt } from "@/lib/format"
+import { Checkbox } from "@/components/ui/checkbox"
+import { Label } from "@/components/ui/label"
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
+import { Slider } from "@/components/ui/slider"
+import { DEFAULT_CONFIG, isGraphFiltered } from "@/lib/config"
+import { fmt, instabilityLabel } from "@/lib/format"
 import { cn } from "@/lib/utils"
-import type { EdgeMode, Module, Report, UiConfig } from "@/types"
+import type { Artifact, FixFirstItem, Report, UiConfig } from "@/types"
 
 interface Props {
   report: Report
@@ -16,423 +51,996 @@ interface Props {
   onConfigChange: (patch: Partial<UiConfig>) => void
   onSelectModule: (name: string) => void
   onOpenConfig: () => void
+  onOpenFinding: (module: string, findingId: string) => void
+  focusModule: string | null
+  onClearFocus: () => void
   snapshotIndex: number
   onSnapshotChange: (index: number) => void
 }
 
-type Edge = { a: string; b: string; w: number; back: boolean; brk: number }
+type RawEdge = { a: string; b: string; w: number; back: boolean; brk: number; sdp: boolean }
 
-const W = 1180
-const PAD_X = 80
-const ROW_H = 120
-const NODE_W = 122
-const NODE_H = 32
-const MAX_PER_ROW = 6
+interface CompNodeData extends Record<string, unknown> {
+  label: string
+  fanIn: number
+  fanOut: number
+  breaks: number
+  inCycle: boolean
+  hasFixFirst: boolean
+}
+
+interface ArtifactNodeData extends Record<string, unknown> {
+  name: string
+  runtime: string
+  kind: string
+  type: "executable" | "library"
+  loc: number
+  files: number
+  componentCount: number
+  cycleCount: number
+  breaks: number
+  fixFirstCount: number
+  drillable: boolean
+}
+
+const FocusContext = createContext<{ active: string | null; linked: Set<string> }>({
+  active: null,
+  linked: new Set(),
+})
+
+const COMP_W = 176
+const COMP_H = 52
+const ART_W = 300
+const ART_H = 112
 const LIMITS = [12, 30, Infinity] as const
+const elk = new ELK()
 
-function layout(modules: Module[], edges: Edge[]) {
-  const byLayer = new Map<number, string[]>()
-  modules.forEach((m) => byLayer.set(m.layer, [...(byLayer.get(m.layer) ?? []), m.name]))
-  const layersDesc = [...byLayer.keys()].sort((a, b) => b - a)
+const ComponentNode = memo(function ComponentNode({ id, data }: NodeProps<FlowNode<CompNodeData>>) {
+  const { active, linked } = useContext(FocusContext)
+  const isFocus = active === id
+  const faded = active !== null && !isFocus && !linked.has(id)
+  const hasWarning = data.hasFixFirst || data.inCycle || data.breaks > 0
 
-  const bands: { names: string[]; from: number; to: number }[] = []
-  for (const L of layersDesc) {
-    const names = [...byLayer.get(L)!].sort()
-    const cur = bands[bands.length - 1]
-    if (cur && cur.names.length + names.length <= MAX_PER_ROW) {
-      cur.names.push(...names)
-      cur.to = L
-    } else {
-      for (let i = 0; i < names.length; i += MAX_PER_ROW) {
-        bands.push({ names: names.slice(i, i + MAX_PER_ROW), from: L, to: L })
-      }
-    }
-  }
+  return (
+    <div
+      className={cn(
+        "relative flex h-[52px] w-[176px] cursor-pointer flex-col justify-center rounded-lg border bg-card px-3 py-1.5 shadow-xs transition-opacity duration-150",
+        isFocus
+          ? "border-primary bg-primary/8 ring-2 ring-primary/25"
+          : hasWarning
+            ? "border-amber-500/45 hover:border-amber-500"
+            : "border-emerald-600/35 hover:border-emerald-600",
+        faded && "opacity-15",
+      )}
+    >
+      <Handle type="target" position={Position.Top} className="!pointer-events-none !size-1.5 !border-0 !bg-transparent" />
+      <div className="flex items-center justify-between gap-1.5">
+        <span className="truncate text-xs font-semibold text-foreground" title={data.label}>
+          {data.label}
+        </span>
+        {hasWarning ? (
+          <AlertTriangle
+            className={cn("size-3.5 shrink-0", data.hasFixFirst ? "text-rose-500" : "text-amber-500")}
+            aria-label="Warning"
+          />
+        ) : (
+          <CheckCircle2 className="size-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" aria-label="All good" />
+        )}
+      </div>
+      <div className="mt-0.5 flex items-center justify-between font-mono text-[10px] text-muted-foreground">
+        <span>
+          {data.fanIn} in · {data.fanOut} out
+        </span>
+        {data.breaks > 0 ? (
+          <span className="text-amber-600 dark:text-amber-400">{fmt(data.breaks)} brk</span>
+        ) : !hasWarning ? (
+          <span className="font-sans text-emerald-700 dark:text-emerald-400">Clean</span>
+        ) : null}
+      </div>
+      <Handle type="source" position={Position.Bottom} className="!pointer-events-none !size-1.5 !border-0 !bg-transparent" />
+    </div>
+  )
+})
 
-  const nbrs = new Map<string, { n: string; w: number }[]>()
-  edges.forEach((e) => {
-    const w = Math.sqrt(e.w)
-    nbrs.set(e.a, [...(nbrs.get(e.a) ?? []), { n: e.b, w }])
-    nbrs.set(e.b, [...(nbrs.get(e.b) ?? []), { n: e.a, w }])
-  })
-  const xOf = new Map<string, number>()
-  const place = (band: string[]) => {
-    const step = (W - PAD_X - 30) / band.length
-    band.forEach((n, j) => xOf.set(n, PAD_X + step * (j + 0.5)))
-  }
-  bands.forEach((b) => place(b.names))
+const ArtifactNode = memo(function ArtifactNode({ id, data }: NodeProps<FlowNode<ArtifactNodeData>>) {
+  const { active, linked } = useContext(FocusContext)
+  const isFocus = active === id
+  const faded = active !== null && !isFocus && !linked.has(id)
 
-  const order = (idx: number) => {
-    const band = bands[idx].names
-    const bary = (n: string) => {
-      const ns = (nbrs.get(n) ?? []).filter((x) => !band.includes(x.n) && xOf.has(x.n))
-      const tw = ns.reduce((s, x) => s + x.w, 0)
-      return tw ? ns.reduce((s, x) => s + x.w * xOf.get(x.n)!, 0) / tw : xOf.get(n)!
-    }
-    const key = new Map(band.map((n) => [n, bary(n)]))
-    band.sort((p, q) => key.get(p)! - key.get(q)! || p.localeCompare(q))
-    place(band)
-  }
-  for (let it = 0; it < 8; it++) {
-    for (let i = 0; i < bands.length; i++) order(i)
-    for (let i = bands.length - 1; i >= 0; i--) order(i)
-  }
+  return (
+    <div
+      className={cn(
+        "relative flex h-[112px] w-[300px] flex-col justify-between rounded-xl border bg-card px-4 py-3 shadow-xs transition-all duration-150",
+        data.drillable ? "cursor-pointer hover:border-primary hover:shadow-sm" : "cursor-default border-dashed",
+        isFocus ? "border-primary ring-2 ring-primary/20" : "border-border",
+        faded && "opacity-25",
+      )}
+    >
+      <Handle type="target" position={Position.Left} className="!pointer-events-none !size-1.5 !border-0 !bg-transparent" />
+      <div className="flex items-start justify-between gap-2">
+        <div className="min-w-0">
+          <div className="flex items-center gap-1.5">
+            <span className="truncate text-sm font-semibold text-heading">{data.name}</span>
+            {data.fixFirstCount > 0 && (
+              <span className="size-2 shrink-0 rounded-full bg-rose-500" title={`${data.fixFirstCount} Fix-First issues`} />
+            )}
+          </div>
+          <p className="mt-0.5 whitespace-nowrap font-mono text-[11px] text-muted-foreground">
+            {fmt(data.loc)} LOC · {fmt(data.files)} files
+          </p>
+        </div>
+        <div className="flex shrink-0 items-center gap-1">
+          <Badge variant="secondary" className="h-5 px-1.5 text-[10px] font-medium">
+            {data.runtime}
+          </Badge>
+          <Badge variant="outline" className="h-5 px-1.5 text-[10px] font-normal text-muted-foreground">
+            {data.kind}
+          </Badge>
+        </div>
+      </div>
 
-  const pos: Record<string, { x: number; y: number; row: number }> = {}
-  bands.forEach((b, row) => b.names.forEach((n) => (pos[n] = { x: xOf.get(n)!, y: 36 + row * ROW_H + NODE_H / 2, row })))
-  return { pos, bands, H: Math.max(240, bands.length * ROW_H + 20) }
+      <div className="flex items-center justify-between border-t border-border/70 pt-2 text-[11px]">
+        {data.drillable ? (
+          <>
+            <span className="text-muted-foreground">
+              <b className="font-mono text-foreground">{data.componentCount}</b> components
+              {data.cycleCount > 0 ? ` · ${data.cycleCount} in cycle` : ""}
+            </span>
+            <span className="inline-flex items-center gap-0.5 font-medium text-link">
+              Drill down <ChevronRight className="size-3" />
+            </span>
+          </>
+        ) : (
+          <span className="text-muted-foreground">In-repo library</span>
+        )}
+      </div>
+      <Handle type="source" position={Position.Right} className="!pointer-events-none !size-1.5 !border-0 !bg-transparent" />
+    </div>
+  )
+})
+
+const nodeTypes = { component: ComponentNode, artifact: ArtifactNode }
+
+type Pt = { x: number; y: number }
+type FloatingEdgeData = { offset?: number } & Record<string, unknown>
+
+/** Point where the ray from a rectangle's centre towards `to` leaves the rectangle (plus a small gap). */
+function borderPoint(cx: number, cy: number, w: number, h: number, to: Pt, gap: number): Pt {
+  const dx = to.x - cx
+  const dy = to.y - cy
+  if (dx === 0 && dy === 0) return { x: cx, y: cy }
+  const t = Math.min((w / 2 + gap) / Math.abs(dx || 1e-9), (h / 2 + gap) / Math.abs(dy || 1e-9))
+  return { x: cx + dx * t, y: cy + dy * t }
 }
 
-type P = { x: number; y: number; row: number }
-
-function ports(visible: Edge[], pos: Record<string, P>) {
-  const ends = new Map<string, { key: string; other: number }[]>()
-  visible.forEach((e) => {
-    if (!pos[e.a] || !pos[e.b]) return
-    const k = `${e.a}>${e.b}`
-    ends.set(e.a, [...(ends.get(e.a) ?? []), { key: `${k}:a`, other: pos[e.b].x }])
-    ends.set(e.b, [...(ends.get(e.b) ?? []), { key: `${k}:b`, other: pos[e.a].x }])
-  })
-  const off = new Map<string, number>()
-  ends.forEach((list) => {
-    list.sort((x, y) => x.other - y.other || x.key.localeCompare(y.key))
-    const span = Math.min(NODE_W * 0.7, (list.length - 1) * 14)
-    list.forEach((it, i) => off.set(it.key, list.length === 1 ? 0 : -span / 2 + (span * i) / (list.length - 1)))
-  })
-  return off
-}
-
-function edgePath(p0: P, q0: P, dp = 0, dq = 0) {
-  const p = { ...p0, x: p0.x + dp }
-  const q = { ...q0, x: q0.x + dq }
-  if (p.row === q.row) {
-    const y = p.y - NODE_H / 2
-    const lift = Math.min(68, 22 + Math.abs(q.x - p.x) / 6)
-    return { d: `M${p.x},${y} C${p.x},${y - lift} ${q.x},${y - lift} ${q.x},${y}`, mx: (p.x + q.x) / 2, my: y - lift * 0.75 }
+/** Straight edge from border to border between two nodes; a reverse pair is offset so both stay visible. */
+const FloatingEdge = memo(function FloatingEdge(props: EdgeProps<FlowEdge<FloatingEdgeData>>) {
+  const { source, target, data, markerEnd, style, label, labelStyle, labelBgStyle, labelBgPadding } = props
+  const s = useInternalNode(source)
+  const t = useInternalNode(target)
+  if (!s || !t) return null
+  const sw = s.measured.width ?? COMP_W
+  const sh = s.measured.height ?? COMP_H
+  const tw = t.measured.width ?? COMP_W
+  const th = t.measured.height ?? COMP_H
+  const sc = { x: s.internals.positionAbsolute.x + sw / 2, y: s.internals.positionAbsolute.y + sh / 2 }
+  const tc = { x: t.internals.positionAbsolute.x + tw / 2, y: t.internals.positionAbsolute.y + th / 2 }
+  const len = Math.hypot(tc.x - sc.x, tc.y - sc.y) || 1
+  const off = data?.offset ?? 0
+  const nx = (-(tc.y - sc.y) / len) * off
+  const ny = ((tc.x - sc.x) / len) * off
+  // Same-row edges that skip over other nodes bow upwards instead of running through them.
+  const sameRow = Math.abs(tc.y - sc.y) < 8 && Math.abs(tc.x - sc.x) - (sw + tw) / 2 > COMP_W
+  if (sameRow) {
+    const lift = 34 + Math.abs(tc.x - sc.x) * 0.06 + Math.abs(off) * 2
+    const dir = tc.x > sc.x ? 1 : -1
+    const ctrl = { x: (sc.x + tc.x) / 2, y: Math.min(sc.y, tc.y) - lift * 2 * (dir > 0 ? 1 : 1.25) }
+    const a = borderPoint(sc.x, sc.y, sw, sh, ctrl, 2)
+    const b = borderPoint(tc.x, tc.y, tw, th, ctrl, 4)
+    return (
+      <BaseEdge
+        path={`M ${a.x} ${a.y} Q ${ctrl.x} ${ctrl.y} ${b.x} ${b.y}`}
+        markerEnd={markerEnd}
+        style={style}
+        label={label}
+        labelX={(a.x + 2 * ctrl.x + b.x) / 4}
+        labelY={(a.y + 2 * ctrl.y + b.y) / 4}
+        labelStyle={labelStyle}
+        labelBgStyle={labelBgStyle}
+        labelBgPadding={labelBgPadding}
+        interactionWidth={0}
+      />
+    )
   }
-  const down = q.y > p.y
-  const y1 = p.y + (down ? NODE_H / 2 : -NODE_H / 2)
-  const y2 = q.y + (down ? -NODE_H / 2 : NODE_H / 2)
-  const my = (y1 + y2) / 2
-  return { d: `M${p.x},${y1} C${p.x},${my} ${q.x},${my} ${q.x},${y2}`, mx: (p.x + q.x) / 2, my }
+  const a = borderPoint(sc.x + nx, sc.y + ny, sw, sh, { x: tc.x + nx, y: tc.y + ny }, 2)
+  const b = borderPoint(tc.x + nx, tc.y + ny, tw, th, { x: sc.x + nx, y: sc.y + ny }, 4)
+  return (
+    <BaseEdge
+      path={`M ${a.x} ${a.y} L ${b.x} ${b.y}`}
+      markerEnd={markerEnd}
+      style={style}
+      label={label}
+      labelX={(a.x + b.x) / 2}
+      labelY={(a.y + b.y) / 2}
+      labelStyle={labelStyle}
+      labelBgStyle={labelBgStyle}
+      labelBgPadding={labelBgPadding}
+      interactionWidth={0}
+    />
+  )
+})
+
+const edgeTypes = { floating: FloatingEdge }
+
+export function GraphView(props: Props) {
+  return (
+    <ReactFlowProvider>
+      <GraphViewInner {...props} />
+    </ReactFlowProvider>
+  )
 }
 
-export function GraphView({
+function GraphViewInner({
   report,
   config,
   onConfigChange,
   onSelectModule,
   onOpenConfig,
+  onOpenFinding,
+  focusModule,
+  onClearFocus,
   snapshotIndex,
   onSnapshotChange,
 }: Props) {
-  const [mode, setMode] = useState<"graph" | "matrix">("graph")
+  const artifacts: Artifact[] = report.units?.artifacts ?? []
+  const hasArtifacts = artifacts.length > 0 && report.modules.some((m) => !!m.deployable_unit)
+
+  // null = top-level Artifacts view; string = drilled into that artifact ID; "__all__" = all components flat
+  const [selectedArtifactId, setSelectedArtifactId] = useState<string | null>(() => (hasArtifacts ? null : "__all__"))
   const [hover, setHover] = useState<string | null>(null)
-  const [hoverCell, setHoverCell] = useState<Edge | null>(null)
+  const [railHover, setRailHover] = useState<string | null>(null)
+  const [positions, setPositions] = useState<Record<string, { x: number; y: number }>>({})
+  const [isDark, setIsDark] = useState(() =>
+    typeof document !== "undefined" && document.documentElement.classList.contains("dark"),
+  )
+  const { fitView } = useReactFlow()
+
+  useEffect(() => {
+    const el = document.documentElement
+    const obs = new MutationObserver(() => setIsDark(el.classList.contains("dark")))
+    obs.observe(el, { attributes: true, attributeFilter: ["class"] })
+    return () => obs.disconnect()
+  }, [])
 
   const activeSnap = report.snapshots?.[snapshotIndex]
   const rawModules = activeSnap?.modules ?? report.modules
   const rawEdges = activeSnap?.module_edges ?? report.module_edges
 
-  const allEdges = useMemo<Edge[]>(
-    // import edges only: REST edges (call counts, kind "rest") are shown on the Components page (ADR 0018)
+  // If "Show in graph" pins a specific module, auto-drill into its owning artifact
+  useEffect(() => {
+    if (!focusModule) return
+    const mod = rawModules.find((m) => m.name === focusModule)
+    if (mod?.deployable_unit) {
+      setSelectedArtifactId(mod.deployable_unit)
+    } else {
+      setSelectedArtifactId("__all__")
+    }
+    document.getElementById("module-graph")?.scrollIntoView({ block: "start" })
+  }, [focusModule, rawModules])
+
+  // Clear hover when switching drill-down level
+  useEffect(() => {
+    setHover(null)
+  }, [selectedArtifactId])
+
+  const allEdges = useMemo<RawEdge[]>(
     () =>
+      // import edges only: REST edges (call counts, kind "rest") are shown on the Components page (ADR 0018)
       rawEdges
         .filter(([, , , x]) => (x.kind ?? "imports") === "imports")
-        .map(([a, b, w, x]) => ({ a: a.replace(/^m:/, ""), b: b.replace(/^m:/, ""), w, back: x.back_edge, brk: x.breaks })),
+        .map(([a, b, w, x]) => ({
+          a: a.replace(/^m:/, ""),
+          b: b.replace(/^m:/, ""),
+          w,
+          back: x.back_edge,
+          brk: x.breaks,
+          sdp: !!x.sdp_violation,
+        })),
     [rawEdges],
   )
 
+  const fixFirstModules = useMemo(() => {
+    const s = new Set<string>()
+    for (const item of report.fix_first ?? []) {
+      if (!item.justified_hub && item.severity !== "LOW") s.add(item.module)
+    }
+    return s
+  }, [report.fix_first])
+
+  const isArtifactLevel = hasArtifacts && selectedArtifactId === null
+
+  // ---- Level 1: Artifact graph data ----
+  const { artifactNodes, artifactEdges } = useMemo(() => {
+    if (!isArtifactLevel) return { artifactNodes: [] as FlowNode<ArtifactNodeData>[], artifactEdges: [] as FlowEdge[] }
+
+    const modsByArt = new Map<string, typeof rawModules>()
+    for (const m of rawModules) {
+      if (!m.deployable_unit) continue
+      const list = modsByArt.get(m.deployable_unit) ?? []
+      list.push(m)
+      modsByArt.set(m.deployable_unit, list)
+    }
+
+    // Order left-to-right: browser/client -> server -> libraries (or clean ELK layout)
+    const rankOf = (a: Artifact) => (a.runtime === "browser" ? 0 : a.type === "executable" ? 1 : 2)
+    const ordered = [...artifacts].sort((a, b) => rankOf(a) - rankOf(b) || b.loc - a.loc)
+
+    // Simple deterministic spacious horizontal/staggered layout for 2-6 artifacts
+    const nodes: FlowNode<ArtifactNodeData>[] = ordered.map((a, idx) => {
+      const mods = modsByArt.get(a.id) ?? []
+      const fixCount = mods.filter((m) => fixFirstModules.has(m.name)).length
+      const col = idx % 3
+      const row = Math.floor(idx / 3)
+      // Put browser on left, server on right, library bottom-left for crisp readability
+      const x = a.type === "library" && ordered.length === 3 ? 0 : col * (ART_W + 110)
+      const y = a.type === "library" && ordered.length === 3 ? ART_H + 84 : row * (ART_H + 84)
+      return {
+        id: a.id,
+        type: "artifact",
+        position: { x, y },
+        data: {
+          name: a.name,
+          runtime: a.runtime,
+          kind: a.kind,
+          type: a.type,
+          loc: a.loc,
+          files: a.files,
+          componentCount: mods.length,
+          cycleCount: mods.filter((m) => m.in_largest_scc).length,
+          breaks: mods.reduce((s, m) => s + m.boundary_breaks_in, 0),
+          fixFirstCount: fixCount,
+          drillable: mods.length > 0,
+        },
+      }
+    })
+
+    const edges: FlowEdge[] = []
+    const artIds = new Set(artifacts.map((a) => a.id))
+
+    // In-repo `uses` edges (e.g. artemis -> tum-aet-ui)
+    for (const a of artifacts) {
+      for (const tgt of a.uses_in_repo ?? []) {
+        if (artIds.has(tgt) && tgt !== a.id) {
+          edges.push({
+            id: `uses:${a.id}>${tgt}`,
+            type: "floating",
+            source: a.id,
+            target: tgt,
+            selectable: false,
+            focusable: false,
+            interactionWidth: 0,
+            label: "uses",
+            labelStyle: { fontSize: 11, fontFamily: "monospace", fill: "#64748b", fontWeight: 500 },
+            labelBgStyle: { fill: "var(--card)", fillOpacity: 0.95 },
+            labelBgPadding: [4, 2],
+            style: { stroke: "#94a3b8", strokeWidth: 1.75 },
+            markerEnd: { type: MarkerType.ArrowClosed, color: "#94a3b8", width: 15, height: 15 },
+          })
+        }
+      }
+    }
+
+    // Aggregated REST edges between browser & server artifacts
+    const restPairs = report.components?.client_server_pairs ?? []
+    const totalRest = restPairs.reduce((s, [, , n]) => s + n, 0)
+    const browserArt = artifacts.find((a) => a.runtime === "browser")
+    const serverArt = artifacts.find((a) => a.runtime === "server")
+    if (browserArt && serverArt && totalRest > 0) {
+      edges.push({
+        id: `rest:${browserArt.id}>${serverArt.id}`,
+        type: "floating",
+        source: browserArt.id,
+        target: serverArt.id,
+        selectable: false,
+        focusable: false,
+        interactionWidth: 0,
+        label: `${fmt(totalRest)} REST calls`,
+        labelStyle: { fontSize: 11, fontFamily: "monospace", fill: "#022d94", fontWeight: 600 },
+        labelBgStyle: { fill: "var(--card)", fillOpacity: 0.95 },
+        labelBgPadding: [5, 2],
+        style: { stroke: "#3b82f6", strokeWidth: 2.25 },
+        markerEnd: { type: MarkerType.ArrowClosed, color: "#3b82f6", width: 16, height: 16 },
+      })
+    }
+
+    return { artifactNodes: nodes, artifactEdges: edges }
+  }, [isArtifactLevel, artifacts, rawModules, fixFirstModules, report.components?.client_server_pairs])
+
+  // Fit view smoothly when switching to Artifact level
+  useEffect(() => {
+    if (isArtifactLevel) {
+      requestAnimationFrame(() => fitView({ padding: 0.28, maxZoom: 1.1, duration: 220 }))
+    }
+  }, [isArtifactLevel, fitView])
+
+  // ---- Level 2: Component graph data (drilled into an artifact or __all__) ----
   const { filteredModules, pool } = useMemo(() => {
-    const baseMods = config.cycleOnly ? rawModules.filter((m) => m.in_largest_scc) : rawModules
+    if (isArtifactLevel) return { filteredModules: [] as typeof rawModules, pool: [] as RawEdge[] }
+    let baseMods =
+      selectedArtifactId && selectedArtifactId !== "__all__"
+        ? rawModules.filter((m) => m.deployable_unit === selectedArtifactId)
+        : rawModules
+    if (config.cycleOnly) baseMods = baseMods.filter((m) => m.in_largest_scc)
     const modSet = new Set(baseMods.map((m) => m.name))
 
     const edgePool = allEdges
       .filter((e) => modSet.has(e.a) && modSet.has(e.b) && e.w >= config.minEdgeWeight)
-      .filter((e) => (config.edgeMode === "back" ? e.back : config.edgeMode === "breaks" ? e.brk > 0 : true))
       .sort((x, y) => y.w - x.w || x.a.localeCompare(y.a))
 
     const connected = new Set(edgePool.flatMap((e) => [e.a, e.b]))
     const finalMods = config.hideIsolated ? baseMods.filter((m) => connected.has(m.name)) : baseMods
 
     return { filteredModules: finalMods, pool: edgePool }
-  }, [rawModules, allEdges, config.cycleOnly, config.hideIsolated, config.minEdgeWeight, config.edgeMode])
+  }, [isArtifactLevel, selectedArtifactId, rawModules, allEdges, config.cycleOnly, config.hideIsolated, config.minEdgeWeight])
 
-  const { pos, bands, H } = useMemo(() => layout(filteredModules, pool), [filteredModules, pool])
+  // Run ELKjs layered layout whenever drilled-down component topology changes
+  useEffect(() => {
+    let cancelled = false
+    if (isArtifactLevel || filteredModules.length === 0) {
+      setPositions({})
+      return
+    }
+    // Dense cycles make a layered layout of every edge very tall, so lay out the strongest
+    // edges only (each component's heaviest in- and out-edge plus the overall top ones).
+    const nonSelf = pool.filter((e) => e.a !== e.b)
+    const keep = new Set(nonSelf.slice(0, 30))
+    const seenOut = new Set<string>()
+    const seenIn = new Set<string>()
+    for (const e of nonSelf) {
+      if (!seenOut.has(e.a)) {
+        seenOut.add(e.a)
+        keep.add(e)
+      }
+      if (!seenIn.has(e.b)) {
+        seenIn.add(e.b)
+        keep.add(e)
+      }
+    }
+    const graph = {
+      id: "root",
+      layoutOptions: {
+        "elk.algorithm": "layered",
+        "elk.direction": "DOWN",
+        "elk.spacing.nodeNode": "56",
+        "elk.layered.spacing.nodeNodeBetweenLayers": "96",
+        "elk.layered.crossingMinimization.strategy": "LAYER_SWEEP",
+        "elk.layered.nodePlacement.strategy": "BRANDES_KOEPF",
+        "elk.layered.cycleBreaking.strategy": "GREEDY",
+      },
+      children: filteredModules.map((m) => ({ id: m.name, width: COMP_W, height: COMP_H })),
+      edges: [...keep].map((e) => ({ id: `${e.a}>${e.b}`, sources: [e.a], targets: [e.b] })),
+    }
+    elk.layout(graph).then((res) => {
+      if (cancelled) return
+      const next: Record<string, { x: number; y: number }> = {}
+      for (const child of res.children ?? []) {
+        next[child.id] = { x: child.x ?? 0, y: child.y ?? 0 }
+      }
+      setPositions(next)
+      requestAnimationFrame(() => fitView({ padding: 0.08, maxZoom: 1.2, duration: 220 }))
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [isArtifactLevel, filteredModules, pool, fitView])
 
-  const visible = hover ? pool.filter((e) => e.a === hover || e.b === hover) : pool.slice(0, config.edgeLimit)
-  const maxW = Math.max(1, ...pool.map((e) => e.w))
-  const linked = new Set(visible.flatMap((e) => [e.a, e.b]))
-  const showLabels = visible.length <= 40
-  const off = ports(visible, pos)
+  useEffect(() => {
+    if (!isArtifactLevel && focusModule && positions[focusModule]) {
+      requestAnimationFrame(() => fitView({ nodes: [{ id: focusModule }], padding: 1.4, duration: 280 }))
+    }
+  }, [isArtifactLevel, focusModule, positions, fitView])
 
-  const hoveredMod = hover ? filteredModules.find((m) => m.name === hover) : null
+  // Map rail hover (a module name) to either its artifact ID (at Level 1) or the module itself (at Level 2)
+  const railTargetId = useMemo(() => {
+    if (!railHover) return null
+    if (isArtifactLevel) {
+      return rawModules.find((m) => m.name === railHover)?.deployable_unit ?? null
+    }
+    return filteredModules.some((m) => m.name === railHover) ? railHover : null
+  }, [railHover, isArtifactLevel, rawModules, filteredModules])
 
-  const orderedForMatrix = useMemo(
-    () => [...filteredModules].sort((a, b) => b.layer - a.layer || a.name.localeCompare(b.name)),
-    [filteredModules],
+  const active =
+    hover ??
+    railTargetId ??
+    (!isArtifactLevel && focusModule && filteredModules.some((m) => m.name === focusModule) ? focusModule : null)
+
+  const visibleCompEdges = useMemo(
+    () => (active ? pool.filter((e) => e.a !== e.b && (e.a === active || e.b === active)) : pool.filter((e) => e.a !== e.b).slice(0, config.edgeLimit)),
+    [active, pool, config.edgeLimit],
   )
-  const edgeByPair = useMemo(() => {
-    const map = new Map<string, Edge>()
-    for (const e of pool) map.set(`${e.a}>${e.b}`, e)
-    return map
-  }, [pool])
+
+  const linked = useMemo(() => {
+    if (isArtifactLevel) {
+      return new Set(artifactEdges.filter((e) => e.source === active || e.target === active).flatMap((e) => [e.source, e.target]))
+    }
+    return new Set(visibleCompEdges.flatMap((e) => [e.a, e.b]))
+  }, [isArtifactLevel, artifactEdges, visibleCompEdges, active])
+
+  const maxW = useMemo(() => Math.max(1, ...pool.map((e) => e.w)), [pool])
+
+  const compNodes = useMemo<FlowNode<CompNodeData>[]>(
+    () =>
+      filteredModules.map((mod) => ({
+        id: mod.name,
+        type: "component",
+        position: positions[mod.name] ?? { x: 0, y: 0 },
+        data: {
+          label: mod.name,
+          fanIn: mod.fan_in_modules,
+          fanOut: mod.fan_out_modules,
+          breaks: mod.boundary_breaks_in,
+          inCycle: mod.in_largest_scc,
+          hasFixFirst: fixFirstModules.has(mod.name),
+        },
+      })),
+    [filteredModules, positions, fixFirstModules],
+  )
+
+  const compEdges = useMemo<FlowEdge[]>(() => {
+    const visibleKeys = new Set(visibleCompEdges.map((e) => `${e.a}>${e.b}`))
+    return visibleCompEdges.map((e) => {
+        const stroke = "#94a3b8"
+        const id = `${e.a}>${e.b}`
+        return {
+          id,
+          type: "floating",
+          data: { offset: visibleKeys.has(`${e.b}>${e.a}`) ? 5 : 0 },
+          source: e.a,
+          target: e.b,
+          selectable: false,
+          focusable: false,
+          interactionWidth: 0,
+          label: visibleCompEdges.length <= 24 ? String(e.w) : undefined,
+          labelStyle: { fontSize: 10, fontFamily: "monospace", fill: "#64748b", fontWeight: 600 },
+          labelBgStyle: { fill: "var(--card)", fillOpacity: 0.9 },
+          labelBgPadding: [3, 2],
+          style: {
+            stroke,
+            strokeWidth: 1.25 + 2.25 * Math.sqrt(e.w / maxW),
+            opacity: active ? 0.9 : 0.65,
+          },
+          markerEnd: { type: MarkerType.ArrowClosed, color: stroke, width: 14, height: 14 },
+        }
+      })
+  }, [visibleCompEdges, maxW, active])
+
+  const focusCtx = useMemo(() => ({ active, linked }), [active, linked])
+  const selectedArtifact = artifacts.find((a) => a.id === selectedArtifactId) ?? null
+  const hoveredMod = !isArtifactLevel && active ? filteredModules.find((m) => m.name === active) : null
+  const hoveredArt = isArtifactLevel && active ? artifacts.find((a) => a.id === active) : null
+  const filtered = isGraphFiltered(config)
+
+  const resetGraphFilters = () =>
+    onConfigChange({
+      edgeMode: DEFAULT_CONFIG.edgeMode,
+      edgeLimit: DEFAULT_CONFIG.edgeLimit,
+      minEdgeWeight: DEFAULT_CONFIG.minEdgeWeight,
+      cycleOnly: DEFAULT_CONFIG.cycleOnly,
+      hideIsolated: DEFAULT_CONFIG.hideIsolated,
+    })
 
   return (
-    <div className="flex flex-col gap-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-2">
-          <Tabs value={mode} onValueChange={(v) => setMode(v as "graph" | "matrix")}>
-            <TabsList>
-              <TabsTrigger value="graph" className="text-xs">
-                Graph
-              </TabsTrigger>
-              <TabsTrigger value="matrix" className="text-xs">
-                Matrix
-              </TabsTrigger>
-            </TabsList>
-          </Tabs>
+    <div className="flex flex-col gap-5">
+      <GraphHeadline report={report} />
 
-          <Segmented<EdgeMode>
-            label="Edges"
-            value={config.edgeMode}
-            onChange={(edgeMode) => onConfigChange({ edgeMode })}
-            options={[
-              ["back", "Back-edges"],
-              ["breaks", "Breaks"],
-              ["all", "All"],
-            ]}
-          />
-
-          {mode === "graph" && (
-            <Segmented
-              label="Edge cap"
-              value={config.edgeLimit}
-              onChange={(edgeLimit) => onConfigChange({ edgeLimit })}
-              options={LIMITS.map((l) => [l, l === Infinity ? "All" : `Top ${l}`] as const)}
-            />
-          )}
-        </div>
-
-        <p className="text-xs text-muted-foreground">
-          {mode === "matrix" ? (
-            hoverCell ? (
-              <span className="font-mono text-foreground">
-                {hoverCell.a} → {hoverCell.b} · {fmt(hoverCell.w)} imports
-                {hoverCell.brk > 0 ? ` · ${fmt(hoverCell.brk)} breaks` : ""}
-                {hoverCell.back ? " · back-edge" : ""}
-              </span>
-            ) : (
-              <span>Row depends on column · cells above the diagonal are upward back-edges</span>
-            )
-          ) : hoveredMod ? (
-            <span className="text-foreground">
-              <b>{hoveredMod.name}</b> · L{hoveredMod.layer} · {hoveredMod.fan_in_modules} in / {hoveredMod.fan_out_modules} out ·{" "}
-              {fmt(hoveredMod.boundary_breaks_in)} breaks
-            </span>
-          ) : (
-            <span>
-              {visible.length} of {pool.length} edges
-            </span>
-          )}
-        </p>
-      </div>
-
-      <div className="overflow-x-auto rounded-xl border border-border bg-card">
-        {filteredModules.length === 0 ? (
-          <div className="flex h-60 flex-col items-center justify-center gap-2 text-sm text-muted-foreground">
-            No modules match the active filters.
-            <Button variant="outline" size="sm" onClick={onOpenConfig}>
-              Adjust filters
-            </Button>
-          </div>
-        ) : mode === "matrix" ? (
-          <div className="overflow-x-auto p-4">
-            <table className="mx-auto border-collapse font-mono text-[11px]">
-              <thead>
-                <tr>
-                  <th className="p-1" />
-                  {orderedForMatrix.map((m) => (
-                    <th key={m.name} className="h-28 w-7 p-0 align-bottom font-normal">
-                      <button
-                        onClick={() => onSelectModule(m.name)}
-                        className="block w-7 origin-bottom-left translate-x-3.5 -rotate-45 whitespace-nowrap text-left text-muted-foreground hover:text-foreground"
-                      >
-                        {m.name}
-                      </button>
-                    </th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody>
-                {orderedForMatrix.map((rowMod, ri) => (
-                  <tr key={rowMod.name}>
-                    <th className="pr-2.5 text-right font-normal whitespace-nowrap">
-                      <button
-                        onClick={() => onSelectModule(rowMod.name)}
-                        className="text-muted-foreground hover:text-foreground"
-                      >
-                        {rowMod.name}
-                      </button>
-                    </th>
-                    {orderedForMatrix.map((colMod, ci) => {
-                      if (ri === ci) {
-                        return <td key={colMod.name} className="size-7 border border-border/50 bg-muted/60" />
-                      }
-                      const e = edgeByPair.get(`${rowMod.name}>${colMod.name}`)
-                      if (!e) {
-                        return <td key={colMod.name} className="size-7 border border-border/30" />
-                      }
-                      const alpha = 0.2 + 0.75 * (Math.log1p(e.w) / Math.log1p(maxW))
-                      const bg = e.back
-                        ? `rgba(217, 45, 32, ${alpha.toFixed(2)})`
-                        : e.brk > 0
-                          ? `rgba(245, 165, 0, ${alpha.toFixed(2)})`
-                          : `rgba(2, 45, 148, ${alpha.toFixed(2)})`
-                      return (
-                        <td key={colMod.name} className="size-7 border border-border/30 p-0">
-                          <button
-                            onMouseEnter={() => setHoverCell(e)}
-                            onMouseLeave={() => setHoverCell(null)}
-                            onClick={() => onSelectModule(rowMod.name)}
-                            style={{ backgroundColor: bg }}
-                            title={`${e.a} → ${e.b}: ${e.w} imports${e.brk ? `, ${e.brk} breaks` : ""}`}
-                            className="grid size-7 place-items-center text-[9px] font-medium text-white transition-transform hover:scale-110"
-                          >
-                            {e.w >= 100 ? "99+" : e.w}
-                          </button>
-                        </td>
-                      )
-                    })}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        ) : (
-          <svg viewBox={`0 0 ${W} ${H}`} className="h-auto w-full min-w-[880px]" role="img" aria-label="System module dependency graph">
-            <defs>
-              <marker id="arr-back" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="8" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto-start-reverse">
-                <path d="M0,0 L8,4 L0,8 z" className="fill-rose-500 dark:fill-rose-400" />
-              </marker>
-              <marker id="arr-brk" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="8" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto-start-reverse">
-                <path d="M0,0 L8,4 L0,8 z" className="fill-amber-500 dark:fill-amber-400" />
-              </marker>
-              <marker id="arr-down" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="8" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto-start-reverse">
-                <path d="M0,0 L8,4 L0,8 z" className="fill-zinc-400 dark:fill-zinc-500" />
-              </marker>
-            </defs>
-
-            {bands.map((b, row) => (
-              <g key={row}>
-                {row > 0 && <line x1={0} x2={W} y1={row * ROW_H + 6} y2={row * ROW_H + 6} className="stroke-border" />}
-                <text x={14} y={40 + row * ROW_H + NODE_H / 2} className="fill-muted-foreground font-mono text-[11px]">
-                  {b.from === b.to ? `L${b.from}` : `L${b.from}–${b.to}`}
-                </text>
-              </g>
-            ))}
-
-            {visible.map((e) => {
-              if (!pos[e.a] || !pos[e.b]) return null
-              const k = `${e.a}>${e.b}`
-              const { d, mx, my } = edgePath(pos[e.a], pos[e.b], off.get(`${k}:a`), off.get(`${k}:b`))
-              const marker = e.back ? "arr-back" : e.brk ? "arr-brk" : "arr-down"
-              return (
-                <g key={k}>
-                  <motion.path
-                    d={d}
-                    fill="none"
-                    initial={{ pathLength: 0, opacity: 0 }}
-                    animate={{ pathLength: 1, opacity: 1 }}
-                    transition={{ duration: 0.25 }}
-                    strokeWidth={1 + 4 * Math.sqrt(e.w / maxW)}
-                    markerEnd={`url(#${marker})`}
+      <div className="grid gap-x-8 gap-y-8 xl:grid-cols-[minmax(0,1fr)_22rem]">
+        <div className="flex min-w-0 flex-col gap-3">
+          {/* Breadcrumb + Toolbar */}
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              {hasArtifacts && (
+                <nav aria-label="Graph drill-down" className="flex items-center gap-1 text-xs">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectedArtifactId(null)
+                      onClearFocus()
+                    }}
                     className={cn(
-                      e.back
-                        ? "stroke-rose-500/80 dark:stroke-rose-400/75"
-                        : e.brk
-                          ? "stroke-amber-500/75 dark:stroke-amber-400/60"
-                          : "stroke-zinc-400/60 dark:stroke-zinc-500/40",
+                      "inline-flex items-center gap-1 rounded px-2 py-1 transition-colors",
+                      isArtifactLevel
+                        ? "bg-muted font-semibold text-heading"
+                        : "text-muted-foreground hover:bg-muted/60 hover:text-foreground",
                     )}
                   >
-                    <title>{`${e.a} → ${e.b}: ${e.w} imports${e.brk ? `, ${e.brk} breaks` : ""}`}</title>
-                  </motion.path>
-                  {showLabels && (
-                    <text
-                      x={mx}
-                      y={my + 4}
-                      textAnchor="middle"
-                      className={cn(
-                        "pointer-events-none font-mono text-[10px] font-medium",
-                        e.back
-                          ? "fill-rose-600 dark:fill-rose-300"
-                          : e.brk
-                            ? "fill-amber-600 dark:fill-amber-300"
-                            : "fill-zinc-600 dark:fill-zinc-400",
-                      )}
-                      paintOrder="stroke"
-                      stroke="var(--graph-halo)"
-                      strokeWidth={4}
-                    >
-                      {e.w}
-                    </text>
+                    <Layers className="size-3.5" />
+                    Artifacts
+                  </button>
+                  {!isArtifactLevel && (
+                    <>
+                      <ChevronRight className="size-3.5 text-muted-foreground" />
+                      <span className="rounded bg-muted px-2 py-1 font-semibold text-heading">
+                        {selectedArtifact ? `${selectedArtifact.name} (${selectedArtifact.runtime})` : "All components"}
+                      </span>
+                    </>
                   )}
-                </g>
-              )
-            })}
+                </nav>
+              )}
 
-            {filteredModules.map((mod) => {
-              const p = pos[mod.name]
-              if (!p) return null
-              const isFocus = mod.name === hover
-              const hasAlert = moduleAlerts(mod, config).length > 0
-              const dim = (hover || !Number.isFinite(config.edgeLimit) ? false : true) && !linked.has(mod.name)
-              const faded = hover ? !linked.has(mod.name) && !isFocus : dim
-              return (
-                <g
-                  key={mod.name}
-                  transform={`translate(${p.x - NODE_W / 2},${p.y - NODE_H / 2})`}
-                  className="cursor-pointer"
-                  onMouseEnter={() => setHover(mod.name)}
-                  onMouseLeave={() => setHover(null)}
-                  onClick={() => onSelectModule(mod.name)}
+              {isArtifactLevel ? (
+                <Button
+                  variant="ghost"
+                  size="xs"
+                  onClick={() => setSelectedArtifactId("__all__")}
+                  className="text-xs text-muted-foreground"
                 >
-                  {/* Opaque base so edges and their labels never show through a faded node. */}
-                  <rect width={NODE_W} height={NODE_H} rx={8} className="fill-card" />
-                  <g className={cn("transition-opacity", faded && "opacity-25")}>
-                  <rect
-                    width={NODE_W}
-                    height={NODE_H}
-                    rx={8}
-                    className={cn(
-                      isFocus
-                        ? "fill-primary/15 stroke-primary"
-                        : "fill-node stroke-node-stroke",
-                      mod.in_largest_scc && !isFocus && "stroke-rose-500/60 dark:stroke-rose-500/45",
-                    )}
-                    strokeWidth={isFocus ? 2 : 1.25}
-                  />
-                  {hasAlert && <circle cx={NODE_W - 9} cy={9} r={3} className="fill-rose-500 dark:fill-rose-400" />}
-                  <text x={NODE_W / 2} y={20} textAnchor="middle" className="pointer-events-none fill-foreground text-[12px] font-medium">
-                    {mod.name}
-                  </text>
-                  </g>
-                  <title>{report.module_roles[mod.id] ?? mod.name}</title>
-                </g>
-              )
-            })}
-          </svg>
-        )}
-      </div>
+                  View all {rawModules.length} components
+                </Button>
+              ) : (
+                <Popover>
+                  <PopoverTrigger asChild>
+                    <Button variant="outline" size="xs" className="gap-1.5">
+                      <SlidersHorizontal className="size-3" />
+                      Filters
+                      {(config.minEdgeWeight > 1 || config.cycleOnly || config.hideIsolated || config.edgeLimit !== 12) && (
+                        <span className="size-1.5 rounded-full bg-primary" />
+                      )}
+                    </Button>
+                  </PopoverTrigger>
+                  <PopoverContent align="start" className="flex w-72 flex-col gap-4">
+                    <div className="flex items-center justify-between">
+                      <p className="text-xs font-semibold text-heading">Graph filters</p>
+                      {filtered && (
+                        <Button variant="ghost" size="xs" onClick={resetGraphFilters} className="h-6 px-1.5 text-xs">
+                          <RotateCcw className="size-3" /> Reset
+                        </Button>
+                      )}
+                    </div>
 
-      <TimelineBar
-        report={report}
-        config={config}
-        snapshotIndex={snapshotIndex}
-        onSnapshotChange={onSnapshotChange}
-        onOpenConfig={onOpenConfig}
-      />
+                    <div className="flex flex-col gap-1.5">
+                      <span className="text-xs text-muted-foreground">Visible edge cap</span>
+                      <Segmented
+                        label="Edge cap"
+                        value={config.edgeLimit}
+                        onChange={(edgeLimit) => onConfigChange({ edgeLimit })}
+                        options={LIMITS.map((l) => [l, l === Infinity ? "All" : `Top ${l}`] as const)}
+                      />
+                    </div>
+
+                    <div className="flex flex-col gap-1.5">
+                      <div className="flex items-center justify-between text-xs">
+                        <span className="inline-flex items-center gap-1 text-muted-foreground">
+                          Min edge weight
+                          <InfoTip title="Min edge weight">
+                            Hides dependency arrows with fewer than this many individual file/class imports.
+                          </InfoTip>
+                        </span>
+                        <span className="font-mono text-foreground">{config.minEdgeWeight}</span>
+                      </div>
+                      <Slider
+                        aria-label="Min edge weight"
+                        min={1}
+                        max={100}
+                        value={[config.minEdgeWeight]}
+                        onValueChange={([minEdgeWeight]) => onConfigChange({ minEdgeWeight })}
+                      />
+                    </div>
+
+                    <div className="flex flex-col gap-2.5 text-xs">
+                      <div className="flex items-center justify-between gap-2">
+                        <Label className="font-normal">
+                          <Checkbox
+                            checked={config.cycleOnly}
+                            onCheckedChange={(v) => onConfigChange({ cycleOnly: v === true })}
+                          />
+                          Cycle members only
+                        </Label>
+                        <InfoTip title="Cycle members only">
+                          Shows only components in the largest Strongly Connected Component.
+                        </InfoTip>
+                      </div>
+                      <div className="flex items-center justify-between gap-2">
+                        <Label className="font-normal">
+                          <Checkbox
+                            checked={config.hideIsolated}
+                            onCheckedChange={(v) => onConfigChange({ hideIsolated: v === true })}
+                          />
+                          Hide isolated modules
+                        </Label>
+                        <InfoTip title="Hide isolated modules">
+                          Hides components with no visible edges under the active filter.
+                        </InfoTip>
+                      </div>
+                    </div>
+                  </PopoverContent>
+                </Popover>
+              )}
+            </div>
+
+            <div className="flex shrink-0 items-center gap-2">
+              {!isArtifactLevel && (
+                <span className="font-mono text-xs text-muted-foreground">
+                  {visibleCompEdges.length} of {pool.length} edges
+                </span>
+              )}
+              <Popover>
+                <PopoverTrigger asChild>
+                  <Button variant="ghost" size="icon-sm" aria-label="Show legend" className="text-muted-foreground">
+                    <Info />
+                  </Button>
+                </PopoverTrigger>
+                <PopoverContent align="end" className="w-72">
+                  <p className="mb-2.5 text-sm font-semibold text-heading">Reading the graph</p>
+                  <ul className="flex flex-col gap-2 text-xs text-muted-foreground">
+                    <li>
+                      {isArtifactLevel
+                        ? "Top-level deployable artifacts. Click an executable artifact to drill down into its internal components."
+                        : "Components laid out top-down (ELK layered). Hover for Focus+Context, click a card to inspect findings."}
+                    </li>
+                    <li className="inline-flex items-center gap-1.5">
+                      <span className="h-0.5 w-4 rounded-full bg-rose-500" /> Upward cycle back-edge
+                    </li>
+                    <li className="inline-flex items-center gap-1.5">
+                      <span className="h-0.5 w-4 rounded-full bg-amber-500" /> Boundary break or SDP violation
+                    </li>
+                    <li className="inline-flex items-center gap-1.5">
+                      <span className="size-2 rounded-full bg-rose-500" /> Verified Fix-First issue
+                    </li>
+                  </ul>
+                </PopoverContent>
+              </Popover>
+            </div>
+          </div>
+
+          {/* Fixed-height status strip */}
+          <div className="flex h-6 items-center justify-between gap-3 text-xs text-muted-foreground">
+            {hoveredArt ? (
+              <span className="truncate text-foreground">
+                <b>{hoveredArt.name}</b> ({hoveredArt.runtime} · {hoveredArt.kind}) · {fmt(hoveredArt.loc)} LOC ·{" "}
+                {fmt(hoveredArt.files)} files
+              </span>
+            ) : hoveredMod ? (
+              <div className="flex min-w-0 items-center gap-2 text-foreground">
+                <span className="truncate">
+                  <b>{hoveredMod.name}</b> · I={instabilityLabel(hoveredMod.instability).short} (
+                  {instabilityLabel(hoveredMod.instability).label}) · {hoveredMod.fan_in_modules} in /{" "}
+                  {hoveredMod.fan_out_modules} out · {fmt(hoveredMod.boundary_breaks_in)} breaks in
+                </span>
+                {!hover && !railHover && focusModule && (
+                  <Button variant="outline" size="xs" onClick={onClearFocus} className="h-5 shrink-0 px-1.5 text-[11px]">
+                    <X className="size-3" /> Clear
+                  </Button>
+                )}
+              </div>
+            ) : (
+              <span className="truncate">
+                {isArtifactLevel
+                  ? "Click an executable artifact (e.g. Artemis server or artemis web) to drill down into its components."
+                  : "Hover a component for Focus+Context, or click to inspect findings & verified code."}
+              </span>
+            )}
+          </div>
+
+          {/* React Flow Canvas (Level 1: Artifacts -> Level 2: Components) */}
+          <div id="module-graph" className="h-[540px] w-full overflow-hidden rounded-xl border border-border bg-card">
+            {!isArtifactLevel && filteredModules.length === 0 ? (
+              <div className="flex h-full flex-col items-center justify-center gap-2 text-sm text-muted-foreground">
+                No components match the active filters.
+                <Button variant="outline" size="sm" onClick={resetGraphFilters}>
+                  Reset filters
+                </Button>
+              </div>
+            ) : (
+              <FocusContext.Provider value={focusCtx}>
+                <ReactFlow
+                  key={selectedArtifactId ?? "artifacts"}
+                  nodes={(isArtifactLevel ? artifactNodes : compNodes) as FlowNode[]}
+                  edges={isArtifactLevel ? artifactEdges : compEdges}
+                  nodeTypes={nodeTypes}
+                  edgeTypes={edgeTypes}
+                  className={isDark ? "dark" : "light"}
+                  style={{ colorScheme: isDark ? "dark" : "light", backgroundColor: "var(--card)" }}
+                  fitView
+                  fitViewOptions={{ padding: 0.2, maxZoom: 1.1 }}
+                  minZoom={0.25}
+                  maxZoom={1.75}
+                  nodesDraggable={false}
+                  nodesConnectable={false}
+                  elementsSelectable={false}
+                  proOptions={{ hideAttribution: true }}
+                  onNodeMouseEnter={(_, node) => setHover(node.id)}
+                  onNodeMouseLeave={() => setHover(null)}
+                  onNodeClick={(_, node) => {
+                    if (isArtifactLevel) {
+                      const d = node.data as ArtifactNodeData
+                      if (d.drillable) setSelectedArtifactId(node.id)
+                    } else {
+                      onSelectModule(node.id)
+                    }
+                  }}
+                >
+                  <Background gap={20} size={1} bgColor="var(--card)" color={isDark ? "#334155" : "#cbd5e1"} />
+                  <Controls showInteractive={false} />
+                </ReactFlow>
+              </FocusContext.Provider>
+            )}
+          </div>
+
+          <TimelineBar
+            report={report}
+            config={config}
+            snapshotIndex={snapshotIndex}
+            onSnapshotChange={onSnapshotChange}
+            onOpenConfig={onOpenConfig}
+          />
+        </div>
+
+        <FixFirstRail
+          report={report}
+          config={config}
+          onConfigChange={onConfigChange}
+          onOpenFinding={onOpenFinding}
+          onHoverModule={setRailHover}
+        />
+      </div>
     </div>
   )
 }
 
+function GraphHeadline({ report }: { report: Report }) {
+  const c = report.counts
+  return (
+    <section>
+      <h1 className="text-3xl font-semibold tracking-tight text-balance text-heading sm:text-4xl">
+        {c.largest_scc} of {c.modules} components sit in one dependency cycle.
+      </h1>
+    </section>
+  )
+}
+
+function FixFirstRail({
+  report,
+  config,
+  onConfigChange,
+  onOpenFinding,
+  onHoverModule,
+}: {
+  report: Report
+  config: UiConfig
+  onConfigChange: (patch: Partial<UiConfig>) => void
+  onOpenFinding: (module: string, findingId: string) => void
+  onHoverModule: (module: string | null) => void
+}) {
+  const fixFirst = report.fix_first
+  const useRubric = Array.isArray(fixFirst) && fixFirst.length > 0
+
+  if (!useRubric) {
+    const top = report.findings.slice(0, 6)
+    if (top.length === 0) return null
+    return (
+      <aside className="flex min-w-0 flex-col gap-3 xl:sticky xl:top-20 xl:self-start" aria-labelledby="top-findings-heading">
+        <h2 id="top-findings-heading" className="text-sm font-semibold text-heading">
+          Top candidates
+        </h2>
+        <ol className="flex flex-col divide-y divide-border border-y border-border">
+          {top.map((f, i) => (
+            <li key={f.id}>
+              <button
+                type="button"
+                onClick={() => onOpenFinding(f.entity.module, f.id)}
+                onMouseEnter={() => onHoverModule(f.entity.module)}
+                onMouseLeave={() => onHoverModule(null)}
+                className="group grid w-full grid-cols-[1.75rem_minmax(0,1fr)] gap-x-2 py-3 text-left transition-colors hover:bg-muted/50"
+              >
+                <span className="pt-0.5 font-mono text-xs font-semibold text-heading tabular-nums">#{f.rank ?? i + 1}</span>
+                <span className="flex min-w-0 flex-col gap-0.5">
+                  <span className="flex items-baseline justify-between gap-2">
+                    <span className="truncate font-semibold text-foreground group-hover:text-link">{f.entity.name}</span>
+                    <ArrowRight className="size-3.5 shrink-0 self-center text-muted-foreground transition-transform group-hover:translate-x-0.5 group-hover:text-link" />
+                  </span>
+                  <span className="text-xs text-muted-foreground">in {f.entity.module}</span>
+                </span>
+              </button>
+            </li>
+          ))}
+        </ol>
+      </aside>
+    )
+  }
+
+  const dismissedCount = fixFirst.filter((item) => item.justified_hub).length
+  const shown: FixFirstItem[] = config.showDismissedHubs ? fixFirst : fixFirst.filter((item) => !item.justified_hub)
+
+  return (
+    <aside className="flex min-w-0 flex-col gap-3 xl:sticky xl:top-20 xl:self-start" aria-labelledby="fix-first-heading">
+      <div className="flex items-center gap-1.5">
+        <h2 id="fix-first-heading" className="text-sm font-semibold text-heading">
+          Fix first
+        </h2>
+        <InfoTip title="Fix First (ADR 0017)">
+          Top deterministic Stage 5 candidates evaluated against the 6-check atomic rubric. Justified hubs (H3) with 0
+          structural failures are hidden by default.
+        </InfoTip>
+      </div>
+
+      <ol className="flex flex-col divide-y divide-border border-y border-border">
+        {shown.map((item) => {
+          const cites = item.failed_checks.reduce((s, c) => s + c.citations.length, 0)
+          return (
+            <li key={item.finding_id}>
+              <button
+                type="button"
+                onClick={() => onOpenFinding(item.module, item.finding_id)}
+                onMouseEnter={() => onHoverModule(item.module)}
+                onMouseLeave={() => onHoverModule(null)}
+                onFocus={() => onHoverModule(item.module)}
+                onBlur={() => onHoverModule(null)}
+                className={cn(
+                  "group grid w-full grid-cols-[1.75rem_minmax(0,1fr)] gap-x-2 py-3 text-left transition-colors hover:bg-muted/50",
+                  item.justified_hub && "opacity-70",
+                )}
+              >
+                <span className="pt-0.5 font-mono text-xs font-semibold text-muted-foreground tabular-nums">
+                  #{item.stage5_rank}
+                </span>
+                <span className="flex min-w-0 flex-col gap-1">
+                  <span className="flex items-center justify-between gap-2">
+                    <span className="truncate font-semibold text-foreground group-hover:text-link">{item.name}</span>
+                    <ArrowRight className="size-3.5 shrink-0 text-muted-foreground transition-transform group-hover:translate-x-0.5 group-hover:text-link" />
+                  </span>
+                  <span className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                    {item.justified_hub ? (
+                      <Badge variant="outline" className="h-4 border-emerald-600/30 px-1.5 font-mono text-[10px] text-emerald-700 dark:text-emerald-300">
+                        <ShieldCheck className="mr-0.5 size-2.5" /> HUB
+                      </Badge>
+                    ) : (
+                      <Badge
+                        variant="outline"
+                        className={cn(
+                          "h-4 px-1.5 font-mono text-[10px]",
+                          item.severity === "HIGH"
+                            ? "border-rose-500/30 bg-rose-500/10 text-rose-700 dark:text-rose-300"
+                            : item.severity === "MEDIUM"
+                              ? "border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-300"
+                              : "border-border text-muted-foreground",
+                        )}
+                      >
+                        {item.severity} · {item.failed_check_count}/5
+                      </Badge>
+                    )}
+                    <span className="text-muted-foreground">in {item.module}</span>
+                    {cites > 0 && (
+                      <span className="inline-flex items-center gap-0.5 text-emerald-700 dark:text-emerald-400">
+                        <BadgeCheck className="size-3" />
+                        {cites}
+                      </span>
+                    )}
+                  </span>
+                  {item.recommended_action && (
+                    <span className="line-clamp-2 text-xs leading-snug text-muted-foreground">
+                      {item.recommended_action}
+                    </span>
+                  )}
+                </span>
+              </button>
+            </li>
+          )
+        })}
+      </ol>
+
+      {dismissedCount > 0 && (
+        <Button
+          variant="ghost"
+          size="xs"
+          onClick={() => onConfigChange({ showDismissedHubs: !config.showDismissedHubs })}
+          className="w-fit text-xs text-muted-foreground"
+        >
+          <ShieldCheck className="size-3.5 text-emerald-600 dark:text-emerald-400" />
+          {config.showDismissedHubs
+            ? `Hide ${dismissedCount} dismissed hub${dismissedCount === 1 ? "" : "s"}`
+            : `Show ${dismissedCount} dismissed hub${dismissedCount === 1 ? "" : "s"}`}
+        </Button>
+      )}
+    </aside>
+  )
+}

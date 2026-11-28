@@ -10,6 +10,84 @@ export interface Fact {
   pct?: number
   converging?: boolean
   label: string
+  evidence?: Record<string, unknown>[]
+}
+
+export interface RubricCitation {
+  file: string
+  start_line: number
+  end_line: number
+}
+
+export interface RubricCheck {
+  check_id: string
+  dimension: string
+  title: string
+  citations: RubricCitation[]
+  reasoning: string
+  verdict: "true" | "false" | "abstain"
+}
+
+export interface StructuralContext {
+  file_path: string
+  stage5_rank: number
+  module: string
+  module_instability?: number
+  metrics: {
+    fan_in: number
+    fan_out: number
+    churn_90d: number
+    fix_commits?: number
+    weighted_churn?: number
+    cyclomatic_complexity: number
+    loc: number
+    boundary_breaks_in?: number
+    boundary_breaks_out?: number
+    back_edge_imports?: number
+  }
+  scc_context: {
+    in_cycle: boolean
+    cycle_path: string[]
+    cycle_imports: { symbol: string; line?: number; edge?: string[] }[]
+  }
+  layer_violations: { kind: string; target: string; line?: number; detail?: string }[]
+  top_callers: { file?: string; entity?: string; module: string; instability?: number }[]
+  worst_fn?: { name: string; ccn: number; start: number; end: number } | null
+  data_class?: boolean
+}
+
+export interface RubricJudgment {
+  severity: "HIGH" | "MEDIUM" | "LOW"
+  justified_hub: boolean
+  failed_check_count: number
+  checks: RubricCheck[]
+  failed_checks: RubricCheck[]
+  recommended_action: string
+  structural_context: StructuralContext
+  allowed_ranges: [number, number][]
+  model: string
+  rubric_version: string
+}
+
+export interface FixFirstItem {
+  stage5_rank: number
+  finding_id: string
+  file: string
+  node_id: string
+  name: string
+  module: string
+  dimension: Dimension
+  severity: "HIGH" | "MEDIUM" | "LOW"
+  justified_hub: boolean
+  failed_check_count: number
+  checks: RubricCheck[]
+  failed_checks: RubricCheck[]
+  recommended_action: string
+  structural_context: StructuralContext
+  allowed_ranges: [number, number][]
+  snippets: Snippet[]
+  model: string
+  rubric_version: string
 }
 
 export interface Snippet {
@@ -59,6 +137,8 @@ export interface Finding {
   modules: string[]
   snippets?: Snippet[]
   judgment?: Judgment | null
+  /** ADR 0017 grounded 6-check atomic rubric judgment */
+  rubric?: RubricJudgment | null
   /** true while the ranking is a placeholder (ADR 0009) */
   mock?: boolean
 }
@@ -68,6 +148,8 @@ export interface Module {
   id: string
   name: string
   layer: number
+  /** Robert C. Martin instability I = Ce / (Ca + Ce) in [0, 1] (ADR 0015) */
+  instability?: number
   classes: number
   loc: number
   exposure: number
@@ -91,7 +173,12 @@ export interface Campaign {
   top_targets: [string, number][]
 }
 
-export type ModuleEdge = [string, string, number, { back_edge: boolean; breaks: number; kind?: "imports" | "rest" }]
+export type ModuleEdge = [
+  string,
+  string,
+  number,
+  { back_edge: boolean; breaks: number; sdp_violation?: boolean; flags?: string[]; kind?: "imports" | "rest" },
+]
 
 export interface Snapshot {
   id: string
@@ -120,6 +207,9 @@ export interface Report {
     cross_module_imports: number
     boundary_breaks: number
     back_edges: number
+    sdp_violations?: number
+    propagation_cost?: number
+    modularity_q?: number
     findings: number
   }
   receipt: {
@@ -128,9 +218,14 @@ export interface Report {
     llm_backend: string
     model: string
     llm_calls: number
+    calls?: number
     cache_hits: number
     cost_eur: number
     citations_verified: string
+    verified_citations?: number
+    retries?: number
+    downgraded_to_abstain?: number
+    dismissed_hubs?: number
     judged: number
     abstained: number
     dropped: number
@@ -142,6 +237,9 @@ export interface Report {
   dsm: { order: string[] }
   campaigns: Campaign[]
   findings: Finding[]
+  /** ADR 0017 Fix-First judged candidates (ordered by deterministic stage5_rank) */
+  fix_first?: FixFirstItem[]
+  drift_report?: unknown | null
   snapshots?: Snapshot[]
   foundation?: "declared_modules"
   /** non-trivial cycles of the module map, one list of module ids each (ADR 0018) */
@@ -275,7 +373,8 @@ export interface Components {
   client_server_pairs: [string, string, number][]
 }
 
-export type EdgeMode = "back" | "breaks" | "all"
+export type EdgeMode = "back" | "breaks" | "sdp" | "all"
+export type ArtifactFilter = "all" | "server" | "web"
 export type TimelineMode = "date_range" | "commits"
 
 export interface UiConfig {
@@ -292,12 +391,9 @@ export interface UiConfig {
   minEdgeWeight: number
   cycleOnly: boolean
   hideIsolated: boolean
+  artifactFilter: ArtifactFilter
   dimensionFilter: "all" | Dimension
-
-  // Visual highlight thresholds
-  highBreaksThreshold: number
-  highExposureThreshold: number
-  highFanInThreshold: number
+  showDismissedHubs: boolean
 }
 
 // ---- ADR 0018: declared map (roles → features → modules) and the clustering lens ----------------------

@@ -1,3 +1,4 @@
+import { InfoTip } from "@/components/InfoTip"
 import { cn } from "@/lib/utils"
 
 export interface Stat {
@@ -5,6 +6,8 @@ export interface Stat {
   value: string
   sub?: string
   tone?: "danger" | "warn"
+  /** Short definition, shown via an accessible (i) popover. */
+  hint?: string
 }
 
 /** Headline numbers laid straight on the page, separated by hairlines on wide screens. */
@@ -18,7 +21,10 @@ export function StatStrip({ stats, className, size = "lg" }: { stats: Stat[]; cl
     >
       {stats.map((s) => (
         <div key={s.label} className="flex min-w-0 flex-col gap-0.5 lg:flex-1 lg:px-6 lg:first:pl-0 lg:last:pr-0">
-          <dt className="text-xs text-muted-foreground">{s.label}</dt>
+          <dt className="flex items-center gap-1 text-xs text-muted-foreground">
+            <span>{s.label}</span>
+            {s.hint && <InfoTip title={s.label}>{s.hint}</InfoTip>}
+          </dt>
           <dd
             className={cn(
               "font-semibold tracking-tight tabular-nums",
