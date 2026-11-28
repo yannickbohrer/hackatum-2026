@@ -40,7 +40,7 @@ export function PastRunsSection({ pastRuns, loading = false, activeRunId, onSele
   const startIdx = (safePage - 1) * PAGE_SIZE
   const visibleRuns = filtered.slice(startIdx, startIdx + PAGE_SIZE)
 
-  const showControls = pastRuns.length > 0 || query.length > 0 || repoFilter !== "all"
+  const showControls = pastRuns.length > 1 || query.length > 0 || repoFilter !== "all"
   const isFiltered = query.trim().length > 0 || repoFilter !== "all"
 
   return (
@@ -198,7 +198,7 @@ export function PastRunsSection({ pastRuns, loading = false, activeRunId, onSele
                           </span>
                         )}
                       </div>
-                      <ArrowRight className="size-4 shrink-0 text-muted-foreground transition-transform group-hover:translate-x-0.5 group-hover:text-[#005EA8] dark:group-hover:text-[#60A5FA]" />
+                      <ArrowRight className="-mr-0.5 size-4 shrink-0 text-muted-foreground transition-transform group-hover:translate-x-0.5 group-hover:text-[#005EA8] dark:group-hover:text-[#60A5FA]" />
                     </button>
                   )}
                 </li>
