@@ -5,7 +5,7 @@ import { Segmented } from "@/components/Segmented"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select"
-import { estimateEvalSeconds, EVAL_MAX, formatDuration, REPOS } from "@/lib/config"
+import { DEFAULT_CONFIG, estimateEvalSeconds, EVAL_MAX, formatDuration, REPOS } from "@/lib/config"
 import { codeSpans } from "@/lib/format"
 import { cn } from "@/lib/utils"
 import type { TimelineMode, UiConfig } from "@/types"
@@ -94,22 +94,32 @@ export function AnalysisForm({ config, onChange, onRunAnalysis, analyzing, analy
         </Field>
       )}
 
-      <Field label="Files to evaluate with the LLM" htmlFor="af-top">
-        <div className="flex flex-col gap-1.5">
-          <Input
-            id="af-top"
-            type="number"
-            min={0}
-            max={EVAL_MAX}
-            value={config.evalTop}
-            onChange={(e) => onChange({ evalTop: Math.min(EVAL_MAX, Math.max(0, Math.floor(Number(e.target.value)) || 0)) })}
-            className="font-mono"
-          />
-          <p className="text-xs leading-relaxed text-muted-foreground">
-            {config.evalTop === 0 ? "0 = every file in the rankings (about 100). " : ""}
-            Roughly {formatDuration(estimateEvalSeconds(config.evalTop))} for the LLM step, on top of the static
-            analysis (about 40 s on Artemis). Files judged before are cached and take no time. Others can still be evaluated on click.
-          </p>
+      <Field label="LLM evaluation">
+        <div className="flex flex-col gap-2">
+          <div className="flex items-center gap-2">
+            <Segmented<"top" | "all">
+              label="Files to evaluate"
+              value={config.evalTop === 0 ? "all" : "top"}
+              onChange={(m) => onChange({ evalTop: m === "all" ? 0 : DEFAULT_CONFIG.evalTop })}
+              options={[
+                ["top", "Top files"],
+                ["all", "All"],
+              ]}
+            />
+            {config.evalTop > 0 && (
+              <Input
+                id="af-top"
+                type="number"
+                min={1}
+                max={EVAL_MAX}
+                aria-label="Number of files to evaluate"
+                value={config.evalTop}
+                onChange={(e) => onChange({ evalTop: Math.min(EVAL_MAX, Math.max(1, Math.floor(Number(e.target.value)) || 1)) })}
+                className="w-20 font-mono"
+              />
+            )}
+          </div>
+          <p className="text-xs text-muted-foreground">≈ {formatDuration(estimateEvalSeconds(config.evalTop))} extra</p>
         </div>
       </Field>
 
