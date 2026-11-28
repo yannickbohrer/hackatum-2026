@@ -127,7 +127,6 @@ export function ModuleDetail({
             </Badge>
           )}
         </div>
-        <div className="h-1 w-10 rounded-full bg-[#FFBB1C]" />
 
         {roleBrief && <p className="max-w-3xl text-sm leading-relaxed text-muted-foreground">{roleBrief}</p>}
       </div>
@@ -306,7 +305,7 @@ function ConnectionCard({
                     className="group flex w-full items-center justify-between gap-2 py-2 text-left text-xs transition-colors"
                   >
                     <span className="flex min-w-0 items-center gap-2">
-                      <span className="truncate font-medium text-foreground group-hover:text-[#005EA8] dark:group-hover:text-[#FFBB1C]">
+                      <span className="truncate font-medium text-foreground group-hover:text-[#005EA8] dark:group-hover:text-[#60A5FA]">
                         {c.other}
                       </span>
                       {c.back && <span className="font-mono text-[10px] text-rose-600 dark:text-rose-400">back</span>}

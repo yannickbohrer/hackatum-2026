@@ -397,13 +397,13 @@ export function GraphView({
                     rx={8}
                     className={cn(
                       isFocus
-                        ? "fill-[#022D94]/12 stroke-[#022D94] dark:fill-[#FFBB1C]/20 dark:stroke-[#FFBB1C]"
-                        : "fill-background stroke-border dark:fill-[#0A1733] dark:stroke-[#1E3566]",
+                        ? "fill-[#022D94]/12 stroke-[#022D94] dark:fill-[#3B82F6]/25 dark:stroke-[#60A5FA]"
+                        : "fill-background stroke-border dark:fill-[#13161C] dark:stroke-[#2A303C]",
                       mod.in_largest_scc && !isFocus && "stroke-rose-500/60 dark:stroke-rose-500/45",
                     )}
                     strokeWidth={isFocus ? 2 : 1.25}
                   />
-                  {hasAlert && <circle cx={NODE_W - 9} cy={9} r={3} className="fill-[#FFBB1C]" />}
+                  {hasAlert && <circle cx={NODE_W - 9} cy={9} r={3} className="fill-rose-500 dark:fill-rose-400" />}
                   <text x={NODE_W / 2} y={20} textAnchor="middle" className="pointer-events-none fill-foreground text-[12px] font-medium">
                     {mod.name}
                   </text>

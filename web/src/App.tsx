@@ -2,6 +2,7 @@ import { useEffect, useState } from "react"
 import { motion } from "motion/react"
 import { ChevronLeft, Loader2, Moon, Play, Sun } from "lucide-react"
 
+import { Check24Logo } from "@/components/Check24Logo"
 import { DotPattern } from "@/components/ui/dot-pattern"
 import { DEFAULT_CONFIG, formatTimelineSummary, isConfigModified } from "@/lib/config"
 import { cn } from "@/lib/utils"
@@ -237,14 +238,16 @@ export default function App() {
         />
       </div>
 
-      <header className="sticky top-0 z-40 border-b-[3px] border-[#FFBB1C] bg-[#022D94] text-white shadow-sm dark:bg-[#051029]">
+      <header className="sticky top-0 z-40 border-b border-[#01206B] bg-[#022D94] text-white shadow-sm dark:border-[#262B35] dark:bg-[#11141A]">
         <div className="mx-auto flex h-14 max-w-[1440px] items-center justify-between gap-4 px-6">
           <div className="flex items-center gap-3">
-            <button onClick={goHome} className="group flex items-center gap-2.5 text-left transition-opacity hover:opacity-90">
-              <span className="inline-flex items-center rounded bg-[#FFBB1C] px-1.5 py-0.5 font-mono text-[10px] font-bold tracking-wider text-[#07122B] uppercase">
-                CHECK24
-              </span>
-              <span className="text-base font-bold tracking-tight text-white">The-Quality-Fortress</span>
+            <button
+              onClick={goHome}
+              className="group flex items-center gap-3 rounded-md text-left outline-none transition-opacity hover:opacity-90 focus-visible:ring-2 focus-visible:ring-white/40"
+            >
+              <Check24Logo className="h-5 w-auto shrink-0 text-white" />
+              <span className="h-4 w-px bg-white/25" aria-hidden="true" />
+              <span className="text-sm font-semibold tracking-tight text-white/95">The-Quality-Fortress</span>
             </button>
             {report && (
               <button
@@ -269,20 +272,20 @@ export default function App() {
                     onClick={() => switchView(v.id)}
                     className={cn(
                       "relative rounded-md px-3 py-1.5 text-xs font-semibold transition-colors",
-                      active ? "text-[#07122B]" : "text-white/80 hover:bg-white/10 hover:text-white",
+                      active ? "text-[#022D94]" : "text-white/80 hover:bg-white/10 hover:text-white",
                     )}
                   >
                     {active && (
                       <motion.span
                         layoutId="nav-pill"
-                        className="absolute inset-0 rounded-md bg-[#FFBB1C]"
+                        className="absolute inset-0 rounded-md bg-white"
                         transition={{ type: "spring", bounce: 0.15, duration: 0.35 }}
                       />
                     )}
                     <span className="relative inline-flex items-center gap-1.5">
                       {v.label}
                       {v.id === "config" && configModified && (
-                        <span className={cn("size-1.5 rounded-full", active ? "bg-[#022D94]" : "bg-[#FFBB1C]")} />
+                        <span className={cn("size-1.5 rounded-full", active ? "bg-[#022D94]" : "bg-[#93C5FD]")} />
                       )}
                     </span>
                   </button>
@@ -305,7 +308,7 @@ export default function App() {
               <button
                 onClick={runAnalysis}
                 disabled={analyzing}
-                className="inline-flex items-center gap-1.5 rounded-md bg-[#FFBB1C] px-3 py-1.5 text-xs font-semibold text-[#07122B] transition-colors hover:bg-[#f0ae10] disabled:opacity-50"
+                className="inline-flex items-center gap-1.5 rounded-md bg-white px-3 py-1.5 text-xs font-semibold text-[#022D94] transition-colors hover:bg-white/90 disabled:opacity-50"
               >
                 {analyzing ? <Loader2 className="size-3.5 animate-spin" /> : <Play className="size-3" />}
                 {analyzing ? "Analyzing…" : "Run analysis"}

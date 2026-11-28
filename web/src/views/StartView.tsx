@@ -36,12 +36,9 @@ export function StartView({
       {/* Past Runs */}
       <section className="rounded-xl border border-border bg-card p-6 shadow-xs">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <div className="flex items-center gap-2">
-              <History className="size-4 text-[#022D94] dark:text-[#FFBB1C]" />
-              <h2 className="text-base font-bold tracking-tight text-[#022D94] dark:text-white">Past Runs</h2>
-            </div>
-            <div className="mt-1.5 h-0.5 w-8 rounded-full bg-[#FFBB1C]" />
+          <div className="flex items-center gap-2">
+            <History className="size-4 text-[#022D94] dark:text-[#60A5FA]" />
+            <h2 className="text-base font-bold tracking-tight text-[#022D94] dark:text-white">Past Runs</h2>
           </div>
 
           <div>
@@ -78,10 +75,10 @@ export function StartView({
               <li key={run.id}>
                 <button
                   onClick={() => onSelectRun(run)}
-                  className="group flex w-full items-center justify-between gap-3 py-3 text-left transition-colors hover:text-[#005EA8] dark:hover:text-[#FFBB1C]"
+                  className="group flex w-full items-center justify-between gap-3 py-3 text-left transition-colors hover:text-[#005EA8] dark:hover:text-[#60A5FA]"
                 >
                   <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-xs">
-                    <span className="text-sm font-semibold text-foreground group-hover:text-[#005EA8] dark:group-hover:text-[#FFBB1C]">
+                    <span className="text-sm font-semibold text-foreground group-hover:text-[#005EA8] dark:group-hover:text-[#60A5FA]">
                       {run.repo}
                     </span>
                     <span className="font-mono text-muted-foreground">{run.sha.slice(0, 10)}</span>
@@ -92,7 +89,7 @@ export function StartView({
                       </span>
                     )}
                   </div>
-                  <ArrowRight className="size-4 shrink-0 text-muted-foreground transition-transform group-hover:translate-x-0.5 group-hover:text-[#005EA8] dark:group-hover:text-[#FFBB1C]" />
+                  <ArrowRight className="size-4 shrink-0 text-muted-foreground transition-transform group-hover:translate-x-0.5 group-hover:text-[#005EA8] dark:group-hover:text-[#60A5FA]" />
                 </button>
               </li>
             ))}
@@ -103,10 +100,7 @@ export function StartView({
       {/* New Analysis */}
       <section className="rounded-xl border border-border bg-card p-6 shadow-xs">
         <div className="flex flex-wrap items-center justify-between gap-4">
-          <div>
-            <h2 className="text-base font-bold tracking-tight text-[#022D94] dark:text-white">New Analysis</h2>
-            <div className="mt-1.5 h-0.5 w-8 rounded-full bg-[#FFBB1C]" />
-          </div>
+          <h2 className="text-base font-bold tracking-tight text-[#022D94] dark:text-white">New Analysis</h2>
           <button
             onClick={onRunAnalysis}
             disabled={analyzing}
@@ -123,7 +117,7 @@ export function StartView({
             <select
               value={config.repo}
               onChange={(e) => onConfigChange({ repo: e.target.value })}
-              className="rounded-lg border border-border bg-background px-3 py-2 text-sm text-foreground outline-none focus:border-[#005EA8] dark:focus:border-[#FFBB1C]"
+              className="rounded-lg border border-border bg-background px-3 py-2 text-sm text-foreground outline-none focus:border-[#005EA8] dark:focus:border-[#60A5FA]"
             >
               {REPOS.map((r) => (
                 <option key={r} value={r}>
@@ -168,7 +162,7 @@ export function StartView({
                   type="date"
                   value={config.startDate}
                   onChange={(e) => onConfigChange({ startDate: e.target.value })}
-                  className="rounded-lg border border-border bg-background px-3 py-2 font-mono text-sm text-foreground outline-none focus:border-[#005EA8] dark:focus:border-[#FFBB1C] dark:[color-scheme:dark]"
+                  className="rounded-lg border border-border bg-background px-3 py-2 font-mono text-sm text-foreground outline-none focus:border-[#005EA8] dark:focus:border-[#60A5FA] dark:[color-scheme:dark]"
                 />
               </div>
               <div className="flex flex-col gap-1.5">
@@ -177,7 +171,7 @@ export function StartView({
                   type="date"
                   value={config.endDate}
                   onChange={(e) => onConfigChange({ endDate: e.target.value })}
-                  className="rounded-lg border border-border bg-background px-3 py-2 font-mono text-sm text-foreground outline-none focus:border-[#005EA8] dark:focus:border-[#FFBB1C] dark:[color-scheme:dark]"
+                  className="rounded-lg border border-border bg-background px-3 py-2 font-mono text-sm text-foreground outline-none focus:border-[#005EA8] dark:focus:border-[#60A5FA] dark:[color-scheme:dark]"
                 />
               </div>
             </div>
@@ -190,7 +184,7 @@ export function StartView({
                 max={50000}
                 value={config.lastCommits}
                 onChange={(e) => onConfigChange({ lastCommits: Math.max(1, Number(e.target.value) || 1) })}
-                className="rounded-lg border border-border bg-background px-3 py-2 font-mono text-sm text-foreground outline-none focus:border-[#005EA8] dark:focus:border-[#FFBB1C]"
+                className="rounded-lg border border-border bg-background px-3 py-2 font-mono text-sm text-foreground outline-none focus:border-[#005EA8] dark:focus:border-[#60A5FA]"
               />
             </div>
           )}

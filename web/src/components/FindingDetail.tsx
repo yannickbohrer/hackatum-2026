@@ -36,7 +36,7 @@ export function FindingDetail({ finding: f, judgedTop, onSelectModule }: Props) 
           {onSelectModule && f.entity.module && (
             <button
               onClick={() => onSelectModule(f.entity.module)}
-              className="text-[#005EA8] hover:underline dark:text-[#FFBB1C]"
+              className="text-[#005EA8] hover:underline dark:text-[#60A5FA]"
             >
               ({f.entity.module})
             </button>
@@ -46,7 +46,7 @@ export function FindingDetail({ finding: f, judgedTop, onSelectModule }: Props) 
 
       <div className="grid min-w-0 gap-5 lg:grid-cols-2">
         <div className="flex min-w-0 flex-col gap-5">
-          <Card className="min-w-0 border-[#022D94]/20 bg-[#F2F5FA]/70 dark:border-[#2A4B8D]/60 dark:bg-[#0D1C3D]">
+          <Card className="min-w-0 border-[#022D94]/20 bg-[#F2F5FA]/70 dark:border-[#262B35] dark:bg-[#13161C]">
             <CardHeader>
               <CardTitle className="font-mono text-[11px] font-semibold uppercase tracking-wider text-[#022D94] dark:text-[#93C5FD]">
                 Measured facts
@@ -73,7 +73,7 @@ export function FindingDetail({ finding: f, judgedTop, onSelectModule }: Props) 
                   </li>
                 ))}
               </ul>
-              {f.downweight && <p className="mt-3 text-xs text-amber-700 dark:text-[#FFBB1C]">Downweighted: {f.downweight}</p>}
+              {f.downweight && <p className="mt-3 text-xs text-rose-600 dark:text-rose-400">Downweighted: {f.downweight}</p>}
             </CardContent>
           </Card>
 
@@ -99,7 +99,7 @@ export function FindingDetail({ finding: f, judgedTop, onSelectModule }: Props) 
                         href={s.permalink}
                         target="_blank"
                         rel="noreferrer"
-                        className="flex items-center gap-1 font-sans text-xs text-[#FFBB1C] hover:text-[#ffd25a]"
+                        className="flex items-center gap-1 font-sans text-xs text-[#93C5FD] hover:text-white"
                       >
                         GitHub <ExternalLink className="size-3" />
                       </a>
@@ -144,7 +144,7 @@ function JudgmentCard({ f, judgedTop, onCite }: { f: Finding; judgedTop: number;
   const fc = j.first_cut_refactor
   const n = j.root_cause_diagnosis.citations.length + fc.citations.length
   return (
-    <Card className="border-[#F5B800]/60 bg-[#FFF9E6]/70 dark:border-[#FFBB1C]/35 dark:bg-[#191914]">
+    <Card className="border-[#022D94]/25 bg-card dark:border-[#3B82F6]/35">
       <CardContent>
         <JudgmentHeader j={j} n={n} />
         <dl className="mt-3.5 flex flex-col gap-3.5 text-sm leading-relaxed">
@@ -165,7 +165,7 @@ function JudgmentCard({ f, judgedTop, onCite }: { f: Finding; judgedTop: number;
 function JudgmentHeader({ j, n }: { j: NonNullable<Finding["judgment"]>; n: number }) {
   return (
     <div className="flex flex-wrap items-center gap-2">
-      <Pill className="bg-[#FFBB1C] font-semibold text-[#07122B]">LLM judgment</Pill>
+      <Pill className="bg-[#022D94] font-semibold text-white dark:bg-[#3B82F6]">LLM judgment</Pill>
       {n > 0 && <span className="font-mono text-[11px] text-emerald-700 dark:text-emerald-400">✓ {n}/{n} verified</span>}
       <span className="ml-auto font-mono text-[11px] text-muted-foreground">{j.model}</span>
     </div>
@@ -175,7 +175,7 @@ function JudgmentHeader({ j, n }: { j: NonNullable<Finding["judgment"]>; n: numb
 function Block({ label, text, cites, onCite }: { label: string; text: string; cites?: Citation[]; onCite?: (sid: string) => void }) {
   return (
     <div>
-      <dt className="mb-1 font-mono text-[11px] font-semibold uppercase tracking-wider text-[#7A5200] dark:text-[#FFBB1C]/85">{label}</dt>
+      <dt className="mb-1 font-mono text-[11px] font-semibold uppercase tracking-wider text-[#022D94] dark:text-[#93C5FD]">{label}</dt>
       <dd className="text-foreground/90">
         {codeSpans(text).map((p, i) =>
           p.code ? (
@@ -190,7 +190,7 @@ function Block({ label, text, cites, onCite }: { label: string; text: string; ci
           <button
             key={i}
             onClick={() => onCite?.(c.snippet)}
-            className="ml-1.5 inline-flex items-center rounded bg-[#022D94]/10 px-1.5 py-0.5 font-mono text-[11px] text-[#022D94] hover:bg-[#022D94]/20 dark:bg-[#FFBB1C]/15 dark:text-[#FFBB1C] dark:hover:bg-[#FFBB1C]/25"
+            className="ml-1.5 inline-flex items-center rounded bg-[#022D94]/10 px-1.5 py-0.5 font-mono text-[11px] text-[#022D94] hover:bg-[#022D94]/20 dark:bg-[#3B82F6]/20 dark:text-[#93C5FD] dark:hover:bg-[#3B82F6]/30"
           >
             {c.snippet} L{c.start}–{c.end}
           </button>

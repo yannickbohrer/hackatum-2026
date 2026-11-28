@@ -41,10 +41,7 @@ export function ConfigView({
       {/* 1 · Run Analysis & Timeline */}
       <section className="rounded-xl border border-border bg-card p-6 shadow-xs">
         <div className="flex flex-wrap items-center justify-between gap-4">
-          <div>
-            <h2 className="text-base font-bold tracking-tight text-[#022D94] dark:text-white">Analysis &amp; Timeline</h2>
-            <div className="mt-1.5 h-0.5 w-8 rounded-full bg-[#FFBB1C]" />
-          </div>
+          <h2 className="text-base font-bold tracking-tight text-[#022D94] dark:text-white">Analysis &amp; Timeline</h2>
           <button
             onClick={onRunAnalysis}
             disabled={analyzing}
@@ -60,7 +57,7 @@ export function ConfigView({
             <select
               value={config.repo}
               onChange={(e) => onChange({ repo: e.target.value })}
-              className="rounded-lg border border-border bg-background px-3 py-2 text-sm text-foreground outline-none focus:border-[#005EA8] dark:focus:border-[#FFBB1C]"
+              className="rounded-lg border border-border bg-background px-3 py-2 text-sm text-foreground outline-none focus:border-[#005EA8] dark:focus:border-[#3B82F6]"
             >
               {REPOS.map((r) => (
                 <option key={r} value={r}>
@@ -90,7 +87,7 @@ export function ConfigView({
                   type="date"
                   value={config.startDate}
                   onChange={(e) => onChange({ startDate: e.target.value })}
-                  className="rounded-lg border border-border bg-background px-3 py-2 font-mono text-sm text-foreground outline-none focus:border-[#005EA8] dark:focus:border-[#FFBB1C] dark:[color-scheme:dark]"
+                  className="rounded-lg border border-border bg-background px-3 py-2 font-mono text-sm text-foreground outline-none focus:border-[#005EA8] dark:focus:border-[#3B82F6] dark:[color-scheme:dark]"
                 />
               </Field>
               <Field label="End date">
@@ -98,7 +95,7 @@ export function ConfigView({
                   type="date"
                   value={config.endDate}
                   onChange={(e) => onChange({ endDate: e.target.value })}
-                  className="rounded-lg border border-border bg-background px-3 py-2 font-mono text-sm text-foreground outline-none focus:border-[#005EA8] dark:focus:border-[#FFBB1C] dark:[color-scheme:dark]"
+                  className="rounded-lg border border-border bg-background px-3 py-2 font-mono text-sm text-foreground outline-none focus:border-[#005EA8] dark:focus:border-[#3B82F6] dark:[color-scheme:dark]"
                 />
               </Field>
             </div>
@@ -111,7 +108,7 @@ export function ConfigView({
                   max={50000}
                   value={config.lastCommits}
                   onChange={(e) => onChange({ lastCommits: Math.max(1, Number(e.target.value) || 1) })}
-                  className="rounded-lg border border-border bg-background px-3 py-2 font-mono text-sm text-foreground outline-none focus:border-[#005EA8] dark:focus:border-[#FFBB1C]"
+                  className="rounded-lg border border-border bg-background px-3 py-2 font-mono text-sm text-foreground outline-none focus:border-[#005EA8] dark:focus:border-[#3B82F6]"
                 />
               </Field>
             </div>
@@ -128,12 +125,9 @@ export function ConfigView({
       {/* 2 · Past Runs */}
       <section className="rounded-xl border border-border bg-card p-6 shadow-xs">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <div className="flex items-center gap-2">
-              <History className="size-4 text-[#022D94] dark:text-[#FFBB1C]" />
-              <h2 className="text-base font-bold tracking-tight text-[#022D94] dark:text-white">Past Runs</h2>
-            </div>
-            <div className="mt-1.5 h-0.5 w-8 rounded-full bg-[#FFBB1C]" />
+          <div className="flex items-center gap-2">
+            <History className="size-4 text-[#022D94] dark:text-[#60A5FA]" />
+            <h2 className="text-base font-bold tracking-tight text-[#022D94] dark:text-white">Past Runs</h2>
           </div>
 
           <div>
@@ -229,7 +223,7 @@ export function ConfigView({
               max={100}
               value={config.minEdgeWeight}
               onChange={(e) => onChange({ minEdgeWeight: Number(e.target.value) })}
-              className="w-full accent-[#022D94] dark:accent-[#FFBB1C]"
+              className="w-full accent-[#022D94] dark:accent-[#3B82F6]"
             />
           </Field>
 
@@ -251,7 +245,7 @@ export function ConfigView({
                 type="checkbox"
                 checked={config.cycleOnly}
                 onChange={(e) => onChange({ cycleOnly: e.target.checked })}
-                className="accent-[#022D94] dark:accent-[#FFBB1C]"
+                className="accent-[#022D94] dark:accent-[#3B82F6]"
               />
               <span>Cycle members only</span>
             </label>
@@ -260,7 +254,7 @@ export function ConfigView({
                 type="checkbox"
                 checked={config.hideIsolated}
                 onChange={(e) => onChange({ hideIsolated: e.target.checked })}
-                className="accent-[#022D94] dark:accent-[#FFBB1C]"
+                className="accent-[#022D94] dark:accent-[#3B82F6]"
               />
               <span>Hide isolated modules</span>
             </label>
@@ -278,7 +272,7 @@ export function ConfigView({
               step={5}
               value={config.highBreaksThreshold}
               onChange={(e) => onChange({ highBreaksThreshold: Number(e.target.value) })}
-              className="w-full accent-[#022D94] dark:accent-[#FFBB1C]"
+              className="w-full accent-[#022D94] dark:accent-[#3B82F6]"
             />
           </Field>
 
@@ -290,7 +284,7 @@ export function ConfigView({
               step={5}
               value={config.highExposureThreshold}
               onChange={(e) => onChange({ highExposureThreshold: Number(e.target.value) })}
-              className="w-full accent-[#022D94] dark:accent-[#FFBB1C]"
+              className="w-full accent-[#022D94] dark:accent-[#3B82F6]"
             />
           </Field>
 
@@ -302,7 +296,7 @@ export function ConfigView({
               step={1}
               value={config.highFanInThreshold}
               onChange={(e) => onChange({ highFanInThreshold: Number(e.target.value) })}
-              className="w-full accent-[#022D94] dark:accent-[#FFBB1C]"
+              className="w-full accent-[#022D94] dark:accent-[#3B82F6]"
             />
           </Field>
 
