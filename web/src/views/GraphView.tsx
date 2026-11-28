@@ -2,7 +2,6 @@ import { useMemo, useState } from "react"
 import { motion } from "motion/react"
 
 import { TimelineBar } from "@/components/TimelineBar"
-import { BorderBeam } from "@/components/ui/border-beam"
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { moduleAlerts } from "@/lib/config"
 import { fmt } from "@/lib/format"
@@ -231,8 +230,7 @@ export function GraphView({
         </p>
       </div>
 
-      <div className="relative overflow-hidden rounded-xl border border-border bg-card/90 backdrop-blur-[2px]">
-        <BorderBeam size={200} duration={18} colorFrom="#6366f1" colorTo="#8b5cf6" borderWidth={1} />
+      <div className="overflow-hidden rounded-xl border border-border bg-card">
         {filteredModules.length === 0 ? (
           <div className="grid h-60 place-items-center text-sm text-muted-foreground">
             <span>

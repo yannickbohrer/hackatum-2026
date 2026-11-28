@@ -23,8 +23,8 @@ export function NumberTicker({
   const ref = useRef<HTMLSpanElement>(null)
   const motionValue = useMotionValue(direction === "down" ? value : startValue)
   const springValue = useSpring(motionValue, {
-    damping: 60,
-    stiffness: 100,
+    damping: 35,
+    stiffness: 450,
   })
   const isInView = useInView(ref, { once: true, margin: "0px" })
 
@@ -61,7 +61,7 @@ export function NumberTicker({
     <span
       ref={ref}
       className={cn(
-        "inline-block tracking-wider text-black tabular-nums dark:text-white",
+        "inline-block tracking-wider tabular-nums",
         className
       )}
       {...props}
