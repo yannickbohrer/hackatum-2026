@@ -58,6 +58,35 @@ I18N = re.compile(r"(^|/)(i18n|locales?|translations?|lang)/|(^|/)messages[^/]*\
 
 # ---- artifacts --------------------------------------------------------------------------------------
 
+BROWSER_DEPS = {"vue", "react", "react-dom", "svelte", "preact", "solid-js", "@angular/core", "next", "nuxt",
+                "astro", "lit", "ember-source"}
+EXT_KIND_AFFINITY = {
+    ".ts": {"npm", "angular"}, ".tsx": {"npm", "angular"}, ".js": {"npm", "angular"}, ".jsx": {"npm", "angular"},
+    ".mjs": {"npm", "angular"}, ".cjs": {"npm", "angular"}, ".vue": {"npm", "angular"}, ".svelte": {"npm", "angular"},
+    ".css": {"npm", "angular"}, ".scss": {"npm", "angular"}, ".sass": {"npm", "angular"}, ".less": {"npm", "angular"},
+    ".php": {"composer"}, ".java": {"gradle", "maven"}, ".kt": {"gradle", "maven"},
+    ".rb": {"gem"}, ".go": {"go"}, ".py": {"python"}, ".cs": {"dotnet"},
+}
+
+
+def owner_of(path: str, arts: list[dict]) -> str | None:
+    """Owning artifact of `path`: longest matching source root wins; ties (e.g. a backend and a frontend
+    manifest both at repo root `.`) break by language affinity, then artifact id."""
+    ext = posixpath.splitext(path)[1].lower()
+    preferred = EXT_KIND_AFFINITY.get(ext, set())
+    best, best_key = None, None
+    for a in arts:
+        kind = a.get("kind", "")
+        aff = 1 if kind in preferred else 0
+        for r in a["source_roots"]:
+            if r == "." or path == r or path.startswith(r + "/"):
+                ln = 0 if r == "." else len(r)
+                key = (ln, aff, a["id"])
+                if best_key is None or key[:2] > best_key[:2] or (key[:2] == best_key[:2] and key[2] < best_key[2]):
+                    best, best_key = a["id"], key
+    return best
+
+
 def _roots(u: dict) -> list[str]:
     if u["kind"] in ("gradle", "maven"):
         return [posixpath.join(u["root"], d) if u["root"] else d for d in JVM_SOURCE_DIRS]
@@ -66,11 +95,12 @@ def _roots(u: dict) -> list[str]:
     return [u["root"] or "."]
 
 
-def artifacts(deployables: dict, product_files: list[str], worktree: Path):
+def artifacts(deployables: dict, product_files: list[str], worktree: Path, repo_name: str | None = None):
     build = deployables["build"]
     angular = [u for u in build if u["kind"] == "angular"]
     angular_roots = {u["root"] for u in angular}
     root_npm = next((n for n in build if n["kind"] == "npm" and n["root"] == ""), None)
+    fileset = set(product_files)
     arts = []
     for u in build:
         npm = None
@@ -78,8 +108,17 @@ def artifacts(deployables: dict, product_files: list[str], worktree: Path):
             if u["root"] in angular_roots or (u["root"] == "" and angular):
                 continue   # the npm manifest of an angular project (or of the workspace hosting them)
             npm = u
-            executable = bool(u["bin"])
-            runtime = "node" if executable else "library"
+            has_browser_ui = bool(BROWSER_DEPS & set(u.get("external_deps", []))) or any(
+                posixpath.join(u["root"], cfg) if u["root"] else cfg in fileset
+                for cfg in ("vite.config.ts", "vite.config.js", "vite.config.mjs", "webpack.config.js",
+                            "webpack.config.ts")
+            )
+            if u["bin"]:
+                executable, runtime = True, "node"
+            elif u.get("private") and has_browser_ui:
+                executable, runtime = True, "browser"
+            else:
+                executable, runtime = False, "library"
         elif u["kind"] == "angular":
             npm = next((n for n in build if n["kind"] == "npm" and n["root"] == u["root"]), None)
             if npm is None and u["project_type"] == "application":
@@ -95,16 +134,23 @@ def artifacts(deployables: dict, product_files: list[str], worktree: Path):
                      "root": u.get("root", ""), "source_roots": _roots(u), "_unit": u, "_npm": npm})
 
     owner: dict[str, str] = {}
-    for f in product_files:   # longest matching source root wins
-        best, blen = None, -1
-        for a in arts:
-            for r in a["source_roots"]:
-                if r == "." or f == r or f.startswith(r + "/"):
-                    ln = 0 if r == "." else len(r)
-                    if ln > blen:
-                        best, blen = a["id"], ln
+    for f in product_files:   # longest matching source root wins; ties break by language affinity
+        best = owner_of(f, arts)
         if best:
             owner[f] = best
+    # Legacy / manifest-less root apps (e.g. WordPress with index.php and no root composer.json):
+    # if substantial product code is unassigned and no root server artifact exists, synthesize one.
+    unassigned_code = [f for f in product_files if f not in owner and posixpath.splitext(f)[1] in CODE_EXT]
+    has_root_server = any(a["root"] == "" and a["runtime"] == "server" for a in arts)
+    if not has_root_server and ("index.php" in fileset or len(unassigned_code) >= 50):
+        rname = repo_name or "app"
+        root_art = {"id": f"art:repo:{rname}", "name": rname, "kind": "repo", "build": [],
+                    "type": "executable", "runtime": "server", "root": "", "source_roots": ["."],
+                    "_unit": {"kind": "repo", "external_deps": [], "plugins": []}, "_npm": None}
+        arts.append(root_art)
+        for f in product_files:
+            if f not in owner:
+                owner[f] = root_art["id"]
     by_art = defaultdict(list)
     for f, a in sorted(owner.items()):
         by_art[a].append(f)
@@ -566,7 +612,7 @@ def mark_services(deployables: dict, arts: list[dict], cands: list[dict], produc
 def build(cfg: dict, deployables: dict, m: dict, worktree: Path, detected: list[dict] | None = None) -> dict:
     globs = deployables["non_product_globs"]
     product = [f for f in m["files"] if not deploy.non_product(f, globs)]
-    arts, owner, unassigned = artifacts(deployables, product, worktree)
+    arts, owner, unassigned = artifacts(deployables, product, worktree, repo_name=cfg.get("name"))
     cands, members, files_of, stats = candidates(cfg, deployables, arts, owner, m, worktree, product)
     attach_frameworks(cands, files_of, detected or [])
     return {

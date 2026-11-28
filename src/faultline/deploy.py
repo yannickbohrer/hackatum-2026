@@ -32,10 +32,14 @@ JAVA_CONST = re.compile(r"static\s+final\s+String\s+(\w+)\s*=\s*([^;]+);")
 # generic non-product defaults (ADR 0010); repos.yaml `non_product` adds repo-specific globs on top
 DEFAULT_NON_PRODUCT = [
     "test/*", "tests/*", "*/test/*", "*/tests/*", "*/__tests__/*", "spec/*", "*/spec/*",
-    "e2e/*", "*/e2e/*", ".storybook/*", "*/.storybook/*",
+    "e2e/*", "*/e2e/*", "cypress/*", "*/cypress/*", "__mocks__/*", "*/__mocks__/*",
+    ".storybook/*", "*/.storybook/*",
     "*/openapi/*", "openapi/*", "*/generated/*", "generated/*",
-    "docs/*", "documentation/*", "node_modules/*", "*/node_modules/*", "vendor/*", "*/vendor/*", "3rdparty/*",
-    "*.spec.ts", "*.spec.js", "*.test.ts", "*.test.js", "*_test.go", "*_test.py", "test_*.py", "*_spec.rb",
+    "docs/*", "documentation/*", "build/*", "node_modules/*", "*/node_modules/*",
+    "vendor/*", "*/vendor/*", "vendor-bin/*", "*/vendor-bin/*", "3rdparty/*",
+    "composer/*", "*/composer/*",
+    "*.spec.ts", "*.spec.js", "*.test.ts", "*.test.js", "*.cy.ts", "*.cy.js",
+    "*_test.go", "*_test.py", "test_*.py", "*_spec.rb",
     "*.stories.ts", "*.stories.tsx", "*.fixtures.ts", "*test.helpers.ts", "*test-setup.ts", "*test-providers.ts",
     ".github/*", ".gitlab/*", ".idea/*", ".vscode/*", ".husky/*", ".devcontainer/*",
 ]
@@ -520,11 +524,19 @@ def discover(cfg: dict, worktree: Path, files: list[str], classes: dict[str, dic
     prod = [f for f in files if not non_product(f, globs)]
     readers = (gradle_units, maven_units, npm_units, angular_units, composer_units, gem_units, go_units,
                dotnet_units, python_units)
+    repo_name = cfg.get("name")
+    build_units = []
+    for r in readers:
+        for u in r(worktree, prod):
+            if _is_template_unit(u):
+                continue
+            if repo_name and u.get("root") == "" and u.get("name") == "root":
+                u = {**u, "name": repo_name, "id": f"build:{u['kind']}:{repo_name}"}
+            build_units.append(u)
     return {
         "non_product_globs": globs,
         "files": {"total": len(files), "product": len(prod)},
-        "build": sorted((u for r in readers for u in r(worktree, prod) if not _is_template_unit(u)),
-                        key=lambda u: u["id"]),
+        "build": sorted(build_units, key=lambda u: u["id"]),
         "compose": compose_facts(worktree, prod),
         "k8s": k8s_workloads(worktree, prod),
         "non_production_deployment_files": sorted(f for f in files if non_production_deployment(f)
