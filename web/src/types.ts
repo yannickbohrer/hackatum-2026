@@ -56,12 +56,34 @@ export interface StructuralContext {
   data_class?: boolean
 }
 
+export interface FirstCutRefactor {
+  tactic:
+    | "extract_api_facade"
+    | "invert_dependency"
+    | "replace_call_with_event"
+    | "split_class"
+    | "move_class"
+    | "accept_as_intentional"
+  tactic_label?: string
+  action: string
+  citations: RubricCitation[]
+  target_module: string
+}
+
+export interface RepoSummary {
+  headline: string
+  bullets: string[]
+  verified: boolean
+}
+
 export interface RubricJudgment {
   severity: "HIGH" | "MEDIUM" | "LOW"
   justified_hub: boolean
   failed_check_count: number
   checks: RubricCheck[]
   failed_checks: RubricCheck[]
+  rank_rationale?: string | null
+  first_cut_refactor?: FirstCutRefactor | null
   recommended_action: string
   structural_context: StructuralContext
   allowed_ranges: [number, number][]
@@ -82,6 +104,8 @@ export interface FixFirstItem {
   failed_check_count: number
   checks: RubricCheck[]
   failed_checks: RubricCheck[]
+  rank_rationale?: string | null
+  first_cut_refactor?: FirstCutRefactor | null
   recommended_action: string
   structural_context: StructuralContext
   allowed_ranges: [number, number][]
@@ -257,6 +281,12 @@ export interface Report {
     retries?: number
     downgraded_to_abstain?: number
     dismissed_hubs?: number
+    verified_refactors?: number
+    dropped_refactors?: number
+    verified_rationales?: number
+    abstained_rationales?: number
+    summary_verified?: boolean
+    dropped_summary_items?: number
     judged: number
     abstained: number
     dropped: number
@@ -272,6 +302,10 @@ export interface Report {
   dimension_rankings?: Partial<Record<Dimension, Finding[]>>
   /** ADR 0017 Fix-First judged candidates (ordered by deterministic stage5_rank) */
   fix_first?: FixFirstItem[]
+  /** ADR 0017 Stage 7 jury-facing repo executive summary */
+  repo_summary?: RepoSummary | null
+  /** ADR 0017 Stage 7 module-level summaries for modules with judged findings */
+  module_summaries?: Record<string, string>
   monthly_churn?: MonthlyChurnPoint[]
   drift_diff?: DriftDiff | null
   drift_report?: DriftReport | null

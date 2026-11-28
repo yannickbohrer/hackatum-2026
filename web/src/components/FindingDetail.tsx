@@ -103,7 +103,10 @@ export function FindingDetail({
   const legacyCites: Citation[] =
     j && !j.abstain ? [...j.root_cause_diagnosis.citations, ...j.first_cut_refactor.citations] : []
   const rubricCites: RubricCitation[] = rubric
-    ? rubric.checks.filter((c) => c.verdict === "true").flatMap((c) => c.citations)
+    ? [
+        ...rubric.checks.filter((c) => c.verdict === "true").flatMap((c) => c.citations),
+        ...(rubric.first_cut_refactor?.citations ?? []),
+      ]
     : []
 
   const highlights = (s: Snippet): number[] => {
@@ -180,6 +183,7 @@ export function FindingDetail({
       {rubric ? (
         <RubricSection
           rubric={rubric}
+          rank={f.rank}
           onCiteLines={jumpToLines}
         />
       ) : j ? (
@@ -313,11 +317,29 @@ function SeverityBadge({ severity, justifiedHub }: { severity: "HIGH" | "MEDIUM"
   )
 }
 
+function InlineCodeText({ text }: { text: string }) {
+  return (
+    <>
+      {codeSpans(text).map((part, i) =>
+        part.code ? (
+          <code key={i} className="rounded bg-muted px-1 py-0.5 font-mono text-[0.9em] text-foreground">
+            {part.text}
+          </code>
+        ) : (
+          <span key={i}>{part.text}</span>
+        ),
+      )}
+    </>
+  )
+}
+
 function RubricSection({
   rubric,
+  rank,
   onCiteLines,
 }: {
   rubric: NonNullable<Finding["rubric"]>
+  rank?: number
   onCiteLines: (start: number, end: number) => void
 }) {
   const [showClean, setShowClean] = useState(false)
@@ -325,12 +347,25 @@ function RubricSection({
   const structural = rubric.checks.filter((c) => c.check_id !== "H3_JUSTIFIED_HUB")
   const failed = structural.filter((c) => c.verdict === "true")
   const rest = rubric.checks.filter((c) => !(c.check_id !== "H3_JUSTIFIED_HUB" && c.verdict === "true"))
-  const verifiedTotal = failed.reduce((sum, c) => sum + c.citations.length, 0)
+  const fc = rubric.first_cut_refactor
+  const actionText = fc?.action || rubric.recommended_action
+  const verifiedTotal =
+    failed.reduce((sum, c) => sum + c.citations.length, 0) + (fc?.citations?.length ?? 0)
 
   return (
     <section className="flex min-w-0 flex-col gap-4">
-      {/* Hero action — derived deterministically from the verified checks */}
-      {rubric.recommended_action ? (
+      {/* Stage 7: Why this finding sits at its deterministic rank */}
+      {rubric.rank_rationale && (
+        <div className="rounded-lg border border-border bg-muted/30 px-4 py-2.5 text-xs leading-relaxed text-muted-foreground">
+          <span className="mr-1.5 font-mono font-semibold text-heading">
+            Why {rank !== undefined ? `#${rank}` : "ranked"}:
+          </span>
+          <InlineCodeText text={rubric.rank_rationale} />
+        </div>
+      )}
+
+      {/* Highlighted Hero Action — verified first-cut refactor, else derived deterministically from the verified checks */}
+      {actionText ? (
         <div
           className={cn(
             "rounded-lg border px-4 py-3.5",
@@ -341,9 +376,19 @@ function RubricSection({
                 : "border-primary/25 bg-primary/5",
           )}
         >
-          <div className="mb-1 flex flex-wrap items-center justify-between gap-2 text-xs">
-            <span className="font-semibold uppercase tracking-wide text-heading">
-              {rubric.justified_hub ? "Dismissed as justified hub" : "Recommended action"}
+          <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+            <span className="inline-flex flex-wrap items-center gap-2">
+              <span className="font-semibold uppercase tracking-wide text-heading">
+                {rubric.justified_hub ? "Dismissed as justified hub" : "Recommended action"}
+              </span>
+              {fc?.tactic && (
+                <Badge variant="outline" className="font-mono text-[10px] font-medium">
+                  {fc.tactic_label ?? fc.tactic}
+                </Badge>
+              )}
+              {fc?.target_module && (
+                <span className="font-mono text-[11px] text-muted-foreground">→ {fc.target_module}</span>
+              )}
             </span>
             <span className="inline-flex items-center gap-2 text-muted-foreground">
               {verifiedTotal > 0 && (
@@ -355,7 +400,25 @@ function RubricSection({
               <span className="font-mono text-[11px]">{rubric.model}</span>
             </span>
           </div>
-          <p className="text-sm font-medium leading-relaxed text-foreground">{rubric.recommended_action}</p>
+          <p className="text-sm font-medium leading-relaxed text-foreground">
+            <InlineCodeText text={actionText} />
+          </p>
+          {fc && fc.citations.length > 0 && (
+            <div className="mt-2 flex flex-wrap gap-1">
+              {fc.citations.map((c, i) => (
+                <button
+                  key={i}
+                  type="button"
+                  onClick={() => onCiteLines(c.start_line, c.end_line)}
+                  title="Jump to verified lines in Code evidence"
+                  className="inline-flex items-center gap-1 rounded bg-accent px-1.5 py-0.5 font-mono text-[11px] text-accent-foreground transition-colors hover:bg-primary/15"
+                >
+                  <BadgeCheck className="size-3 text-emerald-600 dark:text-emerald-400" />
+                  {lines(c.start_line, c.end_line)}
+                </button>
+              ))}
+            </div>
+          )}
         </div>
       ) : null}
 

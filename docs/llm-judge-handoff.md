@@ -76,18 +76,20 @@ Implemented only if time remains after the core 3-repo deliverables:
 
 ---
 
-## 5. Mechanical Verification & Annotation (Post-LLM)
+## 5. Stage 7 — Explain ("How do you rank & explain?") & Mechanical Verification
 
-Before writing `report.json`, run two deterministic Python passes:
+Before writing `report.json`, Stage 7 produces grounded explanations and runs deterministic Python verifiers:
 
-1. **Interval Citation Verifier (refines [ADR 0005](decisions/0005-llm-backend-and-validation.md)):** For every check where `verdict == true`, verify:
-   * `file` matches the candidate's `file_path`.
-   * `start_line <= end_line`.
-   * `[start_line, end_line]` falls strictly inside one of the `allowed_ranges` actually sent in the slice.
-   * *Failure policy:* Strip invalid citations (never fabricate or "fix up" a line number). If a `true` check loses all citations, trigger **at most 1 retry** with the validation error; if it still fails, downgrade that check's verdict to `abstain` and log it in the `report.json` receipt.
-2. **Deterministic Filtering Flags & Severity Annotation:**
+1. **Ranking Rationale (`rank_rationale`):** 1–2 sentences linking the candidate's deterministic metric facts (churn, CCN, fan-in, boundary breaks, SCC membership) with the verified Stage 6 checks. Every number and backticked identifier is checked against the sent facts/slice.
+2. **Validated First Refactoring Step (`first_cut_refactor`):** Structured object (`tactic`, `action`, `citations`, `target_module`) from the closed tactic list (`extract_api_facade`, `invert_dependency`, `replace_call_with_event`, `split_class`, `move_class`, `accept_as_intentional`). Verified against:
+   * Interval citation check (`file == file_path`, `start_line <= end_line`, within `allowed_ranges`).
+   * Deterministic tactic preconditions against facts + verified checks.
+   * Number & backticked-identifier grounding in `action`.
+3. **Executive Summaries (`repo_summary` & `module_summaries`):** 1 cached LLM call per repo producing a repo-level "At a glance" summary (headline + 3–4 grounded bullets) and 1–2 sentence summaries for modules with judged findings, each verified against repo KPIs, declared module names, and judged finding facts.
+4. **Failure Policy:** Strip invalid citations; trigger **at most 1 retry** per candidate with the exact validation error. After retry, downgrade failing checks to `abstain`, abstain ungrounded `rank_rationale`, drop invalid `first_cut_refactor`, and drop ungrounded summary items — logging all counts in `report.json.receipt`.
+5. **Deterministic Filtering Flags & Severity Annotation:**
    * Keep `stage5_rank` and all deterministic facts unchanged.
-   * If `H3_JUSTIFIED_HUB == true` and all 5 structural checks (`C1`–`H2`) are `false`/`abstain` → set `justified_hub: true` (the UI hides it from the default "Fix First" list, with a toggle to inspect dismissed hubs).
+   * If `H3_JUSTIFIED_HUB == true` and all 5 structural checks (`C1`–`H2`) are `false`/`abstain` → set `justified_hub: true`.
    * Compute `severity` (`HIGH` / `MEDIUM` / `LOW`) and `failed_check_count` deterministically from the verified check verdicts as an annotation alongside `stage5_rank`.
 
 ---
@@ -97,33 +99,60 @@ Before writing `report.json`, run two deterministic Python passes:
 ```json
 {
   "repo": "ls1intum/Artemis",
+  "repo_summary": {
+    "headline": "A 33-module dependency cycle and high boundary breakage concentrate change risk in core services.",
+    "bullets": [
+      "33 of 34 Java modules sit inside a single dependency cycle with 10,362 cross-module imports.",
+      "`ExamService` (#1) combines mixed orchestration/DB access, layer leakage, and a monolithic method."
+    ],
+    "verified": true
+  },
+  "module_summaries": {
+    "exam": "In a dependency cycle (I = 0.49); `ExamService` bypasses assessment module APIs and mixes orchestration with repository queries."
+  },
   "fix_first": [
     {
       "stage5_rank": 1,
-      "file": "src/main/java/de/tum/in/www1/artemis/service/ExampleService.java",
-      "node_id": "service.ExampleService",
+      "file": "src/main/java/de/tum/cit/aet/artemis/exam/service/ExamService.java",
+      "node_id": "exam.ExamService",
       "severity": "HIGH",
       "justified_hub": false,
+      "rank_rationale": "Ranked #1 because high churn and CCN 25 converge with 3 verified checks (`C1_MIXED_RESPONSIBILITY`, `C3_LAYER_LEAKAGE`, `H1_MONOLITHIC_METHOD`).",
+      "first_cut_refactor": {
+        "tactic": "extract_api_facade",
+        "action": "Extract the per-exercise count aggregation in `getStatsForChecklist` (lines 1418-1453) and route assessment repository dependencies (lines 56-59) through the assessment service API.",
+        "citations": [
+          { "file": "src/.../ExamService.java", "start_line": 56, "end_line": 59 },
+          { "file": "src/.../ExamService.java", "start_line": 1418, "end_line": 1453 }
+        ],
+        "target_module": ""
+      },
       "failed_checks": [
         {
           "check_id": "C1_MIXED_RESPONSIBILITY",
           "citations": [
-            { "file": "src/.../ExampleService.java", "start_line": 142, "end_line": 168 }
+            { "file": "src/.../ExamService.java", "start_line": 1418, "end_line": 1453 }
           ],
-          "reasoning": "Mixes HTTP-level orchestration with direct JPA repository mutations.",
-          "verdict": true
+          "reasoning": "Mixes per-exercise orchestration with direct repository count queries.",
+          "verdict": "true"
         }
       ],
-      "recommended_action": "Extract persistence calls (lines 142-168) into a dedicated domain repository adapter."
+      "recommended_action": "Extract the per-exercise count aggregation in `getStatsForChecklist` (lines 1418-1453) and route assessment repository dependencies (lines 56-59) through the assessment service API."
     }
   ],
   "drift_report": null,
   "receipt": {
-    "calls": 8,
+    "calls": 9,
     "cache_hits": 0,
     "verified_citations": 14,
     "retries": 1,
-    "downgraded_to_abstain": 0
+    "downgraded_to_abstain": 0,
+    "verified_refactors": 8,
+    "dropped_refactors": 0,
+    "verified_rationales": 8,
+    "abstained_rationales": 0,
+    "summary_verified": true,
+    "dropped_summary_items": 0
   }
 }
 ```

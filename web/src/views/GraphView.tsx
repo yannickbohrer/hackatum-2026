@@ -746,6 +746,33 @@ function GraphViewInner({
     <div className="flex flex-col gap-5">
       <GraphHeadline report={report} />
 
+      {report.repo_summary && (report.repo_summary.headline || report.repo_summary.bullets.length > 0) && (
+        <section
+          aria-label="Executive summary"
+          className="rounded-lg border border-border bg-card px-4 py-3.5"
+        >
+          <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+            <span className="font-semibold uppercase tracking-wide text-heading">At a glance</span>
+            {report.repo_summary.verified && (
+              <span className="inline-flex items-center gap-1 text-emerald-700 dark:text-emerald-400">
+                <BadgeCheck className="size-3.5" />
+                Grounded in repo facts
+              </span>
+            )}
+          </div>
+          {report.repo_summary.headline && (
+            <p className="text-sm font-medium leading-relaxed text-foreground">{report.repo_summary.headline}</p>
+          )}
+          {report.repo_summary.bullets.length > 0 && (
+            <ul className="mt-2 list-disc space-y-1 pl-4 text-xs leading-relaxed text-muted-foreground">
+              {report.repo_summary.bullets.map((b, i) => (
+                <li key={i}>{b}</li>
+              ))}
+            </ul>
+          )}
+        </section>
+      )}
+
       <div className="grid gap-x-8 gap-y-8 xl:grid-cols-[minmax(0,1fr)_22rem]">
         <div className="flex min-w-0 flex-col gap-3">
           {/* Breadcrumb + Toolbar */}

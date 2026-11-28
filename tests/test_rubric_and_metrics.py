@@ -126,6 +126,206 @@ def test_end_to_end_stub_explain_on_fixture(tmp_path, monkeypatch):
         assert [c["check_id"] for c in item["checks"]] == explain.CHECK_IDS
         assert item["severity"] in ("HIGH", "MEDIUM", "LOW")
         assert isinstance(item["justified_hub"], bool)
+        assert isinstance(item["rank_rationale"], str) and item["rank_rationale"]
+        if item["first_cut_refactor"] is not None:
+            assert item["first_cut_refactor"]["tactic"] in explain.TACTICS
+            assert item["recommended_action"] == item["first_cut_refactor"]["action"]
+    assert rep["repo_summary"] is not None
+    assert rep["repo_summary"]["verified"] is True
+    assert isinstance(rep["module_summaries"], dict)
+    assert rep["receipt"]["summary_verified"] is True
+    assert rep["receipt"]["dropped_summary_items"] == 0
+
+
+def test_stage7_tactic_preconditions_and_citation_validation():
+    checks = {cid: {"verdict": "false", "citations": []} for cid in explain.CHECK_IDS}
+    checks["C3_LAYER_LEAKAGE"] = {"verdict": "true", "citations": [{"file": "src/ExamService.java", "start_line": 56, "end_line": 59}]}
+    ctx = {
+        "module": "exam",
+        "stage5_rank": 1,
+        "metrics": {"boundary_breaks_out": 2, "back_edge_imports": 0, "cyclomatic_complexity": 25, "fan_out": 4},
+        "scc_context": {"in_cycle": False, "cycle_path": [], "cycle_imports": []},
+        "layer_violations": [{"kind": "boundary_break", "target": "assessment", "line": 56}],
+    }
+    cand = {
+        "stage5_rank": 1,
+        "file_path": "src/ExamService.java",
+        "entity": {"name": "ExamService", "module": "exam"},
+        "structural_context": ctx,
+        "allowed_ranges": [[50, 70], [1410, 1460]],
+        "slice_text": "56: import assessment.ComplaintRepository;\n1418: void getStatsForChecklist() {}",
+    }
+    kw, an = explain._candidate_grounding_sets(cand, checks, ["exam", "assessment"])
+
+    # Valid extract_api_facade with grounded action and valid citations
+    fc, errs, cstats = explain.verify_first_cut_refactor(
+        {
+            "tactic": "extract_api_facade",
+            "action": "Route `ComplaintRepository` (lines 56-59) through `assessment` API.",
+            "citations": [{"file": "src/ExamService.java", "start_line": 56, "end_line": 59}],
+            "target_module": "",
+        },
+        "src/ExamService.java",
+        cand["allowed_ranges"],
+        ctx,
+        checks,
+        False,
+        ["exam", "assessment"],
+        kw,
+        an,
+    )
+    assert errs == []
+    assert fc is not None and fc["tactic"] == "extract_api_facade"
+    assert cstats["verified_citations"] == 1
+
+    # Invalid invert_dependency (no cycle/back-edge)
+    fc_bad, errs_bad, _ = explain.verify_first_cut_refactor(
+        {
+            "tactic": "invert_dependency",
+            "action": "Invert dependency on lines 56-59.",
+            "citations": [{"file": "src/ExamService.java", "start_line": 56, "end_line": 59}],
+            "target_module": "",
+        },
+        "src/ExamService.java",
+        cand["allowed_ranges"],
+        ctx,
+        checks,
+        False,
+        ["exam", "assessment"],
+        kw,
+        an,
+    )
+    assert fc_bad is None
+    assert any("invert_dependency" in e for e in errs_bad)
+
+    # Invalid accept_as_intentional when not a justified hub
+    fc_hub, errs_hub, _ = explain.verify_first_cut_refactor(
+        {
+            "tactic": "accept_as_intentional",
+            "action": "Keep `ExamService` as is.",
+            "citations": [],
+            "target_module": "",
+        },
+        "src/ExamService.java",
+        cand["allowed_ranges"],
+        ctx,
+        checks,
+        False,
+        ["exam", "assessment"],
+        kw,
+        an,
+    )
+    assert fc_hub is None
+    assert any("accept_as_intentional" in e for e in errs_hub)
+
+    # Invalid move_class targeting nonexistent or same module
+    fc_mv, errs_mv, _ = explain.verify_first_cut_refactor(
+        {
+            "tactic": "move_class",
+            "action": "Move `ExamService` (lines 56-59).",
+            "citations": [{"file": "src/ExamService.java", "start_line": 56, "end_line": 59}],
+            "target_module": "ghost_module",
+        },
+        "src/ExamService.java",
+        cand["allowed_ranges"],
+        ctx,
+        checks,
+        False,
+        ["exam", "assessment"],
+        kw,
+        an,
+    )
+    assert fc_mv is None
+    assert any("move_class" in e for e in errs_mv)
+
+
+def test_stage7_rejects_hallucinated_numbers_and_identifiers_with_single_retry(monkeypatch):
+    bad_stage7 = {
+        **{cid: {"citations": [], "reasoning": "Clean", "verdict": "false"} for cid in explain.CHECK_IDS},
+        "C3_LAYER_LEAKAGE": {
+            "citations": [{"file": "src/Foo.java", "start_line": 10, "end_line": 15}],
+            "reasoning": "Direct import breaks boundary.",
+            "verdict": "true",
+        },
+        "rank_rationale": "Ranked #1 because `GhostHelper` has 999 violations.",
+        "first_cut_refactor": {
+            "tactic": "extract_api_facade",
+            "action": "Extract `MadeUpClass` (lines 10-15) to reduce 888 breaks.",
+            "citations": [{"file": "src/Foo.java", "start_line": 10, "end_line": 15}],
+            "target_module": "",
+        },
+    }
+    calls = []
+
+    def fake_complete(task, prompt_version, prompt, payload, schema, stats, stub_fn):
+        calls.append(task)
+        return bad_stage7, f"k-{len(calls)}"
+
+    monkeypatch.setattr(llm, "cached_complete", fake_complete)
+    cand = {
+        "finding_id": "f:1",
+        "stage5_rank": 1,
+        "entity": {"id": "c:Foo", "kind": "class", "name": "Foo", "module": "core", "file": "src/Foo.java"},
+        "dimension": "coupling",
+        "score": 0.9,
+        "file_path": "src/Foo.java",
+        "node_id": "core.Foo",
+        "structural_context": {"module": "core", "metrics": {"boundary_breaks_out": 2}},
+        "allowed_ranges": [[1, 30]],
+        "slice_text": "10: import other.InternalRepo;",
+        "snippets": [],
+    }
+    entry, meta = explain.judge_candidate(cand, "demo", "deadbeef", llm.Stats(), known_modules=["core", "other"])
+    assert calls == ["judge_rubric", "judge_rubric_retry"]
+    assert meta["retries"] == 1
+    assert entry["rank_rationale"] is None
+    assert entry["first_cut_refactor"] is None
+    # The dropped LLM refactor falls back to the deterministic action from the verified checks.
+    assert entry["recommended_action"] == explain.derive_recommended_action(entry["checks"], False)
+    assert entry["recommended_action"].startswith("Route access through the owning module's api/dto package")
+    assert meta["abstained_rationale"] == 1
+    assert meta["dropped_refactor"] == 1
+
+
+def test_stage7_summary_verifier_drops_ungrounded_claims():
+    facts = {
+        "repo": "artemis",
+        "counts": {"modules": 34, "largest_scc": 33, "boundary_breaks": 120},
+        "declared_modules": ["exam", "assessment"],
+        "judged_modules": [{"name": "exam", "instability": 0.49, "in_largest_scc": True, "boundary_breaks_in": 10}],
+        "top_findings": [
+            {
+                "stage5_rank": 1,
+                "name": "ExamService",
+                "module": "exam",
+                "failed_check_count": 3,
+                "failed_checks": ["C1_MIXED_RESPONSIBILITY", "C3_LAYER_LEAKAGE", "H1_MONOLITHIC_METHOD"],
+                "tactic": "extract_api_facade",
+                "action": "Extract `getStatsForChecklist`.",
+                "rank_rationale": "Ranked #1.",
+                "metrics": {"cyclomatic_complexity": 25},
+            }
+        ],
+    }
+    raw = {
+        "repo_summary": {
+            "headline": "33 of 34 modules sit in one cycle with 120 boundary breaks.",
+            "bullets": [
+                "`ExamService` (#1) confirmed 3 of 5 structural checks.",
+                "Hallucinated claim with 9999 bugs in `NonExistentService`.",
+            ],
+        },
+        "module_summaries": [
+            {"module": "exam", "summary": "`exam` (I = 0.49) centers on `ExamService` with CCN 25."},
+            {"module": "unknown_mod", "summary": "Should be dropped because module does not exist."},
+        ],
+    }
+    repo_sum, mod_sums, meta = explain.verify_summaries(raw, facts)
+    assert repo_sum is not None
+    assert len(repo_sum["bullets"]) == 1
+    assert "exam" in mod_sums and "unknown_mod" not in mod_sums
+    assert meta["dropped_summary_items"] == 2
+    assert meta["summary_verified"] is False
 
 
 def test_ast_slicer_keeps_class_header_and_top_two_methods():

@@ -141,6 +141,7 @@ export function ModuleDetail({
     filteredFindings[0] ??
     null
   const roleBrief = report.module_roles[mod.id]
+  const modSummary = report.module_summaries?.[mod.name]
   const inst = instabilityLabel(mod.instability)
 
   return (
@@ -187,6 +188,19 @@ export function ModuleDetail({
               </Button>
             </CollapsibleTrigger>
           </div>
+          {modSummary && (
+            <p className="max-w-3xl text-sm leading-relaxed text-muted-foreground">
+              {codeSpans(modSummary).map((part, i) =>
+                part.code ? (
+                  <code key={i} className="rounded bg-muted px-1 py-0.5 font-mono text-xs text-foreground">
+                    {part.text}
+                  </code>
+                ) : (
+                  <span key={i}>{part.text}</span>
+                ),
+              )}
+            </p>
+          )}
           <CollapsibleContent className="flex flex-col gap-3">
             {roleBrief && (
               <p className="max-w-3xl text-sm leading-relaxed text-muted-foreground">

@@ -31,6 +31,26 @@ def default_top_n() -> int:
         return DEFAULT_TOP_N
 
 
+SUMMARY_VERSION = "summary/1"
+
+TACTICS = [
+    "extract_api_facade",
+    "invert_dependency",
+    "replace_call_with_event",
+    "split_class",
+    "move_class",
+    "accept_as_intentional",
+]
+
+TACTIC_LABELS = {
+    "extract_api_facade": "Extract API facade",
+    "invert_dependency": "Invert dependency",
+    "replace_call_with_event": "Replace call with event",
+    "split_class": "Split class",
+    "move_class": "Move class",
+    "accept_as_intentional": "Accept as intentional",
+}
+
 CHECK_IDS = [
     "H3_JUSTIFIED_HUB",
     "C1_MIXED_RESPONSIBILITY",
@@ -97,20 +117,63 @@ _CHECK_SCHEMA = {
     },
 }
 
-# Anti-halo ordering across checks: H3_JUSTIFIED_HUB FIRST, then C1-C3, H1-H2.
-# The recommended action is derived deterministically from the verified checks (derive_recommended_action).
+_REFACTOR_SCHEMA = {
+    "type": "object",
+    "additionalProperties": False,
+    "required": ["tactic", "action", "citations", "target_module"],
+    "properties": {
+        "tactic": {"type": "string", "enum": TACTICS},
+        "action": {"type": "string"},
+        "citations": {"type": "array", "items": _CITATION_SCHEMA},
+        "target_module": {"type": "string"},
+    },
+}
+
+# Anti-halo ordering across checks: H3_JUSTIFIED_HUB FIRST, then C1-C3, H1-H2, then Stage 7 rank_rationale & first_cut_refactor.
+# Without a verified first_cut_refactor, the action is derived deterministically (derive_recommended_action).
 RUBRIC_SCHEMA = {
     "type": "object",
     "additionalProperties": False,
-    "required": [*CHECK_IDS],
+    "required": [*CHECK_IDS, "rank_rationale", "first_cut_refactor"],
     "properties": {
         **{cid: _CHECK_SCHEMA for cid in CHECK_IDS},
+        "rank_rationale": {"type": "string"},
+        "first_cut_refactor": _REFACTOR_SCHEMA,
+    },
+}
+
+SUMMARY_SCHEMA = {
+    "type": "object",
+    "additionalProperties": False,
+    "required": ["repo_summary", "module_summaries"],
+    "properties": {
+        "repo_summary": {
+            "type": "object",
+            "additionalProperties": False,
+            "required": ["headline", "bullets"],
+            "properties": {
+                "headline": {"type": "string"},
+                "bullets": {"type": "array", "items": {"type": "string"}},
+            },
+        },
+        "module_summaries": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "additionalProperties": False,
+                "required": ["module", "summary"],
+                "properties": {
+                    "module": {"type": "string"},
+                    "summary": {"type": "string"},
+                },
+            },
+        },
     },
 }
 
 RUBRIC_PROMPT = """You are a grounded software architecture judge evaluating ONE candidate file from {repo}.
 Deterministic static analysis produced the Structural Context Card and the line-numbered code slice below.
-Your job is to answer 6 orthogonal atomic binary checks ("true", "false", or "abstain").
+Your job is to answer 6 orthogonal atomic binary checks ("true", "false", or "abstain") AND provide Stage 7 grounded explanations (`rank_rationale` and `first_cut_refactor`).
 
 STRICT RULES:
 1. Evaluate H3_JUSTIFIED_HUB FIRST before judging failure modes.
@@ -118,6 +181,12 @@ STRICT RULES:
 3. Every check with verdict "true" MUST include at least one citation `{{"file": "{file_path}", "start_line": <int>, "end_line": <int>}}` whose `[start_line, end_line]` falls strictly inside one of the `allowed_ranges` shown below. Never cite omitted lines or other files.
 4. If the slice does not show enough code to decide a check confidently, set its verdict to "abstain".
 5. Keep reasoning concise (1-2 sentences) and grounded ONLY in the Structural Context Card and the shown lines.
+6. `rank_rationale`: 1-2 grounded sentences explaining WHY this file sits at deterministic Rank #{stage5_rank}, explicitly linking its deterministic metric facts (churn, complexity, fan-in/fan-out, boundary breaks, or SCC membership) with the checks that evaluated to "true". Use ONLY exact numbers from STRUCTURAL_CONTEXT_CARD / `allowed_ranges` and ONLY backticked identifiers that appear verbatim in CODE_SLICE or STRUCTURAL_CONTEXT_CARD.
+7. `first_cut_refactor`: concrete first refactoring step chosen from the closed tactic list (`extract_api_facade`, `invert_dependency`, `replace_call_with_event`, `split_class`, `move_class`, `accept_as_intentional`):
+   - `tactic`: must match the verified facts/checks (`accept_as_intentional` ONLY if H3_JUSTIFIED_HUB is "true" and all structural checks are "false"/"abstain"; `extract_api_facade` requires boundary breaks or C3_LAYER_LEAKAGE; `invert_dependency` requires cycle/back-edge facts or C2_AVOIDABLE_CYCLE_LINK; `split_class` requires C1_MIXED_RESPONSIBILITY / H1_MONOLITHIC_METHOD or high complexity/fan-out; `move_class` requires a `target_module` from KNOWN_MODULES different from the current module).
+   - `action`: 1-2 concrete sentences naming exact methods/dependencies from CODE_SLICE and exact line ranges from `allowed_ranges` (same specificity as: "Extract the per-exercise count aggregation in `getStatsForChecklist` (lines 1418-1453) into a dedicated exam statistics component, and route the assessment repository dependencies on lines 56-59 through the assessment module's service API.").
+   - `citations`: at least one verified `{{"file": "{file_path}", "start_line": <int>, "end_line": <int>}}` inside `allowed_ranges` (may be empty only for `accept_as_intentional` when no lines apply).
+   - `target_module`: empty string `""` unless `tactic` is `move_class`.
 
 CHECKS:
 - H3_JUSTIFIED_HUB: Is this file's high coupling architecturally justified (pure façade, central router, DI registry, or stateless utility)?
@@ -126,6 +195,9 @@ CHECKS:
 - C3_LAYER_LEAKAGE: Does this file bypass an architectural boundary (e.g., Controller calling Repository directly, or bypassing a module's api/domain/dto packages)?
 - H1_MONOLITHIC_METHOD: Does the slice contain a single method with deeply nested branching or multiple sequential sub-workflows that must change together?
 - H2_HIGH_BLAST_RADIUS_STATE: Given its high fan_in and callers, does this file expose mutable shared state or wide, tightly coupled signatures that force caller edits?
+
+KNOWN_MODULES:
+{known_modules}
 
 ALLOWED_RANGES (1-based inclusive):
 {allowed_ranges}
@@ -137,6 +209,17 @@ CODE_SLICE ({file_path}):
 {slice_text}
 {retry_note}"""
 
+
+SUMMARY_PROMPT = """You are writing a concise, jury-facing architectural executive summary ("At a glance: what is the main architectural problem?") for {repo}.
+
+STRICT RULES:
+1. `repo_summary.headline`: 1 crisp sentence naming the primary architectural tension.
+2. `repo_summary.bullets`: 3 to 4 concise bullets (~60-80 words total) covering structural coupling & change risk.
+3. `module_summaries`: 1-2 sentences for EACH module listed in `judged_modules`, summarizing its architectural tension and top verified finding(s).
+4. Grounding is mechanically verified: ONLY use numbers that appear verbatim in REPO_FACTS below, ONLY reference declared module names from `declared_modules`, and ONLY backtick identifiers present in REPO_FACTS. Never invent metrics, percentages, or symbol names.
+
+REPO_FACTS:
+{facts_json}"""
 
 
 def _in_allowed(start: int, end: int, allowed_ranges: list[list[int]]) -> bool:
@@ -220,12 +303,213 @@ def compute_severity(checks: dict[str, dict]) -> tuple[bool, int, str]:
     return justified_hub, count, severity
 
 
+def _candidate_grounding_sets(candidate: dict, checks: dict[str, dict], known_modules: list[str] | None = None) -> tuple[set[str], set[str]]:
+    """Build (known_words, allowed_numbers) strictly from sent slice, context card, and verified checks."""
+    ctx = candidate.get("structural_context") or {}
+    m = ctx.get("metrics") or {}
+    slice_text = candidate.get("slice_text") or ""
+    allowed_ranges = candidate.get("allowed_ranges") or []
+    entity = candidate.get("entity") or {}
+
+    known_words: set[str] = set(re.findall(r"[A-Za-z_$][\w$]*", slice_text))
+    known_words |= set(CHECK_IDS) | set(TACTICS)
+    if known_modules:
+        known_words |= set(known_modules)
+    for val in (entity.get("name"), entity.get("module"), candidate.get("file_path"), ctx.get("module")):
+        if isinstance(val, str):
+            known_words |= set(re.findall(r"[A-Za-z_$][\w$]*", val))
+    scc = ctx.get("scc_context") or {}
+    for mod in scc.get("cycle_path") or []:
+        known_words.add(str(mod))
+    for imp in scc.get("cycle_imports") or []:
+        if isinstance(imp, dict) and imp.get("symbol"):
+            known_words |= set(re.findall(r"[A-Za-z_$][\w$]*", str(imp["symbol"])))
+    for v in ctx.get("layer_violations") or []:
+        if isinstance(v, dict):
+            for k in ("target", "kind", "detail"):
+                if v.get(k):
+                    known_words |= set(re.findall(r"[A-Za-z_$][\w$]*", str(v[k])))
+    for c in ctx.get("top_callers") or []:
+        if isinstance(c, dict):
+            for k in ("entity", "module", "file"):
+                if c.get(k):
+                    known_words |= set(re.findall(r"[A-Za-z_$][\w$]*", str(c[k])))
+    wf = ctx.get("worst_fn")
+    if isinstance(wf, dict) and wf.get("name"):
+        known_words |= set(re.findall(r"[A-Za-z_$][\w$]*", str(wf["name"])))
+
+    allowed_numbers: set[str] = set()
+    if candidate.get("stage5_rank") is not None:
+        allowed_numbers.add(_norm(candidate["stage5_rank"]))
+    for v in m.values():
+        if isinstance(v, (int, float)) and not isinstance(v, bool):
+            allowed_numbers.add(_norm(v))
+            if isinstance(v, float):
+                allowed_numbers.add(_norm(round(v, 2)))
+    if isinstance(ctx.get("module_instability"), (int, float)):
+        inst = ctx["module_instability"]
+        allowed_numbers.add(_norm(inst))
+        allowed_numbers.add(f"{inst:.2f}")
+        allowed_numbers.add(_norm(round(inst * 100)))
+    if isinstance(wf, dict):
+        for k in ("ccn", "start", "end"):
+            if isinstance(wf.get(k), (int, float)):
+                allowed_numbers.add(_norm(wf[k]))
+    for a, b in allowed_ranges:
+        for ln in range(a, b + 1):
+            allowed_numbers.add(str(ln))
+    failed_count = sum(1 for cid in STRUCTURAL_CHECKS if checks.get(cid, {}).get("verdict") == "true")
+    allowed_numbers.add(str(failed_count))
+    allowed_numbers.add(str(len(STRUCTURAL_CHECKS)))
+    allowed_numbers.add(str(len(CHECK_IDS)))
+    if scc.get("cycle_path"):
+        allowed_numbers.add(str(len(scc["cycle_path"])))
+    if ctx.get("layer_violations"):
+        allowed_numbers.add(str(len(ctx["layer_violations"])))
+    if ctx.get("top_callers"):
+        allowed_numbers.add(str(len(ctx["top_callers"])))
+    return known_words, allowed_numbers
+
+
+def verify_grounded_text(text: str, known_words: set[str], allowed_numbers: set[str], label: str = "text") -> list[str]:
+    """Deterministically check that all backticked identifiers and standalone numbers are grounded."""
+    errs: list[str] = []
+    if not text or not text.strip():
+        return [f"{label} is empty"]
+    for ident in TICK_RE.findall(text):
+        for part in re.findall(r"[A-Za-z_$][\w$]*", ident):
+            if part not in known_words and not part.endswith((".ts", ".java", ".php", ".rb", ".js")):
+                errs.append(f"{label}: unknown identifier `{part}`")
+    for n in _numbers(text):
+        if n not in allowed_numbers:
+            errs.append(f"{label}: number {n} not in facts")
+    return errs
+
+
+def verify_rank_rationale(raw_text: object, known_words: set[str], allowed_numbers: set[str]) -> tuple[str | None, list[str]]:
+    """Validate Stage 7 rank_rationale against candidate facts and slice identifiers."""
+    text = str(raw_text or "").strip()
+    errs = verify_grounded_text(text, known_words, allowed_numbers, label="rank_rationale")
+    return (None, errs) if errs else (text, [])
+
+
+def verify_first_cut_refactor(
+    raw_fc: object,
+    file_path: str,
+    allowed_ranges: list[list[int]],
+    ctx: dict,
+    checks: dict[str, dict],
+    justified_hub: bool,
+    known_modules: list[str] | None,
+    known_words: set[str],
+    allowed_numbers: set[str],
+) -> tuple[dict | None, list[str], dict]:
+    """Mechanically verify Stage 7 first_cut_refactor: closed tactic, preconditions, citations, and text grounding."""
+    cite_stats = {"verified_citations": 0, "stripped_citations": 0}
+    if not isinstance(raw_fc, dict):
+        return None, ["first_cut_refactor missing or not an object"], cite_stats
+
+    errs: list[str] = []
+    tactic = str(raw_fc.get("tactic") or "").strip()
+    action = str(raw_fc.get("action") or "").strip()
+    target_module = str(raw_fc.get("target_module") or "").strip()
+    raw_cites = raw_fc.get("citations") or []
+
+    if tactic not in TACTICS:
+        errs.append(f"invalid tactic '{tactic}' (must be one of {TACTICS})")
+
+    valid_cites: list[dict] = []
+    for c in raw_cites:
+        if not isinstance(c, dict):
+            cite_stats["stripped_citations"] += 1
+            continue
+        cf, s, e = c.get("file"), c.get("start_line"), c.get("end_line")
+        if (
+            cf == file_path
+            and isinstance(s, int) and not isinstance(s, bool)
+            and isinstance(e, int) and not isinstance(e, bool)
+            and s <= e
+            and _in_allowed(s, e, allowed_ranges)
+        ):
+            valid_cites.append({"file": cf, "start_line": s, "end_line": e})
+            cite_stats["verified_citations"] += 1
+        else:
+            cite_stats["stripped_citations"] += 1
+
+    m = ctx.get("metrics") or {}
+    scc = ctx.get("scc_context") or {}
+    current_mod = str(ctx.get("module") or "")
+    modules_set = set(known_modules or [])
+
+    # Deterministic tactic preconditions
+    if tactic == "accept_as_intentional" and not justified_hub:
+        errs.append("accept_as_intentional requires H3_JUSTIFIED_HUB == true and 0 failed structural checks")
+    elif tactic == "extract_api_facade":
+        has_breaks = (
+            m.get("boundary_breaks_out", 0) > 0
+            or m.get("boundary_breaks_in", 0) > 0
+            or checks.get("C3_LAYER_LEAKAGE", {}).get("verdict") == "true"
+            or bool(ctx.get("layer_violations"))
+        )
+        if not has_breaks:
+            errs.append("extract_api_facade requires boundary breaks, layer violations, or C3_LAYER_LEAKAGE == true")
+    elif tactic == "invert_dependency":
+        has_cycle = (
+            m.get("back_edge_imports", 0) > 0
+            or bool(scc.get("in_cycle"))
+            or checks.get("C2_AVOIDABLE_CYCLE_LINK", {}).get("verdict") == "true"
+        )
+        if not has_cycle:
+            errs.append("invert_dependency requires cycle/back-edge facts or C2_AVOIDABLE_CYCLE_LINK == true")
+    elif tactic == "replace_call_with_event":
+        has_coupling = (
+            m.get("back_edge_imports", 0) > 0
+            or m.get("boundary_breaks_out", 0) > 0
+            or bool(scc.get("in_cycle"))
+            or checks.get("C2_AVOIDABLE_CYCLE_LINK", {}).get("verdict") == "true"
+            or checks.get("C3_LAYER_LEAKAGE", {}).get("verdict") == "true"
+        )
+        if not has_coupling:
+            errs.append("replace_call_with_event requires cycle, back-edge, or boundary-break evidence")
+    elif tactic == "split_class":
+        has_bloat = (
+            checks.get("C1_MIXED_RESPONSIBILITY", {}).get("verdict") == "true"
+            or checks.get("H1_MONOLITHIC_METHOD", {}).get("verdict") == "true"
+            or m.get("cyclomatic_complexity", 0) >= 30
+            or m.get("fan_out", 0) >= 5
+        )
+        if not has_bloat:
+            errs.append("split_class requires C1_MIXED_RESPONSIBILITY, H1_MONOLITHIC_METHOD, CCN >= 30, or fan_out >= 5")
+    elif tactic == "move_class":
+        if not target_module or target_module == current_mod or (modules_set and target_module not in modules_set):
+            errs.append(f"move_class requires an existing target_module != '{current_mod}'")
+
+    if tactic != "accept_as_intentional" and allowed_ranges and not valid_cites:
+        errs.append("first_cut_refactor requires at least 1 verified citation inside allowed_ranges")
+
+    errs.extend(verify_grounded_text(action, known_words, allowed_numbers, label="first_cut_refactor.action"))
+
+    if errs:
+        return None, errs, cite_stats
+
+    return {
+        "tactic": tactic,
+        "tactic_label": TACTIC_LABELS.get(tactic, tactic),
+        "action": action,
+        "citations": valid_cites,
+        "target_module": target_module if tactic == "move_class" else "",
+    }, [], cite_stats
+
+
 def stub_rubric(payload: dict) -> dict:
     """Deterministic schema-valid fallback for offline/test runs (FAULTLINE_LLM=stub)."""
     ctx = payload["structural_context"]
     file_path = payload["file_path"]
     ranges = payload["allowed_ranges"]
-    m = ctx["metrics"]
+    m = ctx.get("metrics") or {}
+    scc = ctx.get("scc_context") or {}
+    rank = ctx.get("stage5_rank", 1)
+    entity_name = payload.get("entity_name") or Path(file_path).stem
     cite = [{"file": file_path, "start_line": ranges[0][0], "end_line": min(ranges[0][1], ranges[0][0] + 5)}] if ranges else []
 
     def chk(cond: bool, reason: str) -> dict:
@@ -234,7 +518,7 @@ def stub_rubric(payload: dict) -> dict:
         return {"citations": [], "reasoning": reason, "verdict": "false" if cite else "abstain"}
 
     is_hub = bool(ctx.get("data_class")) and m.get("boundary_breaks_out", 0) == 0 and m.get("back_edge_imports", 0) == 0
-    out = {
+    checks_out = {
         "H3_JUSTIFIED_HUB": chk(is_hub, "Data-only hub with no outgoing violations." if is_hub else "Contains active service/behavioural dependencies."),
         "C1_MIXED_RESPONSIBILITY": chk(m.get("fan_out", 0) >= 6 and not is_hub, f"Imports from {m.get('fan_out', 0)} other modules."),
         "C2_AVOIDABLE_CYCLE_LINK": chk(m.get("back_edge_imports", 0) > 0, f"Has {m.get('back_edge_imports', 0)} upward back-edge imports."),
@@ -242,7 +526,52 @@ def stub_rubric(payload: dict) -> dict:
         "H1_MONOLITHIC_METHOD": chk(m.get("cyclomatic_complexity", 0) >= 50, f"Total cyclomatic complexity is {m.get('cyclomatic_complexity', 0)}."),
         "H2_HIGH_BLAST_RADIUS_STATE": chk(m.get("fan_in", 0) >= 5 and m.get("churn_90d", 0) >= 5, f"High fan-in ({m.get('fan_in', 0)}) combined with {m.get('churn_90d', 0)} commits."),
     }
-    return out
+    failed_ids = [cid for cid in STRUCTURAL_CHECKS if checks_out[cid]["verdict"] == "true"]
+    line_span = f"lines {cite[0]['start_line']}-{cite[0]['end_line']}" if cite else "the shown slice"
+
+    if is_hub and not failed_ids:
+        tactic = "accept_as_intentional"
+        action = f"Keep `{entity_name}` as an intentional shared hub; no structural refactor is needed."
+        fc_cites = cite
+    elif m.get("boundary_breaks_out", 0) > 0 or m.get("boundary_breaks_in", 0) > 0 or ctx.get("layer_violations"):
+        tactic = "extract_api_facade"
+        action = f"Route the boundary-breaking dependencies of `{entity_name}` ({line_span}) through the target module's explicit API facade."
+        fc_cites = cite
+    elif m.get("back_edge_imports", 0) > 0 or scc.get("in_cycle"):
+        tactic = "invert_dependency"
+        action = f"Break the cycle edge in `{entity_name}` ({line_span}) by introducing an interface or inverting the peer dependency."
+        fc_cites = cite
+    elif m.get("cyclomatic_complexity", 0) >= 30 or m.get("fan_out", 0) >= 5 or failed_ids:
+        tactic = "split_class"
+        action = f"Split `{entity_name}` ({line_span}) by extracting cohesive sub-workflows into a dedicated collaborator."
+        fc_cites = cite
+    else:
+        tactic = "split_class"
+        action = f"Review `{entity_name}` ({line_span}) for responsibility boundaries before further growth."
+        fc_cites = cite
+
+    if failed_ids:
+        checks_str = ", ".join(f"`{cid}`" for cid in failed_ids)
+        rationale = (
+            f"Ranked #{rank} because `{entity_name}` combines fan-out {m.get('fan_out', 0)} and "
+            f"CCN {m.get('cyclomatic_complexity', 0)} with {len(failed_ids)} verified check(s) ({checks_str})."
+        )
+    else:
+        rationale = (
+            f"Ranked #{rank} by deterministic metrics (fan-in {m.get('fan_in', 0)}, fan-out {m.get('fan_out', 0)}, "
+            f"CCN {m.get('cyclomatic_complexity', 0)}); 0 structural rubric checks failed."
+        )
+
+    return {
+        **checks_out,
+        "rank_rationale": rationale,
+        "first_cut_refactor": {
+            "tactic": tactic,
+            "action": action,
+            "citations": fc_cites,
+            "target_module": "",
+        },
+    }
 
 
 _REMEDIATION = {
@@ -296,47 +625,91 @@ def derive_recommended_action(checks: list[dict], justified_hub: bool) -> str:
     return text + "."
 
 
-def judge_candidate(candidate: dict, repo_name: str, commit_sha: str, stats: llm.Stats) -> tuple[dict, dict]:
-    """Evaluate one candidate with 1 structured call + at most 1 retry on citation failure."""
+def judge_candidate(
+    candidate: dict,
+    repo_name: str,
+    commit_sha: str,
+    stats: llm.Stats,
+    known_modules: list[str] | None = None,
+) -> tuple[dict, dict]:
+    """Evaluate one candidate (Stage 6 rubric + Stage 7 rationale & refactor) with at most 1 retry."""
     file_path = candidate["file_path"]
     allowed_ranges = candidate["allowed_ranges"]
     slice_text = candidate["slice_text"]
     ctx = candidate["structural_context"]
     context_json = json.dumps(ctx, indent=2, sort_keys=True)
+    modules_sorted = sorted(known_modules or [])
 
     payload = {
         "commit_sha": commit_sha,
         "file_path": file_path,
+        "entity_name": candidate["entity"]["name"],
         "slice_text": slice_text,
         "structural_context": ctx,
         "allowed_ranges": allowed_ranges,
+        "known_modules": modules_sorted,
+        "schema": RUBRIC_SCHEMA,
     }
     prompt = RUBRIC_PROMPT.format(
         repo=repo_name,
         file_path=file_path,
+        stage5_rank=candidate["stage5_rank"],
+        known_modules=json.dumps(modules_sorted),
         allowed_ranges=json.dumps(allowed_ranges),
         context_json=context_json,
         slice_text=slice_text,
         retry_note="",
     )
 
+    def _validate_all(raw_out: dict):
+        checks_, vstats_ = verify_rubric_output(raw_out, file_path, allowed_ranges)
+        jh_, _, _ = compute_severity(checks_)
+        kw_, an_ = _candidate_grounding_sets(candidate, checks_, modules_sorted)
+        rationale_, rat_errs_ = verify_rank_rationale(raw_out.get("rank_rationale"), kw_, an_)
+        fc_, fc_errs_, fc_cites_ = verify_first_cut_refactor(
+            raw_out.get("first_cut_refactor"),
+            file_path,
+            allowed_ranges,
+            ctx,
+            checks_,
+            jh_,
+            modules_sorted,
+            kw_,
+            an_,
+        )
+        return checks_, vstats_, rationale_, rat_errs_, fc_, fc_errs_, fc_cites_
+
     raw, cache_k = llm.cached_complete("judge_rubric", RUBRIC_VERSION, prompt, payload, RUBRIC_SCHEMA, stats, stub_rubric)
-    checks, vstats = verify_rubric_output(raw, file_path, allowed_ranges)
+    checks, vstats, rationale, rat_errs, first_cut, fc_errs, fc_cites = _validate_all(raw)
     retries = 0
     downgraded = 0
 
+    retry_reasons: list[str] = []
     if vstats["failed_citation_checks"] and allowed_ranges:
-        retries = 1
         err_checks = ", ".join(vstats["failed_citation_checks"])
-        retry_note = (
-            f"\n\nVALIDATION ERROR ON PREVIOUS ATTEMPT: Check(s) [{err_checks}] had verdict 'true' "
-            f"but 0 valid citations inside allowed_ranges {json.dumps(allowed_ranges)} for file '{file_path}'. "
-            "Fix those citations using ONLY exact line numbers from CODE_SLICE, or set verdict to 'abstain'."
+        retry_reasons.append(
+            f"Check(s) [{err_checks}] had verdict 'true' but 0 valid citations inside allowed_ranges "
+            f"{json.dumps(allowed_ranges)} for file '{file_path}'."
         )
-        retry_payload = {**payload, "retry_for": vstats["failed_citation_checks"]}
+    if "rank_rationale" in raw and rat_errs:
+        retry_reasons.append("rank_rationale validation failed: " + "; ".join(rat_errs))
+    if "first_cut_refactor" in raw and fc_errs:
+        retry_reasons.append("first_cut_refactor validation failed: " + "; ".join(fc_errs))
+
+    if retry_reasons:
+        retries = 1
+        retry_note = (
+            "\n\nVALIDATION ERROR ON PREVIOUS ATTEMPT:\n- "
+            + "\n- ".join(retry_reasons)
+            + "\nFix ONLY using exact line numbers from CODE_SLICE, exact numbers from STRUCTURAL_CONTEXT_CARD, "
+            "valid tactic preconditions, and verbatim identifiers — or set unconfirmable checks to 'abstain'."
+        )
+        retry_payload = {**payload, "retry_reasons": retry_reasons}
         retry_prompt = RUBRIC_PROMPT.format(
             repo=repo_name,
             file_path=file_path,
+            stage5_rank=candidate["stage5_rank"],
+            known_modules=json.dumps(modules_sorted),
             allowed_ranges=json.dumps(allowed_ranges),
             context_json=context_json,
             slice_text=slice_text,
@@ -345,7 +718,7 @@ def judge_candidate(candidate: dict, repo_name: str, commit_sha: str, stats: llm
         raw, cache_k = llm.cached_complete(
             "judge_rubric_retry", RUBRIC_VERSION, retry_prompt, retry_payload, RUBRIC_SCHEMA, stats, stub_rubric
         )
-        checks, vstats = verify_rubric_output(raw, file_path, allowed_ranges)
+        checks, vstats, rationale, rat_errs, first_cut, fc_errs, fc_cites = _validate_all(raw)
 
     # Downgrade any remaining true check with 0 valid citations to abstain (never invent/fix up)
     for cid in vstats["failed_citation_checks"]:
@@ -357,7 +730,7 @@ def judge_candidate(candidate: dict, repo_name: str, commit_sha: str, stats: llm
     justified_hub, failed_count, severity = compute_severity(checks)
     checks_list = [checks[cid] for cid in CHECK_IDS]
     failed_checks = [checks[cid] for cid in STRUCTURAL_CHECKS if checks[cid]["verdict"] == "true"]
-    rec_action = derive_recommended_action(checks_list, justified_hub)
+    recommended_action = first_cut["action"] if first_cut else derive_recommended_action(checks_list, justified_hub)
 
     entry = {
         "stage5_rank": candidate["stage5_rank"],
@@ -372,7 +745,9 @@ def judge_candidate(candidate: dict, repo_name: str, commit_sha: str, stats: llm
         "failed_check_count": failed_count,
         "checks": checks_list,
         "failed_checks": failed_checks,
-        "recommended_action": rec_action,
+        "rank_rationale": rationale,
+        "first_cut_refactor": first_cut,
+        "recommended_action": recommended_action,
         "structural_context": ctx,
         "allowed_ranges": allowed_ranges,
         "snippets": candidate["snippets"],
@@ -381,10 +756,14 @@ def judge_candidate(candidate: dict, repo_name: str, commit_sha: str, stats: llm
         "cache_key": cache_k,
     }
     meta = {
-        "verified_citations": vstats["verified_citations"],
-        "stripped_citations": vstats["stripped_citations"],
+        "verified_citations": vstats["verified_citations"] + fc_cites["verified_citations"],
+        "stripped_citations": vstats["stripped_citations"] + fc_cites["stripped_citations"],
         "retries": retries,
         "downgraded_to_abstain": downgraded,
+        "verified_refactor": 1 if first_cut is not None else 0,
+        "dropped_refactor": 0 if first_cut is not None else 1,
+        "verified_rationale": 1 if rationale is not None else 0,
+        "abstained_rationale": 0 if rationale is not None else 1,
     }
     return entry, meta
 
@@ -484,10 +863,200 @@ def judge_drift(diff_packet: dict, repo_name: str, stats: llm.Stats) -> dict:
     }
 
 
+def _summary_grounding_sets(facts_payload: dict) -> tuple[set[str], set[str], set[str]]:
+    """Build (known_words, allowed_numbers, declared_modules) for Stage 7 summary validation."""
+    declared = set(facts_payload.get("declared_modules") or [])
+    known_words: set[str] = set(declared) | set(CHECK_IDS) | set(TACTICS)
+    if facts_payload.get("repo"):
+        known_words |= set(re.findall(r"[A-Za-z_$][\w$]*", str(facts_payload["repo"])))
+
+    allowed_numbers: set[str] = set()
+
+    def _add_num(val):
+        if isinstance(val, (int, float)) and not isinstance(val, bool):
+            allowed_numbers.add(_norm(val))
+            if isinstance(val, float):
+                allowed_numbers.add(f"{val:.2f}")
+                allowed_numbers.add(_norm(round(val, 2)))
+                allowed_numbers.add(_norm(round(val * 100)))
+
+    for v in (facts_payload.get("counts") or {}).values():
+        _add_num(v)
+    for mod in facts_payload.get("judged_modules") or []:
+        if isinstance(mod, dict):
+            if mod.get("name"):
+                known_words.add(str(mod["name"]))
+            for k in ("instability", "boundary_breaks_in", "fan_in_modules", "fan_out_modules", "classes", "loc"):
+                _add_num(mod.get(k))
+    for f in facts_payload.get("top_findings") or []:
+        if isinstance(f, dict):
+            for k in ("name", "module", "tactic"):
+                if f.get(k):
+                    known_words |= set(re.findall(r"[A-Za-z_$][\w$]*", str(f[k])))
+            for txt in (f.get("action") or "", f.get("rank_rationale") or ""):
+                known_words |= set(re.findall(r"[A-Za-z_$][\w$]*", txt))
+            for k in ("stage5_rank", "failed_check_count"):
+                _add_num(f.get(k))
+            for mv in (f.get("metrics") or {}).values():
+                _add_num(mv)
+            for cid in f.get("failed_checks") or []:
+                known_words.add(str(cid))
+    allowed_numbers.add(str(len(STRUCTURAL_CHECKS)))
+    return known_words, allowed_numbers, declared
+
+
+def verify_summaries(raw: object, facts_payload: dict) -> tuple[dict | None, dict[str, str], dict]:
+    """Mechanically validate Stage 7 repo_summary and module_summaries; drop any ungrounded items."""
+    known_words, allowed_numbers, declared = _summary_grounding_sets(facts_payload)
+    dropped = 0
+    if not isinstance(raw, dict):
+        return None, {}, {"summary_verified": False, "dropped_summary_items": 1}
+
+    raw_repo = raw.get("repo_summary") or {}
+    headline = str(raw_repo.get("headline") or "").strip()
+    if verify_grounded_text(headline, known_words, allowed_numbers, label="repo_summary.headline"):
+        headline = ""
+        dropped += 1
+
+    valid_bullets: list[str] = []
+    for b in (raw_repo.get("bullets") or [])[:4]:
+        bt = str(b or "").strip()
+        if bt and not verify_grounded_text(bt, known_words, allowed_numbers, label="repo_summary.bullet"):
+            valid_bullets.append(bt)
+        else:
+            dropped += 1
+
+    repo_summary = (
+        {"headline": headline, "bullets": valid_bullets, "verified": True}
+        if (headline or valid_bullets)
+        else None
+    )
+
+    valid_mod_summaries: dict[str, str] = {}
+    for item in raw.get("module_summaries") or []:
+        if not isinstance(item, dict):
+            dropped += 1
+            continue
+        mname = str(item.get("module") or "").strip()
+        stext = str(item.get("summary") or "").strip()
+        if mname not in declared or verify_grounded_text(stext, known_words, allowed_numbers, label=f"module_summary:{mname}"):
+            dropped += 1
+            continue
+        valid_mod_summaries[mname] = stext
+
+    return repo_summary, valid_mod_summaries, {
+        "summary_verified": repo_summary is not None and dropped == 0,
+        "dropped_summary_items": dropped,
+    }
+
+
+def stub_summary(payload: dict) -> dict:
+    """Deterministic schema-valid Stage 7 executive summary for offline/test runs."""
+    c = payload.get("counts") or {}
+    findings = payload.get("top_findings") or []
+    judged_mods = payload.get("judged_modules") or []
+
+    scc = c.get("largest_scc", 0)
+    mods = c.get("modules", 0)
+    breaks = c.get("boundary_breaks", 0)
+    cross = c.get("cross_module_imports", 0)
+
+    headline = (
+        f"Structural coupling spans {scc} of {mods} modules in the largest dependency cycle with {breaks} boundary breaks."
+        if scc > 1
+        else f"Analyzed {mods} declared modules with {breaks} boundary breaks and {cross} cross-module imports."
+    )
+    bullets = [
+        f"Largest dependency cycle involves {scc} modules across {cross} cross-module imports.",
+        f"Static analysis recorded {breaks} boundary breaks across {mods} declared modules.",
+    ]
+    if findings:
+        top = findings[0]
+        bullets.append(
+            f"`{top['name']}` in `{top['module']}` (#{top['stage5_rank']}) failed {top['failed_check_count']} of 5 structural rubric checks."
+        )
+
+    mod_summaries = []
+    by_mod: dict[str, list[dict]] = {}
+    for f in findings:
+        by_mod.setdefault(f["module"], []).append(f)
+    for jm in judged_mods:
+        mname = jm["name"]
+        mf = by_mod.get(mname) or []
+        inst = jm.get("instability")
+        inst_part = f" (I = {inst:.2f})" if isinstance(inst, (int, float)) else ""
+        cycle_part = "in the largest dependency cycle" if jm.get("in_largest_scc") else "outside the largest cycle"
+        if mf:
+            lead = mf[0]
+            text = (
+                f"`{mname}`{inst_part} sits {cycle_part}; `{lead['name']}` (#{lead['stage5_rank']}) "
+                f"confirmed {lead['failed_check_count']} structural check(s)."
+            )
+        else:
+            text = f"`{mname}`{inst_part} sits {cycle_part} with {jm.get('boundary_breaks_in', 0)} incoming boundary breaks."
+        mod_summaries.append({"module": mname, "summary": text})
+
+    return {"repo_summary": {"headline": headline, "bullets": bullets}, "module_summaries": mod_summaries}
+
+
+def build_summaries(analysis: dict, rep: dict, fix_first: list[dict], stats: llm.Stats) -> tuple[dict | None, dict[str, str], dict]:
+    """Generate and mechanically verify Stage 7 repo_summary and module_summaries in 1 cached call."""
+    if not fix_first:
+        return None, {}, {"summary_verified": False, "dropped_summary_items": 0}
+
+    declared_modules = sorted(m["name"] for m in rep.get("modules") or [])
+    judged_mod_names = sorted({x["module"] for x in fix_first if x.get("module")})
+    mod_by_name = {m["name"]: m for m in rep.get("modules") or []}
+    judged_modules = []
+    for mname in judged_mod_names:
+        m = mod_by_name.get(mname) or {}
+        judged_modules.append({
+            "name": mname,
+            "instability": m.get("instability"),
+            "in_largest_scc": bool(m.get("in_largest_scc")),
+            "boundary_breaks_in": m.get("boundary_breaks_in", 0),
+            "fan_in_modules": m.get("fan_in_modules", 0),
+            "fan_out_modules": m.get("fan_out_modules", 0),
+        })
+
+    top_findings = []
+    for x in fix_first[:6]:
+        if x.get("justified_hub"):
+            continue
+        top_findings.append({
+            "stage5_rank": x["stage5_rank"],
+            "name": x["name"],
+            "module": x["module"],
+            "severity": x["severity"],
+            "failed_check_count": x["failed_check_count"],
+            "failed_checks": [c["check_id"] for c in x.get("failed_checks") or []],
+            "tactic": (x.get("first_cut_refactor") or {}).get("tactic", ""),
+            "action": (x.get("first_cut_refactor") or {}).get("action", ""),
+            "rank_rationale": x.get("rank_rationale") or "",
+            "metrics": (x.get("structural_context") or {}).get("metrics") or {},
+        })
+
+    facts_payload = {
+        "repo": analysis["repo"]["name"],
+        "commit_sha": analysis["repo"]["sha"],
+        "counts": rep.get("counts") or {},
+        "declared_modules": declared_modules,
+        "judged_modules": judged_modules,
+        "top_findings": top_findings,
+        "schema": SUMMARY_SCHEMA,
+    }
+    prompt = SUMMARY_PROMPT.format(
+        repo=analysis["repo"]["name"],
+        facts_json=json.dumps({k: v for k, v in facts_payload.items() if k != "schema"}, indent=2, sort_keys=True),
+    )
+    raw, _ = llm.cached_complete("explain_summary", SUMMARY_VERSION, prompt, facts_payload, SUMMARY_SCHEMA, stats, stub_summary)
+    return verify_summaries(raw, facts_payload)
+
+
 def build_explained_report(analysis: dict, analysis_sha256: str, run_meta: dict, worktree: Path | None,
                            top_n: int = 12, weights: dict | None = None,
                            s0_analysis: dict | None = None) -> dict:
-    """Build report.json with deterministic facts + ADR 0017 grounded LLM rubric judgments."""
+    """Build report.json with deterministic facts + ADR 0017 Stage 6-7 grounded judgments & summaries."""
     snip = (weights or {}).get("snippets", {})
     rep = report.build_report(analysis, analysis_sha256, run_meta, worktree,
                               snip.get("top_findings", 10), snip.get("max_lines", 150), s0_analysis=s0_analysis)
@@ -495,13 +1064,14 @@ def build_explained_report(analysis: dict, analysis_sha256: str, run_meta: dict,
     stats = llm.Stats()
     repo_name = analysis["repo"]["name"]
     commit_sha = analysis["repo"]["sha"]
+    known_modules = sorted(m["name"] for m in rep.get("modules") or [])
 
     results: list[tuple[dict, dict]] = []
     if candidates:
         print(f"Judging {len(candidates)} candidates via {llm.backend()}/{llm.model_id()}...", file=sys.stderr, flush=True)
         def _run_one(idx_cand):
             idx, cand = idx_cand
-            entry, meta = judge_candidate(cand, repo_name, commit_sha, stats)
+            entry, meta = judge_candidate(cand, repo_name, commit_sha, stats, known_modules=known_modules)
             tag = "HUB" if entry["justified_hub"] else f"{entry['severity']} ({entry['failed_check_count']}/5)"
             print(f"  [{idx}/{len(candidates)}] {entry['name']} -> {tag}, "
                   f"{meta['verified_citations']} citations verified", file=sys.stderr, flush=True)
@@ -514,10 +1084,16 @@ def build_explained_report(analysis: dict, analysis_sha256: str, run_meta: dict,
     fix_first = [entry for entry, _ in results]
     fix_first.sort(key=lambda x: x["stage5_rank"])
 
+    repo_summary, module_summaries, sum_meta = build_summaries(analysis, rep, fix_first, stats)
+
     total_verified = sum(m["verified_citations"] for _, m in results)
     total_stripped = sum(m["stripped_citations"] for _, m in results)
     total_retries = sum(m["retries"] for _, m in results)
     total_downgraded = sum(m["downgraded_to_abstain"] for _, m in results)
+    verified_refactors = sum(m["verified_refactor"] for _, m in results)
+    dropped_refactors = sum(m["dropped_refactor"] for _, m in results)
+    verified_rationales = sum(m["verified_rationale"] for _, m in results)
+    abstained_rationales = sum(m["abstained_rationale"] for _, m in results)
     dismissed_hubs = sum(1 for x in fix_first if x["justified_hub"])
 
     # Attach rubric judgment + multi-chunk snippets onto matching findings and dimension rankings
@@ -535,6 +1111,8 @@ def build_explained_report(analysis: dict, analysis_sha256: str, run_meta: dict,
                     "failed_check_count": entry["failed_check_count"],
                     "checks": entry["checks"],
                     "failed_checks": entry["failed_checks"],
+                    "rank_rationale": entry["rank_rationale"],
+                    "first_cut_refactor": entry["first_cut_refactor"],
                     "recommended_action": entry["recommended_action"],
                     "structural_context": entry["structural_context"],
                     "allowed_ranges": entry["allowed_ranges"],
@@ -549,6 +1127,8 @@ def build_explained_report(analysis: dict, analysis_sha256: str, run_meta: dict,
         _attach_rubric(dim_list)
 
     rep["fix_first"] = fix_first
+    rep["repo_summary"] = repo_summary
+    rep["module_summaries"] = module_summaries
     if rep.get("drift_diff"):
         rep["drift_report"] = judge_drift(rep["drift_diff"], repo_name, stats)
     else:
@@ -565,9 +1145,15 @@ def build_explained_report(analysis: dict, analysis_sha256: str, run_meta: dict,
         "retries": total_retries,
         "downgraded_to_abstain": total_downgraded,
         "dismissed_hubs": dismissed_hubs,
+        "verified_refactors": verified_refactors,
+        "dropped_refactors": dropped_refactors,
+        "verified_rationales": verified_rationales,
+        "abstained_rationales": abstained_rationales,
+        "summary_verified": sum_meta["summary_verified"],
+        "dropped_summary_items": sum_meta["dropped_summary_items"],
         "judged": len(fix_first),
         "abstained": total_downgraded,
-        "dropped": 0,
+        "dropped": dropped_refactors,
     })
     return rep
 
