@@ -40,7 +40,7 @@ export function PastRunsSection({ pastRuns, loading = false, activeRunId, onSele
   const startIdx = (safePage - 1) * PAGE_SIZE
   const visibleRuns = filtered.slice(startIdx, startIdx + PAGE_SIZE)
 
-  const showControls = pastRuns.length > 1 || query.length > 0 || repoFilter !== "all"
+  const showControls = pastRuns.length > 0 || query.length > 0 || repoFilter !== "all"
   const isFiltered = query.trim().length > 0 || repoFilter !== "all"
 
   return (
