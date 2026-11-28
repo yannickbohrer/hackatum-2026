@@ -1,7 +1,6 @@
 import { useMemo, useState } from "react"
 import { motion } from "motion/react"
 
-import { HoverBorderGradient } from "@/components/ui/hover-border-gradient"
 import { MagicCard } from "@/components/ui/magic-card"
 import { DimensionPill, Pill } from "@/components/Pills"
 import { cn } from "@/lib/utils"
@@ -16,40 +15,130 @@ interface Props {
   onFinding: (id: string) => void
 }
 
+type Edge = { a: string; b: string; w: number; back: boolean; brk: number }
+type Mode = "back" | "all"
+
 const W = 1180
-const ROW = 70
-const NODE_W = 112
-const NODE_H = 30
-const PAD = 60
+const PAD_X = 90
+const ROW_H = 132
+const NODE_W = 118
+const NODE_H = 32
+const MAX_PER_ROW = 6
+const LIMITS = [12, 30, Infinity] as const
+
+/**
+ * Layout: consecutive layers are packed into bands of at most MAX_PER_ROW modules (bands stay
+ * ordered by layer, so an upward edge still points up), then modules inside each band are ordered
+ * by weighted barycenter sweeps (down, up, repeated) to cut crossings. Deterministic.
+ */
+function layout(report: Report, edges: Edge[]) {
+  const byLayer = new Map<number, string[]>()
+  report.modules.forEach((m) => byLayer.set(m.layer, [...(byLayer.get(m.layer) ?? []), m.name]))
+  const layersDesc = [...byLayer.keys()].sort((a, b) => b - a)
+
+  const bands: { names: string[]; from: number; to: number }[] = []
+  for (const L of layersDesc) {
+    const names = [...byLayer.get(L)!].sort()
+    const cur = bands[bands.length - 1]
+    if (cur && cur.names.length + names.length <= MAX_PER_ROW) {
+      cur.names.push(...names)
+      cur.to = L
+    } else {
+      for (let i = 0; i < names.length; i += MAX_PER_ROW) bands.push({ names: names.slice(i, i + MAX_PER_ROW), from: L, to: L })
+    }
+  }
+
+  const nbrs = new Map<string, { n: string; w: number }[]>()
+  edges.forEach((e) => {
+    const w = Math.sqrt(e.w)
+    nbrs.set(e.a, [...(nbrs.get(e.a) ?? []), { n: e.b, w }])
+    nbrs.set(e.b, [...(nbrs.get(e.b) ?? []), { n: e.a, w }])
+  })
+  const xOf = new Map<string, number>()
+  const place = (band: string[]) => {
+    const step = (W - PAD_X - 30) / band.length
+    band.forEach((n, j) => xOf.set(n, PAD_X + step * (j + 0.5)))
+  }
+  bands.forEach((b) => place(b.names))
+  const order = (idx: number) => {
+    const band = bands[idx].names
+    const bary = (n: string) => {
+      const ns = (nbrs.get(n) ?? []).filter((x) => !band.includes(x.n))
+      const tw = ns.reduce((s, x) => s + x.w, 0)
+      return tw ? ns.reduce((s, x) => s + x.w * xOf.get(x.n)!, 0) / tw : xOf.get(n)!
+    }
+    const key = new Map(band.map((n) => [n, bary(n)]))
+    band.sort((p, q) => key.get(p)! - key.get(q)! || p.localeCompare(q))
+    place(band)
+  }
+  for (let it = 0; it < 8; it++) {
+    for (let i = 0; i < bands.length; i++) order(i)
+    for (let i = bands.length - 1; i >= 0; i--) order(i)
+  }
+
+  const pos: Record<string, { x: number; y: number; row: number }> = {}
+  bands.forEach((b, row) => b.names.forEach((n) => (pos[n] = { x: xOf.get(n)!, y: 40 + row * ROW_H + NODE_H / 2, row })))
+  return { pos, bands, H: bands.length * ROW_H + 20 }
+}
+
+type P = { x: number; y: number; row: number }
+
+/** Spread each node's edge endpoints across its width (ordered by the other end's x) so parallel edges don't overlap. */
+function ports(visible: Edge[], pos: Record<string, P>) {
+  const ends = new Map<string, { key: string; other: number }[]>()
+  visible.forEach((e) => {
+    const k = `${e.a}>${e.b}`
+    ends.set(e.a, [...(ends.get(e.a) ?? []), { key: `${k}:a`, other: pos[e.b].x }])
+    ends.set(e.b, [...(ends.get(e.b) ?? []), { key: `${k}:b`, other: pos[e.a].x }])
+  })
+  const off = new Map<string, number>()
+  ends.forEach((list) => {
+    list.sort((x, y) => x.other - y.other || x.key.localeCompare(y.key))
+    const span = Math.min(NODE_W * 0.7, (list.length - 1) * 14)
+    list.forEach((it, i) => off.set(it.key, list.length === 1 ? 0 : -span / 2 + (span * i) / (list.length - 1)))
+  })
+  return off
+}
+
+function edgePath(p0: P, q0: P, dp = 0, dq = 0) {
+  const p = { ...p0, x: p0.x + dp }
+  const q = { ...q0, x: q0.x + dq }
+  if (p.row === q.row) {
+    // same band: arc over the top
+    const y = p.y - NODE_H / 2
+    const lift = Math.min(70, 24 + Math.abs(q.x - p.x) / 6)
+    return { d: `M${p.x},${y} C${p.x},${y - lift} ${q.x},${y - lift} ${q.x},${y}`, mx: (p.x + q.x) / 2, my: y - lift * 0.75 }
+  }
+  const down = q.y > p.y
+  const y1 = p.y + (down ? NODE_H / 2 : -NODE_H / 2)
+  const y2 = q.y + (down ? -NODE_H / 2 : NODE_H / 2)
+  const my = (y1 + y2) / 2
+  return { d: `M${p.x},${y1} C${p.x},${my} ${q.x},${my} ${q.x},${y2}`, mx: (p.x + q.x) / 2, my }
+}
 
 export function ModuleMap({ report, module, onModule, findingId, onFinding }: Props) {
-  const [violationsOnly, setViolationsOnly] = useState(true)
+  const [mode, setMode] = useState<Mode>("back")
+  const [limit, setLimit] = useState<(typeof LIMITS)[number]>(12)
+  const [hover, setHover] = useState<string | null>(null)
   const finding = report.findings.find((f) => f.id === findingId)
 
-  const { pos, layers, edges, H } = useMemo(() => {
-    const edges = report.module_edges.map(([a, b, w, x]) => ({ a: a.slice(2), b: b.slice(2), w, back: x.back_edge, brk: x.breaks }))
-    const byLayer = new Map<number, typeof report.modules>()
-    report.modules.forEach((m) => byLayer.set(m.layer, [...(byLayer.get(m.layer) ?? []), m]))
-    const layers = [...byLayer.keys()].sort((a, b) => b - a)
-    const pos: Record<string, { x: number; y: number }> = {}
-    layers.forEach((L, i) => {
-      const row = [...byLayer.get(L)!]
-      // order by barycenter of already placed importers (top-down sweep), ties by name
-      const bary = (name: string) => {
-        const xs = edges.filter((e) => e.b === name && pos[e.a]).map((e) => pos[e.a].x)
-        return xs.length ? xs.reduce((s, x) => s + x, 0) / xs.length : W / 2
-      }
-      row.sort((p, q) => bary(p.name) - bary(q.name) || p.name.localeCompare(q.name))
-      const step = (W - PAD - 20) / row.length
-      const stagger = row.length === 1 ? [-0.28, 0, 0.28][i % 3] * (W - PAD) : 0
-      row.forEach((m, j) => (pos[m.name] = { x: PAD + step * (j + 0.5) + stagger, y: 24 + i * ROW + NODE_H / 2 }))
-    })
-    return { pos, layers, edges, H: layers.length * ROW + 30 }
-  }, [report])
+  const edges = useMemo<Edge[]>(
+    () => report.module_edges.map(([a, b, w, x]) => ({ a: a.slice(2), b: b.slice(2), w, back: x.back_edge, brk: x.breaks })),
+    [report],
+  )
+  const { pos, bands, H } = useMemo(() => layout(report, edges), [report, edges])
 
-  const hl = new Set<string>([...(finding?.modules ?? []), ...(module ? [module] : [])])
-  const maxW = Math.max(...edges.map((e) => e.w))
-  const visible = edges.filter((e) => !violationsOnly || e.back)
+  const focus = hover ?? module
+  const pool = edges.filter((e) => (mode === "back" ? e.back : true)).sort((x, y) => y.w - x.w || x.a.localeCompare(y.a))
+  const visible = focus ? pool.filter((e) => e.a === focus || e.b === focus) : pool.slice(0, limit)
+  const poolW = pool.reduce((s, e) => s + e.w, 0)
+  const shownW = visible.reduce((s, e) => s + e.w, 0)
+  const maxW = Math.max(1, ...pool.map((e) => e.w))
+  const linked = new Set(visible.flatMap((e) => [e.a, e.b]))
+  const hl = new Set<string>(finding && !focus ? finding.modules : [])
+  const showLabels = visible.length <= 40
+  const off = ports(visible, pos)
+
   const m = report.modules.find((x) => x.name === module)
   const related = module ? report.findings.filter((f) => f.modules.includes(module)).slice(0, 8) : []
 
@@ -57,61 +146,99 @@ export function ModuleMap({ report, module, onModule, findingId, onFinding }: Pr
     <div className="grid gap-6 xl:grid-cols-[1fr_380px]">
       <section className="flex flex-col gap-3">
         <div className="flex flex-wrap items-center gap-3">
-          <HoverBorderGradient
-            as="button"
-            onClick={() => setViolationsOnly((v) => !v)}
-            containerClassName="rounded-full"
-            className={cn("bg-zinc-950 px-4 py-1.5 text-sm", violationsOnly ? "text-rose-300" : "text-zinc-300")}
-          >
-            {violationsOnly ? "Showing upward back-edges only" : "Showing all dependencies"}
-          </HoverBorderGradient>
-          <span className="flex flex-wrap gap-4 text-xs text-zinc-500">
-            <Legend color="bg-rose-400" label={`upward back-edge (${report.counts.back_edges})`} />
-            <Legend color="bg-amber-400/70" label="edge with boundary breaks" />
-            <Legend color="bg-zinc-500" label="other dependency" />
-            <span>L0 at the bottom is depended on most; edges run importer → imported.</span>
-          </span>
+          <Segmented
+            value={mode}
+            onChange={setMode}
+            options={[
+              ["back", `Upward back-edges (${report.counts.back_edges})`],
+              ["all", `All dependencies (${edges.length})`],
+            ]}
+          />
+          <Segmented
+            value={limit}
+            onChange={setLimit}
+            options={LIMITS.map((l) => [l, l === Infinity ? "all" : `top ${l}`] as const)}
+          />
+          <p className="text-sm text-zinc-400">
+            {focus ? (
+              <>
+                {visible.length} edges of <b className="text-zinc-100">{focus}</b>
+              </>
+            ) : (
+              <>
+                {visible.length} heaviest of {pool.length} edges · {Math.round((shownW / Math.max(1, poolW)) * 100)}% of the imports
+              </>
+            )}
+          </p>
         </div>
         <div className="overflow-hidden rounded-2xl border border-white/10 bg-zinc-900/40">
           <svg viewBox={`0 0 ${W} ${H}`} className="h-auto w-full" role="img" aria-label="Layered module map">
-            {layers.map((L, i) => (
-              <text key={L} x={8} y={28 + i * ROW + NODE_H / 2} className="fill-zinc-600 font-mono text-[10px]">
-                L{L}
-              </text>
+            <defs>
+              <marker id="arr-back" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="9" markerHeight="9" markerUnits="userSpaceOnUse" orient="auto-start-reverse">
+                <path d="M0,0 L8,4 L0,8 z" className="fill-rose-400" />
+              </marker>
+              <marker id="arr-down" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="9" markerHeight="9" markerUnits="userSpaceOnUse" orient="auto-start-reverse">
+                <path d="M0,0 L8,4 L0,8 z" className="fill-zinc-400" />
+              </marker>
+            </defs>
+            {bands.map((b, row) => (
+              <g key={row}>
+                {row > 0 && <line x1={0} x2={W} y1={row * ROW_H + 8} y2={row * ROW_H + 8} className="stroke-white/5" />}
+                <text x={14} y={44 + row * ROW_H + NODE_H / 2} className="fill-zinc-600 font-mono text-[11px]">
+                  {b.from === b.to ? `L${b.from}` : `L${b.from}–${b.to}`}
+                </text>
+              </g>
             ))}
             {visible.map((e) => {
-              const p = pos[e.a], q = pos[e.b]
-              const on = hl.size > 0 && (hl.has(e.a) || hl.has(e.b))
-              const w = e.back ? e.w : e.brk || e.w
+              const k = `${e.a}>${e.b}`
+              const { d, mx, my } = edgePath(pos[e.a], pos[e.b], off.get(`${k}:a`), off.get(`${k}:b`))
               return (
-                <path
-                  key={`${e.a}>${e.b}`}
-                  d={`M${p.x},${p.y} Q${(p.x + q.x) / 2 + (e.back ? 40 : 0)},${(p.y + q.y) / 2} ${q.x},${q.y}`}
-                  fill="none"
-                  strokeWidth={0.7 + 5 * Math.sqrt(w / maxW)}
-                  className={cn(
-                    e.back ? "stroke-rose-400" : e.brk ? "stroke-amber-400" : "stroke-zinc-500",
-                    on ? "opacity-100" : hl.size ? "opacity-15" : e.back ? "opacity-60" : "opacity-20",
+                <g key={`${e.a}>${e.b}`}>
+                  <motion.path
+                    d={d}
+                    fill="none"
+                    initial={{ pathLength: 0, opacity: 0 }}
+                    animate={{ pathLength: 1, opacity: 1 }}
+                    transition={{ duration: 0.35 }}
+                    strokeWidth={1 + 4.5 * Math.sqrt(e.w / maxW)}
+                    markerEnd={`url(#${e.back ? "arr-back" : "arr-down"})`}
+                    className={cn(e.back ? "stroke-rose-400/80" : e.brk ? "stroke-amber-400/60" : "stroke-zinc-400/40")}
+                  >
+                    <title>{`${e.a} → ${e.b}: ${e.w} imports${e.brk ? `, ${e.brk} break the rule` : ""}${e.back ? " · upward back-edge" : ""}`}</title>
+                  </motion.path>
+                  {showLabels && (
+                    <text x={mx} y={my + 4} textAnchor="middle" className={cn("pointer-events-none font-mono text-[11px] font-semibold", e.back ? "fill-rose-300" : "fill-zinc-300")} paintOrder="stroke" stroke="#18181b" strokeWidth={4}>
+                      {e.w}
+                    </text>
                   )}
-                >
-                  <title>{`${e.a} → ${e.b}: ${e.w} imports${e.brk ? `, ${e.brk} break the rule` : ""}${e.back ? " · upward back-edge" : ""}`}</title>
-                </path>
+                </g>
               )
             })}
             {report.modules.map((mod) => {
               const p = pos[mod.name]
-              const on = hl.has(mod.name)
+              const isFocus = mod.name === focus
+              const dim = (focus || !Number.isFinite(limit) ? false : true) && !linked.has(mod.name) && !hl.has(mod.name)
+              const faded = focus ? !linked.has(mod.name) && !isFocus : dim
               return (
-                <g key={mod.name} transform={`translate(${p.x - NODE_W / 2},${p.y - NODE_H / 2})`} className="cursor-pointer" onClick={() => onModule(mod.name === module ? null : mod.name)}>
-                  <motion.rect
+                <g
+                  key={mod.name}
+                  transform={`translate(${p.x - NODE_W / 2},${p.y - NODE_H / 2})`}
+                  className={cn("cursor-pointer transition-opacity", faded && "opacity-35")}
+                  onMouseEnter={() => setHover(mod.name)}
+                  onMouseLeave={() => setHover(null)}
+                  onClick={() => onModule(mod.name === module ? null : mod.name)}
+                >
+                  <rect
                     width={NODE_W}
                     height={NODE_H}
-                    rx={8}
-                    animate={{ scale: on ? 1.06 : 1 }}
-                    className={cn(on ? "fill-indigo-500/30 stroke-indigo-300" : "fill-zinc-900 stroke-zinc-700", mod.in_largest_scc && !on && "stroke-rose-500/50")}
-                    strokeWidth={on ? 2 : 1.5}
+                    rx={9}
+                    className={cn(
+                      isFocus || hl.has(mod.name) ? "fill-indigo-500/30 stroke-indigo-300" : "fill-zinc-900 stroke-zinc-700",
+                      mod.in_largest_scc && !isFocus && !hl.has(mod.name) && "stroke-rose-500/40",
+                    )}
+                    strokeWidth={isFocus ? 2.5 : 1.5}
                   />
-                  <text x={NODE_W / 2} y={20} textAnchor="middle" className="pointer-events-none fill-zinc-100 text-[12px] font-medium">
+                  <text x={NODE_W / 2} y={21} textAnchor="middle" className="pointer-events-none fill-zinc-100 text-[13px] font-medium">
                     {mod.name}
                   </text>
                   <title>{report.module_roles[mod.id] ?? mod.name}</title>
@@ -120,12 +247,16 @@ export function ModuleMap({ report, module, onModule, findingId, onFinding }: Pr
             })}
           </svg>
         </div>
+        <p className="text-xs text-zinc-500">
+          Bands are ordered by layer: higher layers on top, L0 (depended on most) at the bottom. Arrows run importer → imported; red
+          arrows point upward and are the cycle-breaking candidates. Hover a module to see only its edges, click to pin it.
+        </p>
       </section>
 
       <aside className="flex flex-col gap-4">
         {finding && !module && (
           <p className="rounded-2xl border border-white/10 bg-zinc-900/40 p-4 text-sm text-zinc-400">
-            Highlighting modules of finding #{finding.rank} <b className="text-zinc-200">{finding.entity.name}</b>. Click a module for its role and findings.
+            Highlighting modules of finding #{finding.rank} <b className="text-zinc-200">{finding.entity.name}</b>.
           </p>
         )}
         {m ? (
@@ -172,7 +303,9 @@ export function ModuleMap({ report, module, onModule, findingId, onFinding }: Pr
           </MagicCard>
         ) : (
           <p className="rounded-2xl border border-dashed border-white/10 p-6 text-sm text-zinc-500">
-            {report.counts.largest_scc} of {report.counts.modules} modules sit in one dependency cycle (red outline). Click a module to see its role, its numbers and the findings that touch it.
+            {report.counts.largest_scc} of {report.counts.modules} modules sit in one dependency cycle (red outline). The{" "}
+            {report.counts.back_edges} upward back-edges are the cheapest cuts that would break it; the heaviest few carry most of the
+            imports.
           </p>
         )}
       </aside>
@@ -180,12 +313,30 @@ export function ModuleMap({ report, module, onModule, findingId, onFinding }: Pr
   )
 }
 
-function Legend({ color, label }: { color: string; label: string }) {
+function Segmented<T extends string | number>({
+  value,
+  onChange,
+  options,
+}: {
+  value: T
+  onChange: (v: T) => void
+  options: readonly (readonly [T, string])[]
+}) {
   return (
-    <span className="flex items-center gap-1.5">
-      <i className={cn("inline-block h-0.5 w-5 rounded", color)} />
-      {label}
-    </span>
+    <div className="flex rounded-full border border-white/10 bg-white/[0.03] p-1">
+      {options.map(([v, label]) => (
+        <button
+          key={String(v)}
+          onClick={() => onChange(v)}
+          className={cn(
+            "rounded-full px-3 py-1 text-sm transition-colors",
+            v === value ? "bg-zinc-100 text-zinc-950" : "text-zinc-400 hover:text-zinc-100",
+          )}
+        >
+          {label}
+        </button>
+      ))}
+    </div>
   )
 }
 
