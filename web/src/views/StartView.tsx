@@ -32,16 +32,17 @@ export function StartView({
   const fileInputRef = useRef<HTMLInputElement>(null)
 
   return (
-    <div className="mx-auto flex max-w-3xl flex-col gap-6 py-6">
+    <div className="flex flex-col gap-6">
       <div>
-        <h1 className="text-xl font-semibold tracking-tight text-foreground">Select a run or start an analysis</h1>
+        <h1 className="text-lg font-semibold tracking-tight text-foreground">Select a run or start an analysis</h1>
         <p className="mt-1 text-xs text-muted-foreground">
           Open a previous analysis run or configure a repository and time range to run a new one.
         </p>
       </div>
 
-      {/* Past Runs */}
-      <section className="rounded-xl border border-border bg-card p-6">
+      <div className="grid items-start gap-6 lg:grid-cols-2">
+        {/* Past Runs */}
+        <section className="rounded-xl border border-border bg-card p-6">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2">
             <History className="size-4 text-muted-foreground" />
@@ -206,6 +207,7 @@ export function StartView({
           </p>
         )}
       </section>
+      </div>
     </div>
   )
 }

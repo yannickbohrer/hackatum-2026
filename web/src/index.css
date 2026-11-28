@@ -138,4 +138,14 @@
   html {
     @apply font-sans;
     }
+  button:not(:disabled),
+  [role="button"]:not([aria-disabled="true"]),
+  a[href],
+  select:not(:disabled),
+  summary,
+  input[type="checkbox"]:not(:disabled),
+  input[type="range"]:not(:disabled),
+  input[type="date"]:not(:disabled) {
+    cursor: pointer;
+    }
 }
