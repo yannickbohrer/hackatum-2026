@@ -1,4 +1,4 @@
-import { useState } from "react"
+import { useEffect, useState } from "react"
 import {
   BadgeCheck,
   CheckCircle2,
@@ -94,6 +94,12 @@ export function FindingDetail({
     }
   }
 
+  const needsAction = Boolean(rubric && !rubric.recommended_action)
+  useEffect(() => {
+    if (needsAction && canEvaluate) void runOnDemandJudge()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [f.id, needsAction])
+
   const legacyCites: Citation[] =
     j && !j.abstain ? [...j.root_cause_diagnosis.citations, ...j.first_cut_refactor.citations] : []
   const rubricCites: RubricCitation[] = rubric
@@ -174,9 +180,6 @@ export function FindingDetail({
       {rubric ? (
         <RubricSection
           rubric={rubric}
-          loadingAction={judging && !rubric.recommended_action}
-          actionError={judgeError}
-          onGenerateAction={canEvaluate ? runOnDemandJudge : undefined}
           onCiteLines={jumpToLines}
         />
       ) : j ? (
@@ -312,15 +315,9 @@ function SeverityBadge({ severity, justifiedHub }: { severity: "HIGH" | "MEDIUM"
 
 function RubricSection({
   rubric,
-  loadingAction,
-  actionError,
-  onGenerateAction,
   onCiteLines,
 }: {
   rubric: NonNullable<Finding["rubric"]>
-  loadingAction?: boolean
-  actionError?: string | null
-  onGenerateAction?: () => void
   onCiteLines: (start: number, end: number) => void
 }) {
   const [showClean, setShowClean] = useState(false)
@@ -332,7 +329,7 @@ function RubricSection({
 
   return (
     <section className="flex min-w-0 flex-col gap-4">
-      {/* Highlighted Hero Action — generated on demand via button click */}
+      {/* Hero action — derived deterministically from the verified checks */}
       {rubric.recommended_action ? (
         <div
           className={cn(
@@ -359,21 +356,6 @@ function RubricSection({
             </span>
           </div>
           <p className="text-sm font-medium leading-relaxed text-foreground">{rubric.recommended_action}</p>
-        </div>
-      ) : onGenerateAction ? (
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-muted/30 px-4 py-3 text-sm text-muted-foreground">
-          <div className="min-w-0">
-            <p className="text-xs font-medium text-foreground">Recommended refactoring action</p>
-            {actionError ? (
-              <p className="mt-0.5 text-xs text-destructive">{actionError}</p>
-            ) : (
-              <p className="mt-0.5 text-xs text-muted-foreground">Generate a concrete, line-cited refactoring recommendation on demand.</p>
-            )}
-          </div>
-          <Button variant="outline" size="sm" onClick={onGenerateAction} disabled={loadingAction} className="shrink-0">
-            {loadingAction ? <Loader2 className="animate-spin" /> : <Sparkles />}
-            {loadingAction ? "Generating…" : "Generate action"}
-          </Button>
         </div>
       ) : null}
 

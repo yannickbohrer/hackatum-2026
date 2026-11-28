@@ -179,7 +179,12 @@ def _judge_finding_on_demand(payload: dict, site_dir: Path) -> dict:
     if target_finding is None:
         raise KeyError(f"Finding {finding_id} not found")
     existing_rubric = target_finding.get("rubric")
-    if existing_rubric and existing_rubric.get("recommended_action"):
+    if existing_rubric:
+        if not existing_rubric.get("recommended_action"):
+            # Reports written before the deterministic action existed: derive it from the stored checks.
+            existing_rubric["recommended_action"] = explain.derive_recommended_action(
+                existing_rubric.get("checks") or [], bool(existing_rubric.get("justified_hub"))
+            )
         return {
             "ok": True,
             "rubric": existing_rubric,
@@ -200,38 +205,21 @@ def _judge_finding_on_demand(payload: dict, site_dir: Path) -> dict:
         raise ValueError("Could not build an AST code slice for this finding")
 
     stats = llm.Stats()
-    if existing_rubric:
-        # Rubric checks were already computed upfront for prioritization; lazily generate ONLY recommended_action
-        action = explain.generate_recommended_action(
-            cand,
-            existing_rubric.get("checks") or [],
-            bool(existing_rubric.get("justified_hub")),
-            repo_name,
-            sha,
-            stats,
-        )
-        rubric_obj = {**existing_rubric, "recommended_action": action}
-        snips = target_finding.get("snippets") or cand["snippets"]
-        file_path = cand["file_path"]
-        for item in rep.get("fix_first") or []:
-            if item.get("finding_id") == finding_id or (file_path and item.get("file") == file_path):
-                item["recommended_action"] = action
-    else:
-        entry, _meta = explain.judge_candidate(cand, repo_name, sha, stats, include_action=True)
-        rubric_obj = {
-            "severity": entry["severity"],
-            "justified_hub": entry["justified_hub"],
-            "failed_check_count": entry["failed_check_count"],
-            "checks": entry["checks"],
-            "failed_checks": entry["failed_checks"],
-            "recommended_action": entry["recommended_action"],
-            "structural_context": entry["structural_context"],
-            "allowed_ranges": entry["allowed_ranges"],
-            "model": entry["model"],
-            "rubric_version": entry["rubric_version"],
-        }
-        snips = entry["snippets"]
-        file_path = entry["file"]
+    entry, _meta = explain.judge_candidate(cand, repo_name, sha, stats)
+    rubric_obj = {
+        "severity": entry["severity"],
+        "justified_hub": entry["justified_hub"],
+        "failed_check_count": entry["failed_check_count"],
+        "checks": entry["checks"],
+        "failed_checks": entry["failed_checks"],
+        "recommended_action": entry["recommended_action"],
+        "structural_context": entry["structural_context"],
+        "allowed_ranges": entry["allowed_ranges"],
+        "model": entry["model"],
+        "rubric_version": entry["rubric_version"],
+    }
+    snips = entry["snippets"]
+    file_path = entry["file"]
 
     for lst in (rep.get("findings") or [], *(rep.get("dimension_rankings") or {}).values()):
         for f in lst:

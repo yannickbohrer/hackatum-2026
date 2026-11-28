@@ -18,7 +18,6 @@ from pathlib import Path
 from . import jsonio, llm, report
 
 RUBRIC_VERSION = "rubric/2"
-ACTION_VERSION = "action/1"
 
 CHECK_IDS = [
     "H3_JUSTIFIED_HUB",
@@ -87,22 +86,13 @@ _CHECK_SCHEMA = {
 }
 
 # Anti-halo ordering across checks: H3_JUSTIFIED_HUB FIRST, then C1-C3, H1-H2.
-# Recommended action is generated lazily on demand when a user opens a finding.
+# The recommended action is derived deterministically from the verified checks (derive_recommended_action).
 RUBRIC_SCHEMA = {
     "type": "object",
     "additionalProperties": False,
     "required": [*CHECK_IDS],
     "properties": {
         **{cid: _CHECK_SCHEMA for cid in CHECK_IDS},
-    },
-}
-
-ACTION_SCHEMA = {
-    "type": "object",
-    "additionalProperties": False,
-    "required": ["recommended_action"],
-    "properties": {
-        "recommended_action": {"type": "string"},
     },
 }
 
@@ -135,18 +125,6 @@ CODE_SLICE ({file_path}):
 {slice_text}
 {retry_note}"""
 
-ACTION_PROMPT = """You are a senior software architect writing ONE concrete, actionable refactoring recommendation for `{file_path}` in {repo}.
-Ground your recommendation strictly in the verified rubric findings and code slice below, referencing exact line numbers from `allowed_ranges`.
-Keep it to 1-2 clear, specific sentences.
-
-VERIFIED_FINDINGS:
-{findings_json}
-
-ALLOWED_RANGES (1-based inclusive):
-{allowed_ranges}
-
-CODE_SLICE ({file_path}):
-{slice_text}"""
 
 
 def _in_allowed(start: int, end: int, allowed_ranges: list[list[int]]) -> bool:
@@ -251,53 +229,62 @@ def stub_rubric(payload: dict) -> dict:
         "C3_LAYER_LEAKAGE": chk(m.get("boundary_breaks_out", 0) > 0, f"Has {m.get('boundary_breaks_out', 0)} boundary-breaking imports."),
         "H1_MONOLITHIC_METHOD": chk(m.get("cyclomatic_complexity", 0) >= 50, f"Total cyclomatic complexity is {m.get('cyclomatic_complexity', 0)}."),
         "H2_HIGH_BLAST_RADIUS_STATE": chk(m.get("fan_in", 0) >= 5 and m.get("churn_90d", 0) >= 5, f"High fan-in ({m.get('fan_in', 0)}) combined with {m.get('churn_90d', 0)} commits."),
-        "recommended_action": "No refactor needed; keep as a justified shared hub." if is_hub else "Split outgoing boundary-breaking imports behind explicit module API interfaces.",
     }
     return out
 
 
-def stub_action(payload: dict) -> dict:
-    if payload.get("justified_hub"):
-        return {"recommended_action": "No refactor needed; keep as a justified shared hub."}
-    failed = payload.get("failed_checks") or []
-    if failed:
-        titles = ", ".join(c.get("title", c.get("check_id", "")) for c in failed[:2])
-        return {"recommended_action": f"Refactor to address {titles} by isolating outgoing dependencies behind explicit module API interfaces."}
-    return {"recommended_action": "Monitor this file; no immediate structural refactoring is required."}
+_REMEDIATION = {
+    "C1_MIXED_RESPONSIBILITY": "split the distinct concerns into separate classes (keep orchestration apart from persistence/I-O)",
+    "C2_AVOIDABLE_CYCLE_LINK": "break the dependency cycle by introducing an interface, event or shared helper in place of the direct peer call",
+    "C3_LAYER_LEAKAGE": "route access through the owning module's api/dto package instead of importing its internals",
+    "H1_MONOLITHIC_METHOD": "extract the sequential sub-workflows of the long method into focused private methods or collaborators",
+    "H2_HIGH_BLAST_RADIUS_STATE": "narrow the exposed state and signatures (immutable value objects, smaller interfaces) so callers need fewer edits",
+}
+_REMEDIATION_ORDER = [
+    "C2_AVOIDABLE_CYCLE_LINK",
+    "C3_LAYER_LEAKAGE",
+    "H2_HIGH_BLAST_RADIUS_STATE",
+    "C1_MIXED_RESPONSIBILITY",
+    "H1_MONOLITHIC_METHOD",
+]
 
 
-def generate_recommended_action(candidate: dict, checks: list[dict], justified_hub: bool,
-                                repo_name: str, commit_sha: str, stats: llm.Stats) -> str:
-    """Lazily generate ONE grounded recommended_action when a user opens a finding (cached)."""
-    file_path = candidate["file_path"]
-    allowed_ranges = candidate["allowed_ranges"]
-    slice_text = candidate["slice_text"]
-    failed = [c for c in checks if c.get("check_id") != "H3_JUSTIFIED_HUB" and c.get("verdict") == "true"]
-    findings_summary = [
-        {"check_id": c["check_id"], "title": c.get("title", ""), "reasoning": c.get("reasoning", ""), "citations": c.get("citations", [])}
-        for c in failed
-    ]
-    payload = {
-        "commit_sha": commit_sha,
-        "file_path": file_path,
-        "justified_hub": justified_hub,
-        "failed_checks": findings_summary,
-        "allowed_ranges": allowed_ranges,
-        "slice_text": slice_text,
-    }
-    prompt = ACTION_PROMPT.format(
-        repo=repo_name,
-        file_path=file_path,
-        findings_json=json.dumps(findings_summary, indent=2, sort_keys=True),
-        allowed_ranges=json.dumps(allowed_ranges),
-        slice_text=slice_text,
+def _lines_ref(check: dict) -> str:
+    cites = sorted(
+        {(c["start_line"], c["end_line"]) for c in check.get("citations", [])}
     )
-    raw, _cache_k = llm.cached_complete("judge_action", ACTION_VERSION, prompt, payload, ACTION_SCHEMA, stats, stub_action)
-    return str(raw.get("recommended_action") or "").strip()
+    if not cites:
+        return ""
+    return ", ".join(f"L{a}\u2013{b}" if a != b else f"L{a}" for a, b in cites[:2])
 
 
-def judge_candidate(candidate: dict, repo_name: str, commit_sha: str, stats: llm.Stats,
-                    include_action: bool = False) -> tuple[dict, dict]:
+def derive_recommended_action(checks: list[dict], justified_hub: bool) -> str:
+    """Deterministic recommendation built from the verified rubric checks (no extra LLM call).
+
+    Failed checks are ordered by impact; each contributes its fixed remediation plus the
+    verified line ranges it was cited on, so the action is always present whenever checks are.
+    """
+    if justified_hub:
+        return "No refactor needed; keep as a justified shared hub."
+    by_id = {c["check_id"]: c for c in checks}
+    failed = [by_id[cid] for cid in _REMEDIATION_ORDER if by_id.get(cid, {}).get("verdict") == "true"]
+    if not failed:
+        return "No structural refactoring required; monitor this file."
+    steps = []
+    for c in failed[:2]:
+        ref = _lines_ref(c)
+        step = _REMEDIATION[c["check_id"]]
+        steps.append(f"{step} ({ref})" if ref else step)
+    text = steps[0][0].upper() + steps[0][1:]
+    if len(steps) > 1:
+        text += "; then " + steps[1]
+    rest = len(failed) - len(steps)
+    if rest > 0:
+        text += f". {rest} further check{'s' if rest > 1 else ''} also failed"
+    return text + "."
+
+
+def judge_candidate(candidate: dict, repo_name: str, commit_sha: str, stats: llm.Stats) -> tuple[dict, dict]:
     """Evaluate one candidate with 1 structured call + at most 1 retry on citation failure."""
     file_path = candidate["file_path"]
     allowed_ranges = candidate["allowed_ranges"]
@@ -358,11 +345,7 @@ def judge_candidate(candidate: dict, repo_name: str, commit_sha: str, stats: llm
     justified_hub, failed_count, severity = compute_severity(checks)
     checks_list = [checks[cid] for cid in CHECK_IDS]
     failed_checks = [checks[cid] for cid in STRUCTURAL_CHECKS if checks[cid]["verdict"] == "true"]
-    rec_action = (
-        generate_recommended_action(candidate, checks_list, justified_hub, repo_name, commit_sha, stats)
-        if include_action
-        else ""
-    )
+    rec_action = derive_recommended_action(checks_list, justified_hub)
 
     entry = {
         "stage5_rank": candidate["stage5_rank"],

@@ -369,3 +369,23 @@ def test_foundation_uses_component_map_when_present(tmp_path):
     assert all(m["deployable_unit"] for m in r["modules"])
     mod_names = {m["name"] for m in r["modules"]}
     assert all(m in mod_names for f in r["findings"] for m in f["modules"])
+
+
+def test_recommended_action_is_deterministic_and_present_for_every_judged_file():
+    from faultline.explain import derive_recommended_action
+
+    def chk(cid, verdict, cites=()):
+        return {"check_id": cid, "verdict": verdict,
+                "citations": [{"file": "f", "start_line": a, "end_line": b} for a, b in cites]}
+
+    checks = [
+        chk("H3_JUSTIFIED_HUB", "false"),
+        chk("C1_MIXED_RESPONSIBILITY", "true", [(52, 56)]),
+        chk("C3_LAYER_LEAKAGE", "true", [(23, 25)]),
+    ]
+    a = derive_recommended_action(checks, False)
+    assert a == derive_recommended_action(checks, False)
+    assert "L23–25" in a and "L52–56" in a
+    assert a.index("L23") < a.index("L52")  # higher-impact check first
+    assert derive_recommended_action(checks, True).startswith("No refactor needed")
+    assert derive_recommended_action([chk("C1_MIXED_RESPONSIBILITY", "false")], False)
