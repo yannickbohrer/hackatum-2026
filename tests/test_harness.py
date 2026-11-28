@@ -1,4 +1,5 @@
-"""Mutation harness: planted flaws must reach the top N, noise decoys must stay out."""
+"""Mutation harness on facts (ADR 0009): a planted flaw must show up as a rule-violation fact whose evidence
+points at the planted edge; noise decoys must not create or change such facts."""
 
 from __future__ import annotations
 
@@ -11,9 +12,9 @@ from faultline.analyze import analyze_snapshot
 
 from fixture import CONFIG, DTO, MUTANT_EDGES, class_id, make_fixture
 
-TOP_N = 5
 WEIGHTS = repos.load_weights()
 RESULTS: dict[str, dict[str, bool]] = {"mutants": {}, "decoys": {}}
+VIOLATIONS = ("boundary_breaks_in", "boundary_breaks_out", "back_edge_imports", "back_edge_weight")
 
 
 def run(tmp_path, mutants=(), decoys=()):
@@ -31,38 +32,38 @@ def module_of(cid: str) -> str:
     return cid.split(".")[3]
 
 
-def evidence_edges(finding: dict) -> set[tuple[str, str, str]]:
-    """(detector, src, tgt) pairs that a finding's *converging* facts point at."""
+def evidence_edges(analysis: dict) -> set[tuple[str, str, str]]:
+    """(detector, src, tgt) for every rule-violation fact in analysis.json › entities and its evidence."""
     out = set()
-    ent = finding["entity"]["id"]
-    for fact in finding["facts"]:
-        if not fact["converging"]:
-            continue
-        for ev in fact["evidence"]:
-            if fact["id"] in ("back_edge_imports", "boundary_breaks_out") and "entity" in ev:
-                out.add((fact["id"], ent, ev["entity"]))
-            elif fact["id"] == "boundary_breaks_in" and "entity" in ev:
-                if finding["entity"]["kind"] == "module":
-                    out.add(("boundary_breaks_in_module", "*", ev["entity"]))
-                else:
-                    out.add((fact["id"], ev["entity"], ent))
-            elif fact["id"] == "back_edge_weight":
-                out.add((fact["id"], *ev["edge"]))
+    for eid, e in analysis["entities"].items():
+        for k, evs in e["evidence"].items():
+            for ev in evs:
+                if k in ("back_edge_imports", "boundary_breaks_out") and "entity" in ev:
+                    out.add((k, eid, ev["entity"]))
+                elif k == "boundary_breaks_in" and "entity" in ev:
+                    out.add(("boundary_breaks_in_module", "*", ev["entity"]) if e["kind"] == "module"
+                            else (k, ev["entity"], eid))
+                elif k == "back_edge_weight":
+                    out.add((k, *ev["edge"]))
     return out
 
 
 def planted_hits(analysis: dict, planted: list[tuple[str, str]], detectors: set[str]) -> list[tuple]:
     hits = []
-    for f in analysis["findings"][:TOP_N]:
-        for det, src, tgt in evidence_edges(f):
-            if det not in detectors:
-                continue
-            for s, t in planted:
-                sid, tid = class_id(s), class_id(t)
-                if (det == "back_edge_weight" and (src, tgt) == (f"m:{module_of(sid)}", f"m:{module_of(tid)}")) \
-                        or (det == "boundary_breaks_in_module" and tgt == tid) or (src, tgt) == (sid, tid):
-                    hits.append((f["rank"], f["entity"]["id"], det))
+    for det, src, tgt in sorted(evidence_edges(analysis)):
+        if det not in detectors:
+            continue
+        for s, t in planted:
+            sid, tid = class_id(s), class_id(t)
+            if (det == "back_edge_weight" and (src, tgt) == (f"m:{module_of(sid)}", f"m:{module_of(tid)}")) \
+                    or (det == "boundary_breaks_in_module" and tgt == tid) or (src, tgt) == (sid, tid):
+                hits.append((det, src, tgt))
     return hits
+
+
+def violation_facts(analysis: dict) -> dict:
+    return {eid: {k: v for k, v in e["facts"].items() if k in VIOLATIONS}
+            for eid, e in analysis["entities"].items() if any(k in VIOLATIONS for k in e["facts"])}
 
 
 @pytest.fixture(scope="module")
@@ -75,6 +76,9 @@ def test_baseline_is_clean(baseline):
     assert baseline["feedback_arc_set"] == []
     assert baseline["counts"]["boundary_breaks"] == 0
     assert baseline["counts"]["java_main_files"] < 30
+    assert violation_facts(baseline) == {}                 # no rule-violation fact without a planted flaw
+    assert "findings" not in baseline and all("score" not in e and "pct" not in e
+                                              for e in baseline["entities"].values())   # facts only
 
 
 def test_analysis_is_byte_identical(tmp_path, baseline):
@@ -95,25 +99,34 @@ def test_mutant_is_killed(tmp_path, name, detectors):
     hits = planted_hits(a, MUTANT_EDGES[name], detectors)
     if name == "new_cycle":
         assert ["billing", "shipping"] in a["sccs"], a["sccs"]
-    RESULTS["mutants"][name] = bool(hits)
-    assert hits, f"{name}: planted flaw not in top {TOP_N}: " + str(
-        [(f["rank"], f["entity"]["id"]) for f in a["findings"][:TOP_N]])
+    # every planted edge must be visible as violation evidence, not just one of them
+    planted_found = {(s, t) for s, t in MUTANT_EDGES[name]
+                     if any(h[1:] == (class_id(s), class_id(t)) or h[0] in ("back_edge_weight", "boundary_breaks_in_module")
+                            for h in hits)}
+    # a cycle is cut at its cheapest edge (minimal feedback arc set), so one flagged edge of a 2-cycle is
+    # enough; every other planted edge must be visible as violation evidence on its own
+    need = 1 if name == "new_cycle" else len(MUTANT_EDGES[name])
+    RESULTS["mutants"][name] = bool(hits) and len(planted_found) >= need
+    assert hits, f"{name}: planted flaw has no violation fact pointing at it: {sorted(violation_facts(a))}"
+    assert len(planted_found) >= need, (name, hits)
 
 
 def test_decoy_whitespace_reformat(tmp_path, baseline):
     a = run(tmp_path, decoys=("whitespace",))
-    same = [(f["entity"]["id"], f["score"]) for f in a["findings"]] == \
-           [(f["entity"]["id"], f["score"]) for f in baseline["findings"]]
+    same = {eid: e["facts"] for eid, e in a["entities"].items()} == \
+           {eid: e["facts"] for eid, e in baseline["entities"].items()}
     RESULTS["decoys"]["whitespace"] = same
     assert a["churn"]["dropped_whitespace_only"] == 1
-    assert same, "a whitespace-only reformat of every file changed the ranking"
+    assert same, "a whitespace-only reformat of every file changed some entity's facts"
 
 
 def test_decoy_clean_dto_hub(tmp_path):
     a = run(tmp_path, decoys=("dto_hub",))
     dto = class_id(DTO)
-    top = [f["entity"]["id"] for f in a["findings"][:TOP_N]]
     fan_in = next(f for f in a["modules"] if f["name"] == "core")["fan_in_modules"]
-    RESULTS["decoys"]["dto_hub"] = dto not in top
+    dto_violations = violation_facts(a).get(dto, {})
+    RESULTS["decoys"]["dto_hub"] = not dto_violations
     assert fan_in >= 3
-    assert dto not in top, f"clean DTO {dto} reached the top {TOP_N}"
+    assert a["entities"][dto]["facts"].get("fan_in_modules", 0) >= 3      # it is a real hub …
+    assert a["entities"][dto]["data_class"]                                # … recognised as data …
+    assert not dto_violations, f"clean DTO {dto} got rule-violation facts: {dto_violations}"   # … and clean

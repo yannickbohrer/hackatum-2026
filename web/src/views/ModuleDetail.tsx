@@ -3,6 +3,7 @@ import { ArrowLeft, Search } from "lucide-react"
 
 import { FindingDetail } from "@/components/FindingDetail"
 import { SubHeading } from "@/components/layout"
+import { MockRankingBadge } from "@/components/MockRanking"
 import { ModuleEgoGraph } from "@/components/ModuleEgoGraph"
 import { DimensionPill } from "@/components/Pills"
 import { StatStrip } from "@/components/StatStrip"
@@ -127,6 +128,7 @@ export function ModuleDetail({ report, moduleName, initialFindingId, config, bac
         <aside className="flex min-w-0 flex-col gap-3 lg:sticky lg:top-20 lg:max-h-[calc(100vh-6rem)] lg:self-start">
           <SubHeading count={filteredFindings.length === moduleFindings.length ? moduleFindings.length : `${filteredFindings.length}/${moduleFindings.length}`}>
             Findings
+            <MockRankingBadge report={report} />
           </SubHeading>
           {moduleFindings.length > 8 && (
             <div className="relative">

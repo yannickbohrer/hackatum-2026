@@ -401,6 +401,22 @@ def candidates(cfg: dict, deployables: dict, arts: list[dict], owner: dict[str, 
                 rec["behaviour"] += 1
                 if len(rec["behaviour_examples"]) < 5:
                     rec["behaviour_examples"].append(f"{a} → {b}")
+    # shared code (A6): data-only types and stateless utilities used by >= 2 other code units. They are the
+    # shared kernel that never ties candidates together (ADR 0013); listed per owning unit for visibility.
+    users_of = defaultdict(set)
+    for edges in (cedges, tedges):
+        for (a, b) in edges:
+            ua, ub = unit_of.get(a), unit_of.get(b)
+            if ub and ua and ua != ub and (b in data_only or b in utility):
+                users_of[b].add(ua)
+    shared = defaultdict(lambda: {"data_types": 0, "utilities": 0, "top": []})
+    for e in sorted(users_of, key=lambda e: (-len(users_of[e]), e)):
+        if len(users_of[e]) < 2:
+            continue
+        rec = shared[unit_of[e]]
+        rec["utilities" if e in utility else "data_types"] += 1
+        if len(rec["top"]) < 5:
+            rec["top"].append({"entity": e, "kind": "utility" if e in utility else "data", "used_by": len(users_of[e])})
     art_users = defaultdict(list)   # artifact level: in-repo library use is an in-process dependency
     for a in arts:
         for used in a["uses_in_repo"]:
@@ -423,6 +439,7 @@ def candidates(cfg: dict, deployables: dict, arts: list[dict], owner: dict[str, 
                      "isolated": rec["data"] + rec["utility"] + rec["behaviour"] == 0}
             ids = members[u["id"]]
             size = {"files": len(ids), "loc": sum((classes.get(i) or ts_files.get(i))["loc"] for i in ids)}
+            c_sig["shared_code_provided"] = dict(shared[u["id"]]) if u["id"] in shared else None
         ev_a, ev_b = sorted(set(a_ev.get(u["id"], []))), sorted(set(b_ev.get(u["id"], [])))
         signals = {"A": {"pass": bool(ev_a), "evidence": ev_a}, "B": {"pass": bool(ev_b), "evidence": ev_b},
                    "C": c_sig}
@@ -430,6 +447,7 @@ def candidates(cfg: dict, deployables: dict, arts: list[dict], owner: dict[str, 
                     "passes": sum(1 for s in signals.values() if s["pass"])})
     stats = {"java_types": len(classes), "java_data_only": sum(1 for c in classes if c in data_only),
              "java_static_utilities": len(utility),
+             "shared_entities": sum(1 for e in users_of if len(users_of[e]) >= 2),
              "ts_files": len(ts_files), "ts_data_only": sum(1 for f in ts_files if f in data_only)}
     return out, members, files_of, stats
 

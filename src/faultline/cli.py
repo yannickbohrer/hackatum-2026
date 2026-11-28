@@ -35,16 +35,25 @@ def cmd_analyze(a):
     print(f"{a.repo}@{snap['sha'][:10]} ({a.snapshot}) analysed in {runtime:.1f}s")
     print(f"  java files {c['java_main_files']}, class edges {c['class_edges']}, modules {c['modules']}, "
           f"largest SCC {c['largest_scc']}, breaks {c['boundary_breaks']}/{c['cross_module_imports']}, "
-          f"ts files {c['ts_files']}, findings {c['findings']}")
+          f"ts files {c['ts_files']}, entities with facts {c['entities']}")
     print(f"  {d / 'analysis.json'}")
     print(f"  sha256 {digest}")
 
 
 def cmd_explain(a):
-    from .explain import explain
+    raise SystemExit("`faultline explain` is retired until the ranking exists (ADR 0009); "
+                     f"use `faultline report {a.repo}` to build report.json without an LLM")
+
+
+def cmd_report(a):
+    from .report import write_report
 
     snap = repos.snapshot(a.repo, a.snapshot)
-    explain(out_dir(a.repo, snap["sha"]), top=a.top)
+    path = write_report(out_dir(a.repo, snap["sha"]), snap["worktree"], repos.load_weights())
+    rep = json.loads(path.read_text())
+    print(f"report {a.repo}@{snap['sha'][:10]}: {len(rep['findings'])} findings (MOCK ranking), "
+          f"{len(rep['modules'])} modules")
+    print(f"  {path}")
 
 
 def cmd_web(a):
@@ -72,7 +81,8 @@ def main(argv=None):
     f.add_argument("repo"); f.add_argument("--update", action="store_true")
     f.set_defaults(fn=cmd_fetch)
     for name, fn, helptext in (("analyze", cmd_analyze, "deterministic facts → analysis.json"),
-                               ("explain", cmd_explain, "LLM judgments → report.json"),
+                               ("explain", cmd_explain, "retired: LLM judgments (use `report`)"),
+                               ("report", cmd_report, "report.json for the web page (no LLM; mock ranking)"),
                                ("web", cmd_web, "static page reading report.json"),
                                ("units", cmd_units, "artifacts / runtime-role candidates / variants (text)")):
         s = sub.add_parser(name, help=helptext)

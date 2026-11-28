@@ -1,4 +1,5 @@
 import { DimensionPill } from "@/components/Pills"
+import { MockRankingBadge } from "@/components/MockRanking"
 import { StatStrip } from "@/components/StatStrip"
 import { PageHeader, SubHeading } from "@/components/layout"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
@@ -46,7 +47,10 @@ export function GlobalKpis({ report, config, onSelectModule }: Props) {
 
       <div className="grid gap-x-12 gap-y-10 border-t border-border pt-8 xl:grid-cols-[3fr_2fr]">
         <section className="flex min-w-0 flex-col gap-3">
-          <SubHeading>Top findings</SubHeading>
+          <SubHeading>
+            Top findings
+            <MockRankingBadge report={report} />
+          </SubHeading>
           <Table>
             <TableHeader>
               <TableRow className="text-xs hover:bg-transparent [&>th]:font-normal [&>th]:text-muted-foreground">

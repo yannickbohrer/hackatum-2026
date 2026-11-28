@@ -174,3 +174,11 @@ def test_roles_from_production_deployment(tmp_path):
     roles = units.deployment_roles(dep, [art])
     assert len(roles) == 1 and [w["workload"] for w in roles[0]["workloads"]] == ["core", "worker"]
     assert roles[0]["distinguishing_keys"] == ["P"]                 # TZ is the same everywhere
+
+
+def test_shared_code_marking(tmp_path):
+    u = _setup(tmp_path)
+    worker = next(c for c in u["candidates"] if c["id"] == "mod:Shop:worker")
+    # Job/JobView/Limits are used only by `queue`, i.e. by one other unit: not shared kernel
+    assert worker["signals"]["C"]["shared_code_provided"] is None
+    assert u["data_only_stats"]["shared_entities"] == 0

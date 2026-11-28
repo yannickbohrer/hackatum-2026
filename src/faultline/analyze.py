@@ -1,15 +1,14 @@
-"""Stage 1: deterministic facts → percentiles → fusion → ranked findings. No LLM, no clock."""
+"""Stage 1: deterministic facts per entity with evidence. No percentiles, no ranking, no LLM, no clock (ADR 0009)."""
 
 from __future__ import annotations
 
-import hashlib
 import math
 from collections import Counter, defaultdict
 from pathlib import Path
 
-from . import deploy, frameworks, gitlog, graphalgo, model, units
+from . import components, deploy, facts_extra, frameworks, gitlog, graphalgo, model, ts_cohesion, units
 
-SCHEMA = "faultline.analysis/2"
+SCHEMA = "faultline.analysis/3"   # /3: facts only, no findings/percentiles/scores (ADR 0009)
 
 FACT_DIMENSION = {
     "fan_in_modules": "coupling", "fan_out_modules": "coupling", "boundary_breaks_in": "coupling",
@@ -22,26 +21,13 @@ def r4(x: float) -> float:
     return float(round(x, 4))
 
 
-def percentiles(values: dict[str, float]) -> dict[str, float]:
-    """Mid-rank percentile within one population; a zero value never scores."""
-    n = len(values)
-    if not n:
-        return {}
-    counts = Counter(values.values())
-    ordered = sorted(counts)
-    below, acc = {}, 0
-    for v in ordered:
-        below[v] = acc
-        acc += counts[v]
-    return {k: (0.0 if v <= 0 else r4((below[v] + 0.5 * counts[v]) / n)) for k, v in values.items()}
-
-
 def analyze_snapshot(cfg: dict, weights: dict, worktree: Path, git_dir: Path, sha: str, committed_at: str) -> dict:
     m = model.build(cfg, worktree, git_dir, sha)
     classes, cedges = m["classes"], m["class_edges"]
     deployables = deploy.discover(cfg, worktree, m["files"], classes)
     product_files = [f for f in m["files"] if not deploy.non_product(f, deployables["non_product_globs"])]
     unit_view = units.build(cfg, deployables, m, worktree, frameworks.detect(worktree, product_files))
+    comp_view = components.build(cfg, m, unit_view, worktree)   # system components inside artifacts (ADR 0011)
     ts_files, tedges = m["ts_files"], m["ts_edges"]
     allowed = set(cfg.get("rules", {}).get("allowed", []))
     github = cfg.get("github")
@@ -50,6 +36,11 @@ def analyze_snapshot(cfg: dict, weights: dict, worktree: Path, git_dir: Path, sh
     mods, mweights = model.module_graph(classes, cedges)
     sccs = graphalgo.sccs(mods, mweights)
     order, back = graphalgo.feedback_arc_set(mods, mweights)
+    fx = facts_extra.build(cfg, m, {"feedback_arc_set": [[f"m:{a}", f"m:{b}", mweights[(a, b)]] for a, b in back]},
+                           worktree)
+    fx["lcom4_ts"] = ts_cohesion.build(m, worktree)   # drill-down evidence only (ADR 0015)
+    comp_view["client_server_pairs"] = components.client_server_pairs(comp_view, fx["rest"], m)
+    comp_view["graph"] = components.component_graph(comp_view, m, unit_view, cfg)   # foundation for all views
     back_set = set(back)
     layer = graphalgo.layers(mods, mweights, back)
 
@@ -126,72 +117,10 @@ def analyze_snapshot(cfg: dict, weights: dict, worktree: Path, git_dir: Path, sh
         }
     raw["module"] = mraw
 
-    # ---- percentiles per population, fusion, scoring --------------------------------
-    pct = {}
-    for pop, ents in raw.items():
-        names = sorted({k for f in ents.values() for k in f if not k.startswith("_")})
-        for fact in names:
-            for eid, p in percentiles({e: f[fact] for e, f in ents.items()}).items():
-                pct.setdefault(eid, {})[fact] = p
-
-    conv_pct = weights["convergence_pct"]
-    fan_out_p90 = {eid: pct[eid].get("fan_out_modules", 0) >= conv_pct for eid in pct}
-    findings, watch = [], 0
-    for pop, ents in raw.items():
-        for eid, facts in ents.items():
-            p = pct[eid]
-            fact_ids = sorted(k for k in facts if not k.startswith("_") and facts[k] > 0)
-            converging = [k for k in fact_ids if p[k] >= conv_pct]
-            if len(converging) < weights["min_convergence"]:
-                watch += len(converging) == 1
-                continue
-            by_dim = Counter(FACT_DIMENSION[k] for k in converging)
-            dim = sorted(by_dim, key=lambda d: (-by_dim[d], -max(p[k] for k in converging if FACT_DIMENSION[k] == d), d))[0]
-            top3 = sorted((p[k] for k in fact_ids), reverse=True)[:3]
-            factor = weights["dimension_weight"][dim]
-            downweight = None
-            if pop == "class" and model.is_data_class(classes[eid]) and not fan_out_p90[eid] and not facts.get("boundary_breaks_out"):
-                factor *= weights["dto_factor"]
-                downweight = "data class (DTO / record / JPA entity) without fan-out or outgoing boundary breaks"
-            conv = len(converging)
-            score = r4(sum(top3) / len(top3) * (0.5 + 0.25 * min(conv, 3)) * factor)
-            findings.append({"pop": pop, "eid": eid, "dim": dim, "score": score, "conv": conv,
-                             "fact_ids": fact_ids, "converging": converging, "downweight": downweight})
-    findings.sort(key=lambda f: (-f["score"], f["eid"]))
-
-    # ---- assemble findings ----------------------------------------------------------
-    def entity_of(pop, eid):
-        if pop == "module":
-            return {"id": eid, "kind": "module", "name": eid[2:], "module": eid[2:], "file": None}
-        e = classes[eid] if pop == "class" else ts_files[eid]
-        return {"id": eid, "kind": "class" if pop == "class" else "ts_file", "name": e["name"],
-                "module": e["module"], "file": e["file"], "lang": e["lang"], "loc": e["loc"],
-                "type_kind": e["kind"], "annotations": e["annotations"]}
-
+    # ---- entities: raw facts + evidence per entity (no percentiles, no ranking; ADR 0009) ----------
     def ev(items, ents, limit=5):
         return [{"entity": t, "file": ents[t]["file"] if t in ents else None,
                  "line": line} for t, line in items[:limit]]
-
-    def fact_label(pop, eid, k, v, facts):
-        if pop == "module":
-            mname = eid[2:]
-            return {
-                "fan_in_modules": f"{v} other modules import classes of {mname}",
-                "fan_out_modules": f"{mname} imports classes of {v} other modules",
-                "exposure": f"{round(v * 100)}% of {mname}'s {len(mod_classes[mname])} classes are used by other modules",
-                "boundary_breaks_in": f"{v} imports from other modules bypass {mname}'s api/domain/dto packages",
-                "back_edge_weight": f"{v} imports on upward back-edges out of {mname}",
-            }[k]
-        ch = facts["_churn"] or {}
-        return {
-            "fan_in_modules": f"imported from {v} other modules",
-            "fan_out_modules": f"imports from {v} other modules",
-            "boundary_breaks_in": f"{v} imports from other modules bypass the api/domain/dto rule into this class",
-            "boundary_breaks_out": f"{v} of its imports bypass another module's api/domain/dto packages",
-            "back_edge_imports": f"{v} imports lie on upward back-edges of the module graph",
-            "churn": f"{ch.get('commits', 0)} commits in the window ({ch.get('fix_commits', 0)} fixes), weighted churn {round(ch.get('weighted', 0.0), 2)}",
-            "complexity": f"cyclomatic complexity {v} in total",
-        }[k]
 
     def fact_evidence(pop, eid, k, facts):
         if pop == "module":
@@ -221,6 +150,10 @@ def analyze_snapshot(cfg: dict, weights: dict, worktree: Path, git_dir: Path, sh
             w = ents[eid]["worst_fn"]
             return [{"file": ents[eid]["file"], "worst_function": w["name"], "worst_ccn": w["ccn"],
                      "lines": [w["start"], w["end"]]}] if w else []
+        if k == "churn" and facts["_churn"]:
+            ch = facts["_churn"]
+            return [{"commits": ch.get("commits", 0), "fix_commits": ch.get("fix_commits", 0),
+                     "weighted": r4(ch.get("weighted", 0.0))}]
         return []
 
     def involved_modules(pop, eid, facts):
@@ -231,32 +164,25 @@ def analyze_snapshot(cfg: dict, weights: dict, worktree: Path, git_dir: Path, sh
         own = ents[eid]["module"]
         return sorted({own} | {ents[t]["module"] for t, _ in facts.get("_bout", []) + facts.get("_back", [])})
 
-    out_findings = []
-    snippet_budget = weights["snippets"]
-    for rank, f in enumerate(findings, 1):
-        pop, eid = f["pop"], f["eid"]
-        facts = raw[pop][eid]
-        fid = "f:" + hashlib.sha1(f"{f['dim']}|{eid}".encode()).hexdigest()[:12]
-        rec = {
-            "id": fid, "rank": rank, "dimension": f["dim"], "score": f["score"], "convergence": f["conv"],
-            "entity": entity_of(pop, eid), "downweight": f["downweight"],
-            "facts": [{
-                "id": k, "dimension": FACT_DIMENSION[k], "value": facts[k], "pct": pct[eid][k],
-                "converging": k in f["converging"], "label": fact_label(pop, eid, k, facts[k], facts),
-                "evidence": fact_evidence(pop, eid, k, facts),
-            } for k in sorted(f["fact_ids"], key=lambda k: (-pct[eid][k], k))],
-            "modules": involved_modules(pop, eid, facts),
-        }
-        if rank <= snippet_budget["top_findings"]:
-            rec["snippets"] = snippets_for(pop, eid, f, facts, classes, ts_files, breaks, worktree, sha, github,
-                                           snippet_budget["max_lines"])
-            if pop != "module":
-                e = (classes if pop == "class" else ts_files)[eid]
-                rec["entity"]["members"] = sorted({m["name"] for t in e["types"] for m in t["methods"]}
-                                                  | {fl for t in e["types"] for fl in t["fields"]}
-                                                  | {t["name"].split(".")[-1] for t in e["types"]}
-                                                  | {fn["name"] for fn in e.get("functions", [])})
-        out_findings.append(rec)
+    entities = {}
+    for pop in sorted(raw):
+        for eid in sorted(raw[pop]):
+            facts = raw[pop][eid]
+            nonzero = sorted(k for k in facts if not k.startswith("_") and facts[k] > 0)
+            if not nonzero:
+                continue   # entities without any non-zero fact are left out (all their facts are 0)
+            if pop == "module":
+                rec = {"kind": "module", "name": eid[2:], "module": eid[2:], "file": None}
+            else:
+                e = classes[eid] if pop == "class" else ts_files[eid]
+                rec = {"kind": "class" if pop == "class" else "ts_file", "name": e["name"], "module": e["module"],
+                       "file": e["file"], "lang": e["lang"], "loc": e["loc"], "type_kind": e["kind"],
+                       "annotations": e["annotations"], "decl": e["decl"], "worst_fn": e["worst_fn"],
+                       "data_class": pop == "class" and model.is_data_class(e)}
+            rec["facts"] = {k: facts[k] for k in nonzero}
+            rec["evidence"] = {k: fact_evidence(pop, eid, k, facts) for k in nonzero}
+            rec["modules"] = involved_modules(pop, eid, facts)
+            entities[eid] = rec
 
     # ---- campaigns: boundary breaks rolled up by target module ---------------------
     campaigns = []
@@ -314,11 +240,13 @@ def analyze_snapshot(cfg: dict, weights: dict, worktree: Path, git_dir: Path, sh
             "class_edges": len(cedges), "ts_edges": len(tedges), "modules": len(mods),
             "module_edges": len(mweights), "largest_scc": len(sccs[0]) if sccs else 0,
             "cross_module_imports": len(cross), "boundary_breaks": len(breaks), "back_edges": len(back),
-            "findings": len(out_findings), "watch_list": watch,
+            "entities": len(entities),
         },
         "churn": churn_stats,
         "deployables": deployables,
         "units": unit_view,
+        "components": comp_view,
+        "facts_extra": fx,
         "rules": {"source": cfg.get("rules", {}).get("kind"), "allowed": sorted(allowed), "enforced": m["enforced"]},
         "modules": modules_out,
         "module_edges": edges_out,
@@ -326,55 +254,6 @@ def analyze_snapshot(cfg: dict, weights: dict, worktree: Path, git_dir: Path, sh
         "feedback_arc_set": [[f"m:{a}", f"m:{b}", mweights[(a, b)]] for a, b in back],
         "dsm": {"order": [f"m:{x}" for x in dsm_order]},
         "campaigns": campaigns,
-        "findings": out_findings,
+        "fact_dimensions": FACT_DIMENSION,
+        "entities": entities,
     }
-
-
-def _permalink(github, sha, path, a, b):
-    return f"https://github.com/{github}/blob/{sha}/{path}#L{a}-L{b}" if github else None
-
-
-def snippets_for(pop, eid, f, facts, classes, ts_files, breaks, worktree, sha, github, max_lines):
-    """Pick evidence ranges (≤ max_lines in total) and embed their code."""
-    ranges: list[tuple[str, int, int, str]] = []   # (file, start, end, why)
-    if pop == "module":
-        mname = eid[2:]
-        into = [(a, b) for (a, b) in breaks if classes[b]["module"] == mname]
-        tops = Counter(b for _, b in into).most_common()
-        tops.sort(key=lambda t: (-t[1], t[0]))
-        if tops:
-            c = classes[tops[0][0]]
-            ranges.append((c["file"], c["decl"][0], min(c["decl"][1], c["decl"][0] + 39), "most imported internal class"))
-        seen = set()
-        for a, b in sorted(into, key=lambda e: (-dict(tops).get(e[1], 0), e[0])):
-            if a in seen or len(seen) >= 4:
-                continue
-            seen.add(a)
-            line = next((i["line"] for i in classes[a]["imports"] if i["name"].startswith(classes[b]["fqn"])), 1)
-            ranges.append((classes[a]["file"], max(1, line - 2), line + 2, "boundary-breaking import"))
-    else:
-        e = classes[eid] if pop == "class" else ts_files[eid]
-        lines = sorted({ln for _, ln in facts["_bout"] + facts["_back"]})
-        if lines:
-            ranges.append((e["file"], max(1, lines[0] - 1), min(lines[-1] + 1, lines[0] + 30), "imports"))
-        w = e["worst_fn"]
-        if f["dim"] == "change_risk" and w:
-            ranges.insert(0, (e["file"], w["start"], min(w["end"], w["start"] + 99), f"most complex function {w['name']}"))
-        ranges.append((e["file"], e["decl"][0], min(e["decl"][1], e["decl"][0] + 59), "declaration"))
-        if f["dim"] != "change_risk" and w:
-            ranges.append((e["file"], w["start"], min(w["end"], w["start"] + 59), f"most complex function {w['name']}"))
-    out, used, cache = [], 0, {}
-    for path, a, b, why in ranges:
-        if path not in cache:
-            cache[path] = (worktree / path).read_text(errors="replace").splitlines()
-        src = cache[path]
-        b = min(b, len(src))
-        if any(s["file"] == path and not (b < s["start"] or a > s["end"]) for s in out):
-            continue
-        b = min(b, a + (max_lines - used) - 1)
-        if b < a:
-            break
-        out.append({"id": f"s{len(out) + 1}", "file": path, "start": a, "end": b, "why": why,
-                    "permalink": _permalink(github, sha, path, a, b), "code": "\n".join(src[a - 1:b])})
-        used += b - a + 1
-    return out

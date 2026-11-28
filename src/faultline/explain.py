@@ -225,8 +225,11 @@ def validate_brief(b: dict, payload: dict) -> list[str]:
 
 # ---- orchestration -----------------------------------------------------------------
 def explain(out_dir: Path, top: int = 5) -> dict:
+    """Retired (ADR 0009): needs ranked findings, which analysis.json no longer carries."""
     analysis_path = out_dir / "analysis.json"
     analysis = json.loads(analysis_path.read_text())
+    if "findings" not in analysis:
+        raise SystemExit("explain is retired: analysis.json carries facts only (ADR 0009); use `faultline report`")
     run = json.loads((out_dir / "run.json").read_text()) if (out_dir / "run.json").exists() else {}
     repo = analysis["repo"]["name"]
     modules = [m["name"] for m in analysis["modules"]]

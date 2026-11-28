@@ -7,8 +7,8 @@ Instructions for coding agents (Claude Code, Codex, Copilot, …) working on Fau
 
 Faultline judges a codebase in three stages (hackaTUM 2026, CHECK24 challenge "Visualise and judge a codebase"):
 
-1. `faultline analyze`: deterministic facts, fusion, scores, ranks, campaigns, snippets → `analysis.json`
-2. `faultline explain`: an LLM judges the top findings and writes module briefs → `report.json`
+1. `faultline analyze`: deterministic facts only (entities, module graph, campaigns, deployables, artifacts/role candidates, components, extra facts) → `analysis.json`
+2. `faultline report`: builds the frontend's `report.json` from `analysis.json`, no LLM; the ranking in it is a clearly marked **mock** until the ranking is designed (ADR 0009). `faultline explain` (LLM judgments) is retired until then.
 3. `faultline web`: a static React page that reads only `report.json`
 
 The challenge brief is `challenge.pdf`; what it asks and what is built are in `docs/challenge.md`. The plan is in `docs/plan/faultline-plan.html`; decisions are in `docs/decisions/` (they win over the plan); the PoC results are in `docs/poc-report.md`.
@@ -23,7 +23,8 @@ python3 -m venv .venv                                 # system python3 (>=3.12)
 .venv/bin/pip install --no-deps -e .
 .venv/bin/faultline fetch artemis                     # bare clone into ~/.cache/faultline, pins SHAs in repos.lock.json
 .venv/bin/faultline analyze artemis                   # prints the sha256 of analysis.json
-.venv/bin/faultline explain artemis --top 5           # LLM judgments; FAULTLINE_LLM=stub|gemini|gateway forces a backend
+.venv/bin/faultline units artemis                     # artifacts / runtime-role candidates / variants as text
+.venv/bin/faultline report artemis                    # report.json for the frontend (mock ranking, no LLM)
 .venv/bin/faultline web artemis --serve               # http://127.0.0.1:8724
 .venv/bin/pytest                                      # mutation harness + validator tests (must stay green)
 cd web && npm install && npm run build                # rebuild the page; web/dist is committed
@@ -33,7 +34,7 @@ cd web && npm install && npm run build                # rebuild the page; web/di
 
 ## Invariants (do not break)
 
-- **Facts, scores and ranks never depend on the LLM.** `explain` adds prose to existing findings; it can't change a rank.
+- **Facts never depend on the LLM, and `analysis.json` holds facts only** (no scores, ranks or thresholds; ADR 0009). The ranking in `report.json` is a marked mock until the team designs it. When the LLM layer returns, it adds prose to existing findings and can't change a rank.
 - **`analysis.json` is byte-identical across runs** for the same pinned SHA. No timestamps, run ids or runtime inside it (they go to `run.json`). Sort nodes and edges before any graph algorithm; round scores to 4 decimals; break ties by entity id. Git windows are anchored to the commit timestamp, never `now()`.
 - Check determinism after touching `analyze`: run it twice and compare the printed sha256.
 - **Never clone analysed repos into this project.** They live in `~/.cache/faultline` (override with `FAULTLINE_CACHE`). Don't clone new repos until the team says so.
@@ -62,7 +63,7 @@ See [ADR 0008](docs/decisions/0008-challenge-scope.md).
 | `challenge.pdf`, `docs/challenge.md` | the CHECK24 brief; its requirements and what is built |
 | `repos.yaml`, `weights.yaml`, `repos.lock.json` | repo config (incl. repo-specific `non_product` globs on top of `deploy.DEFAULT_NON_PRODUCT`, evaluation-only reference roles read only by `faultline units`), scoring weights, pinned SHAs |
 | `pyproject.toml`, `uv.lock`, `requirements.txt` | Python deps; `requirements.txt` is exported from `uv.lock` for the venv |
-| `src/faultline/` | `repos` (clone/worktrees), `parse_java`/`parse_ts`/`extract` (tree-sitter + lizard), `gitlog` (churn), `graphalgo` (SCC, feedback arc set, layers), `model`, `deploy` (build/deployment/profile facts), `units` + `units_view` (artifacts, role candidates A/B/C, variants; `faultline units`), `frameworks/` (verification readers, 13 frameworks), `devtools` + `data/devtools.yaml` (dev-tool list; kinds decided in `units.mark_services`), `analyze`, `llm`, `explain` (retired), `web`, `cli` |
+| `src/faultline/` | `repos` (clone/worktrees), `parse_java`/`parse_ts`/`extract` (tree-sitter + lizard), `gitlog` (churn), `graphalgo` (SCC, feedback arc set, layers), `model`, `deploy` (build/deployment/profile facts), `units` + `units_view` (artifacts, role candidates A/B/C, variants; `faultline units`), `frameworks/` (verification readers, 13 frameworks), `devtools` + `data/devtools.yaml` (dev-tool list; kinds decided in `units.mark_services`), `components` (deterministic Louvain clustering inside artifacts, client↔server pairs), `facts_extra` (Java LCOM4, misplaced shares, cycle cuts, REST links), `parse_html` + `ts_cohesion` (Angular templates, TS LCOM4), `parse_php`/`parse_ruby` (not wired into the model yet), `analyze`, `report` (report.json, mock ranking), `llm`, `explain` (retired), `web`, `cli` |
 | `tests/` | `fixture.py` builds a <30-file Java repo with flaw mutants and noise decoys; `test_harness.py` checks the analyzer catches them |
 | `web/` | Vite + React 19 + Tailwind v4 + shadcn, Magic UI and Aceternity components. `public/report.json` is a local symlink (ignored) |
 | `out/` | run outputs (ignored) |

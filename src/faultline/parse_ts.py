@@ -49,6 +49,25 @@ def _string_value(src: bytes, node) -> str | None:
     return "".join(_text(src, c) for c in node.children if c.type == "string_fragment")
 
 
+def _this_members(src: bytes, node) -> list[str]:
+    """Sorted names accessed as `this.x` (or `this['x']`) inside a node: fields read/written and methods called."""
+    if node is None:
+        return []
+    names, stack = set(), [node]
+    while stack:
+        n = stack.pop()
+        if n.type in ("member_expression", "subscript_expression"):
+            obj = n.child_by_field_name("object")
+            if obj is not None and obj.type == "this":
+                prop = n.child_by_field_name("property") if n.type == "member_expression" else n.child_by_field_name("index")
+                if prop is not None:
+                    t = _text(src, prop).strip("'\"`")
+                    if t.replace("_", "a").replace("$", "a").isalnum():
+                        names.add(t)
+        stack.extend(n.children)
+    return sorted(names)
+
+
 def _decorators(src: bytes, nodes) -> list[str]:
     names = []
     for d in nodes:
@@ -86,23 +105,42 @@ def parse(src: bytes, *, jsx: bool = False) -> dict:
         if decl.type in CLASS_NODES:
             decorators += [c for c in decl.children if c.type == "decorator"]
             body = decl.child_by_field_name("body")
-            methods, fields = [], []
+            methods, fields, field_uses = [], [], {}
             for m in body.children if body is not None else []:
                 if m.type == "method_definition":
                     mname = m.child_by_field_name("name")
                     if mname is not None:
-                        methods.append({"name": _text(src, mname),
-                                        "start": m.start_point[0] + 1, "end": m.end_point[0] + 1})
+                        name = _text(src, mname)
+                        methods.append({"name": name, "start": m.start_point[0] + 1, "end": m.end_point[0] + 1,
+                                        "uses": _this_members(src, m.child_by_field_name("body"))})
+                        if name == "constructor":   # parameter properties: constructor(private s: S)
+                            params = m.child_by_field_name("parameters")
+                            for prm in params.children if params is not None else []:
+                                if prm.type in ("required_parameter", "optional_parameter") and any(
+                                        c.type in ("accessibility_modifier", "readonly") for c in prm.children):
+                                    ident = next((c for c in prm.children if c.type == "identifier"), None)
+                                    if ident is not None:
+                                        fields.append(_text(src, ident))
                 elif m.type == "public_field_definition":
                     n = m.child_by_field_name("name")
                     if n is not None:
-                        fields.append(_text(src, n))
+                        fname = _text(src, n)
+                        value = m.child_by_field_name("value")
+                        if value is not None and value.type in ("arrow_function", "function_expression", "function"):
+                            # arrow-function class fields are methods
+                            methods.append({"name": fname, "start": m.start_point[0] + 1, "end": m.end_point[0] + 1,
+                                            "uses": _this_members(src, value)})
+                        else:
+                            fields.append(fname)
+                            used = _this_members(src, value)
+                            if used:
+                                field_uses[fname] = used
             cname = decl.child_by_field_name("name")
             out["types"].append({
                 "name": _text(src, cname) if cname is not None else "default", "kind": "class",
                 "annotations": sorted(set(_decorators(src, decorators))), "request_mapping": [],
                 "start": node.start_point[0] + 1, "end": node.end_point[0] + 1,
-                "methods": methods, "fields": fields,
+                "methods": methods, "fields": fields, "field_uses": field_uses,
             })
         elif decl.type == "function_declaration":
             fname = decl.child_by_field_name("name")

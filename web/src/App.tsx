@@ -8,6 +8,7 @@ import { DEFAULT_CONFIG, formatTimelineSummary, isConfigModified } from "@/lib/c
 import { cn } from "@/lib/utils"
 import type { Report, UiConfig } from "@/types"
 import { ConfigView } from "@/views/ConfigView"
+import { ComponentsView } from "@/views/Components"
 import { GlobalKpis } from "@/views/GlobalKpis"
 import { GraphView } from "@/views/GraphView"
 import { ModuleDetail } from "@/views/ModuleDetail"
@@ -18,6 +19,7 @@ const VIEWS = [
   { id: "graph", label: "Graph" },
   { id: "sm", label: "Modules" },
   { id: "kpis", label: "Global KPIs" },
+  { id: "components", label: "Components" },
   { id: "config", label: "Config" },
 ] as const
 export type View = (typeof VIEWS)[number]["id"]
@@ -26,6 +28,7 @@ const VIEW_LABELS: Record<View, string> = {
   graph: "graph",
   sm: "modules",
   kpis: "global KPIs",
+  components: "components",
   config: "config",
 }
 
@@ -353,6 +356,7 @@ export default function App() {
             )}
             {view === "sm" && <SystemModules report={report} config={config} onSelectModule={(name) => openModule(name)} />}
             {view === "kpis" && <GlobalKpis report={report} config={config} onSelectModule={openModule} />}
+            {view === "components" && <ComponentsView report={report} />}
             {view === "config" && (
               <ConfigView
                 report={report}

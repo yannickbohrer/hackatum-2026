@@ -19,3 +19,4 @@ Short ADRs: context, decision, consequences. Add a new numbered file instead of 
 | [0013](0013-runtime-role-evidence.md) | Runtime roles from generic signals (deployment files, entry points, message-only boundaries); framework readers only verify; dev tools marked | Accepted |
 | [0014](0014-graph-visualization-and-schema-scope.md) | Graph visualization (React Flow + ELKjs, breadcrumb drill-down, Focus+Context), `IMPORTS`-only edges, no DSM/co-change/worker | Accepted |
 | [0015](0015-architecture-metrics-and-false-positive-filters.md) | Architecture-level metrics (Propagation Cost, Modularity Q, Instability I + SDP), false-positive filters, excluded code-level metrics | Proposed |
+| [0016](0016-clustering-as-data-foundation.md) | The clustering is the data foundation of every view (Graph, Modules, KPIs, Components) | Accepted |

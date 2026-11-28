@@ -8,7 +8,7 @@ import subprocess
 from collections import defaultdict
 from pathlib import Path
 
-from . import parse_ts
+from . import deploy, parse_html, parse_ts
 from .extract import extract_all
 
 ROOT_MODULE = "(root)"
@@ -26,11 +26,15 @@ def build(cfg: dict, worktree: Path, git_dir: Path, sha: str) -> dict:
     jcfg, tcfg = cfg.get("java") or {}, cfg.get("ts")   # both optional: non-JVM repos have neither
     root_pkg = jcfg.get("root_package", "")
     java_prefix = f"{jcfg['main_root']}/{root_pkg.replace('.', '/')}/" if jcfg else None
-    ts_root = tcfg["root"].rstrip("/") + "/" if tcfg else None
+    ts_roots = ts_root_specs(tcfg)
+    np_globs = deploy.non_product_globs(cfg)
     todo = [(f, "java") for f in files if java_prefix and f.startswith(java_prefix) and f.endswith(".java")]
-    if ts_root:
-        todo += [(f, "ts") for f in files if f.startswith(ts_root) and f.endswith(".ts")
-                 and not f.endswith(".spec.ts")]
+
+    def ts_root_of(f: str):
+        return next((r for r in ts_roots if f.startswith(r["path"] + "/")), None)
+
+    todo += [(f, "ts") for f in files if f.endswith(".ts") and not f.endswith(".spec.ts") and ts_root_of(f)
+             and not deploy.non_product(f, np_globs)]
     todo.sort()
     extracted = extract_all(worktree, todo)
 
@@ -112,41 +116,63 @@ def build(cfg: dict, worktree: Path, git_dir: Path, sha: str) -> dict:
                         enforced.add(m.group(1))
 
     # ---- TypeScript files ----------------------------------------------------
+    # Several roots (ADR 0010: in-repo libraries are analysed). Module = top-level folder under its root;
+    # a root with a `prefix` gets `<prefix>:<folder>` module names so they stay unique, while the main root
+    # (no prefix) keeps the plain folder names the rest of the pipeline and the frontend rely on.
     ts_files: dict[str, dict] = {}
     edges_ts: dict[tuple[str, str], int] = {}
-    ts_stats = {"imports": 0, "resolved": 0, "internal": 0}
-    if ts_root:
+    ts_stats = {"imports": 0, "resolved": 0, "internal": 0, "templates": 0}
+    if ts_roots:
         aliases = []
-        tsconfig = worktree / tcfg.get("tsconfig", "tsconfig.json")
+        tsconfig = worktree / (tcfg.get("tsconfig", "tsconfig.json") if tcfg else "tsconfig.json")
         if tsconfig.exists():
             aliases = parse_ts.load_paths(tsconfig.read_text())
         ts_set = {e["path"] for e in extracted if e["lang"] == "ts"}
+        packages = in_repo_packages(worktree, files)
+        fileset = set(files)
         for e in extracted:
             if e["lang"] != "ts":
                 continue
-            rel = e["path"][len(ts_root):]
+            r = ts_root_of(e["path"])
+            rel = e["path"][len(r["path"]) + 1:]
             parts = rel.split("/")
+            folder = parts[0] if len(parts) > 1 else ROOT_MODULE
             fid = f"f:{e['path']}"
             primary = e["types"][0] if e["types"] else None
-            ts_files[fid] = {
+            rec = {
                 "id": fid, "fqn": rel, "name": posixpath.basename(e["path"]), "file": e["path"], "lang": "ts",
-                "module": parts[0] if len(parts) > 1 else ROOT_MODULE, "subpackage": "",
+                "module": f"{r['prefix']}:{folder}" if r["prefix"] else folder, "root": r["path"], "subpackage": "",
                 "kind": "file", "annotations": primary["annotations"] if primary else [],
                 "request_mapping": [], "decl": [1, min(e["lines"], 40)],
                 "types": e["types"], "functions": e["functions"], "imports": e["imports"], "decls": e.get("decls", []),
                 "loc": e["loc"], "lines": e["lines"], "ccn_total": e["ccn_total"], "worst_fn": e["worst_fn"],
                 "generated": e["generated"] or "/openapi/" in e["path"], "parse_error": e["errors"],
             }
+            if any("Component" in t.get("annotations", []) for t in e["types"]):
+                tpath, inline = parse_html.find_template(e["path"], deploy.read(worktree, e["path"]), fileset)
+                html = deploy.read(worktree, tpath) if tpath else inline
+                if html:
+                    groups = parse_html.template_expressions(html)
+                    rec["template"] = tpath or "(inline)"
+                    rec["template_groups"] = groups
+                    rec["template_members"] = sorted({n for g in groups for n in g})
+                    ts_stats["templates"] += 1
+            ts_files[fid] = rec
+        pkg_names = sorted(packages, key=len, reverse=True)
         for fid in sorted(ts_files):
             f = ts_files[fid]
             for imp in f["imports"]:
                 ts_stats["imports"] += 1
-                internal = imp["name"].startswith(".") or any(
-                    imp["name"].startswith(p[:-1] if p.endswith("*") else p) for p, _ in aliases)
+                spec = imp["name"]
+                pkg = next((n for n in pkg_names if spec == n or spec.startswith(n + "/")), None)
+                internal = spec.startswith(".") or pkg is not None or any(
+                    spec.startswith(p[:-1] if p.endswith("*") else p) for p, _ in aliases)
                 if not internal:
                     continue
                 ts_stats["internal"] += 1
-                tgt = parse_ts.resolve_ts_import(imp["name"], f["file"], aliases, ts_set)
+                tgt = parse_ts.resolve_ts_import(spec, f["file"], aliases, ts_set)
+                if tgt is None and pkg is not None:   # in-repo package: resolve through its `exports`
+                    tgt = resolve_package_import(spec, pkg, packages[pkg], ts_set)
                 if tgt is None:
                     continue
                 ts_stats["resolved"] += 1
@@ -161,6 +187,66 @@ def build(cfg: dict, worktree: Path, git_dir: Path, sha: str) -> dict:
         "parse_errors": sum(1 for e in extracted if e["errors"]), "files_parsed": len(extracted),
         "files": files,
     }
+
+
+def ts_root_specs(tcfg: dict | None) -> list[dict]:
+    """TS roots from config: `root:` (main root, plain module names) and/or `roots:` entries, each a path
+    string or `{path, prefix}`. Longest path first, so nested roots win."""
+    if not tcfg:
+        return []
+    specs = []
+    if tcfg.get("root"):
+        specs.append({"path": tcfg["root"].rstrip("/"), "prefix": None})
+    for r in tcfg.get("roots", []):
+        spec = {"path": r.rstrip("/"), "prefix": None} if isinstance(r, str) else \
+            {"path": r["path"].rstrip("/"), "prefix": r.get("prefix")}
+        if spec["path"] not in {x["path"] for x in specs}:
+            specs.append(spec)
+    return sorted(specs, key=lambda x: (-len(x["path"]), x["path"]))
+
+
+def in_repo_packages(worktree: Path, files: list[str]) -> dict[str, dict]:
+    """npm packages defined in the repo: name → {"dir", "exports" (subpath → file)}."""
+    import json
+    out = {}
+    for f in sorted(x for x in files if posixpath.basename(x) == "package.json" and "node_modules/" not in x):
+        try:
+            d = json.loads(deploy.read(worktree, f))
+        except ValueError:
+            continue
+        if not d.get("name"):
+            continue
+        base = posixpath.dirname(f)
+        exports = {}
+        ex = d.get("exports")
+        if isinstance(ex, str):
+            ex = {".": ex}
+        for sub, target in (ex or {}).items() if isinstance(ex, dict) else []:
+            if isinstance(target, dict):   # conditional exports
+                target = next((target[k] for k in ("types", "import", "default", "require") if isinstance(target.get(k), str)),
+                              next((v for v in target.values() if isinstance(v, str)), None))
+            if isinstance(target, str):
+                exports[sub] = posixpath.normpath(posixpath.join(base, target))
+        for key in ("module", "main", "types"):
+            if "." not in exports and isinstance(d.get(key), str):
+                exports["."] = posixpath.normpath(posixpath.join(base, d[key]))
+        out[d["name"]] = {"dir": base, "exports": exports}
+    return out
+
+
+def resolve_package_import(spec: str, name: str, pkg: dict, ts_set: set[str]) -> str | None:
+    sub = "." if spec == name else "./" + spec[len(name) + 1:]
+    candidates = []
+    if sub in pkg["exports"]:
+        candidates.append(pkg["exports"][sub])
+    for key, target in sorted(pkg["exports"].items()):   # wildcard exports "./*"
+        if key.endswith("/*") and sub.startswith(key[:-1]):
+            candidates.append(target.replace("*", sub[len(key) - 1:]))
+    for c in candidates:
+        for sfx in ("", ".ts", "/index.ts"):
+            if c + sfx in ts_set:
+                return c + sfx
+    return None
 
 
 def is_data_class(c: dict) -> bool:

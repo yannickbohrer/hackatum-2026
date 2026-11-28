@@ -28,7 +28,8 @@ def artifacts(u: dict) -> str:
     st = u["data_only_stats"]
     out += ["", f"data-only types (Signal C contract types): Java {st['java_data_only']} of {st['java_types']}, "
                 f"TS files {st['ts_data_only']} of {st['ts_files']}; stateless Java utilities (shared code): "
-                f"{st['java_static_utilities']}"]
+                f"{st['java_static_utilities']}; shared code (data types / utilities used by >= 2 other units): "
+                f"{st['shared_entities']}"]
     out += ["", "RUNTIME ROLES FROM PRODUCTION DEPLOYMENT (workloads running an artifact; config that tells them apart)"]
     for r in u.get("deployment_roles", []):
         rows = [[w["workload"], w["kind"], w["file"],
@@ -49,6 +50,9 @@ def roles(u: dict) -> str:
         if c["level"] == "module":
             cinfo = (f"in: {s['C']['inbound_behaviour_edges']} behaviour / {s['C']['inbound_data_only_edges']} data"
                      f" / {s['C']['inbound_utility_edges']} utility")
+            sc = s["C"].get("shared_code_provided")
+            if sc:
+                cinfo += f" · shares {sc['data_types']}+{sc['utilities']}"
         else:
             cinfo = "; ".join(s["C"]["in_process_users"]) or "not used in-process"
         fw = c.get("framework", {})

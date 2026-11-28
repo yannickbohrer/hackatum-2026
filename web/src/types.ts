@@ -59,6 +59,8 @@ export interface Finding {
   modules: string[]
   snippets?: Snippet[]
   judgment?: Judgment | null
+  /** true while the ranking is a placeholder (ADR 0009) */
+  mock?: boolean
 }
 
 export interface Module {
@@ -140,6 +142,129 @@ export interface Report {
   campaigns: Campaign[]
   findings: Finding[]
   snapshots?: Snapshot[]
+  /** present while scores/ranks are placeholders until the ranking is designed (ADR 0009) */
+  ranking?: { mock: boolean; note: string }
+  /** artifacts, runtime-role candidates and dev-tool marks (ADR 0011/0013) */
+  units?: Units
+  /** system components inside executable artifacts (ADR 0011) */
+  components?: Components | null
+}
+
+// ---- units: artifacts, runtime roles, candidates (faultline units) ----------------------------
+
+export interface DevToolMark {
+  tool: string
+  category: string
+  kind?: "prod_critical" | "lingering"
+  relation?: "depends_on" | "exposes_to"
+  depends_on_evidence?: string[]
+  exposes_to?: string[]
+}
+
+export interface Artifact {
+  id: string
+  name: string
+  kind: string
+  type: "executable" | "library"
+  runtime: string
+  build: string[]
+  root: string
+  source_roots: string[]
+  files: number
+  loc: number
+  languages: [string, number][]
+  uses_in_repo: string[]
+  bundles: string[]
+  external_deps: { name: string; dev_tool: DevToolMark | null }[]
+}
+
+export interface DeploymentRole {
+  artifact: string
+  distinguishing_keys: string[]
+  workloads: { workload: string; kind: string; file: string; container: string; distinguishing_config: Record<string, string> }[]
+}
+
+export interface ExternalService {
+  name: string
+  image: string
+  build: string
+  dev_tool: DevToolMark | null
+}
+
+export interface Signal {
+  pass: boolean
+  evidence?: string[]
+  check?: string
+  inbound_behaviour_edges?: number
+  inbound_data_only_edges?: number
+  inbound_utility_edges?: number
+  in_process_users?: string[]
+}
+
+export interface RoleCandidate {
+  id: string
+  level: "artifact" | "module"
+  name: string
+  artifact: string
+  lang?: string
+  passes: number
+  size: { files: number; loc: number }
+  signals: { A: Signal; B: Signal; C: Signal }
+  framework?: Record<string, string>
+}
+
+export interface Variant {
+  components: string[]
+  count: number
+  nested_pairs: [string, string][]
+  files_counted_more_than_once: number
+  framework_check: { confirmed_process: string[]; contradicted_switch_only: string[]; process_not_selected: string[] }
+}
+
+export interface Units {
+  artifacts: Artifact[]
+  deployment_roles?: DeploymentRole[]
+  external_services: ExternalService[]
+  candidates: RoleCandidate[]
+  variants: Record<"any_one" | "two_of_three" | "all_three", Variant>
+}
+
+// ---- components: clustering inside artifacts ---------------------------------------------------
+
+export interface SystemComponent {
+  id: string
+  name: string
+  members: string[]
+  folders: [string, number][]
+  files: number
+  loc: number
+}
+
+export interface Disagreement {
+  kind: "merge" | "split" | "misplaced"
+  folder?: string
+  folders?: string[]
+  component?: string
+  components?: string[]
+  entity?: string
+  folder_home?: string
+  evidence: unknown
+}
+
+export interface ArtifactComponents {
+  artifact: string
+  entities: number
+  components: SystemComponent[]
+  component_edges: [string, string, number, { data_only: number; utility: number; behaviour: number }][]
+  agreement: { adjusted_rand_index: number; share_in_folder_home_component: number; folders: number; components: number }
+  disagreements: Disagreement[]
+  misplaced_total: number
+}
+
+export interface Components {
+  method: Record<string, unknown>
+  per_artifact: ArtifactComponents[]
+  client_server_pairs: [string, string, number][]
 }
 
 export type EdgeMode = "back" | "breaks" | "all"

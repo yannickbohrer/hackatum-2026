@@ -20,7 +20,47 @@ def _text(src: bytes, node) -> str:
     return src[node.start_byte:node.end_byte].decode("utf-8", "replace")
 
 
-RAW_ARG_ANNOTATIONS = {"Profile"}   # arguments kept verbatim (they reference constants, not literals)
+RAW_ARG_ANNOTATIONS = {"Profile", "RequestMapping"}   # arguments kept verbatim (may reference constants)
+MAPPING_ANNOTATIONS = {"GetMapping": "GET", "PostMapping": "POST", "PutMapping": "PUT", "DeleteMapping": "DELETE",
+                       "PatchMapping": "PATCH", "RequestMapping": None}
+
+
+def _method_info(src: bytes, m) -> dict:
+    """Per-method facts for LCOM4 and REST: modifiers, identifiers used, same-class call candidates, mapping.
+
+    `idents` are all bare identifiers and `this.x` field accesses in the body (filtered to field names later);
+    `calls` are method invocations without a receiver or with `this` as receiver (filtered to the class's own
+    methods later). Shadowing by locals/parameters is not resolved (documented limitation)."""
+    static, mapping = False, None
+    for child in m.children:
+        if child.type != "modifiers":
+            continue
+        for mod in child.children:
+            if _text(src, mod) == "static":
+                static = True
+            if mod.type in ("marker_annotation", "annotation"):
+                aname = _text(src, mod.child_by_field_name("name")).split(".")[-1]
+                if aname in MAPPING_ANNOTATIONS:
+                    args = mod.child_by_field_name("arguments")
+                    mapping = {"annotation": aname, "verb": MAPPING_ANNOTATIONS[aname],
+                               "raw": " ".join(_text(src, args)[1:-1].split()) if args is not None else ""}
+    idents, calls = set(), set()
+    body = m.child_by_field_name("body")
+    stack = [body] if body is not None else []
+    while stack:
+        n = stack.pop()
+        if n.type == "identifier":
+            idents.add(_text(src, n))
+        elif n.type == "field_access":
+            obj, fld = n.child_by_field_name("object"), n.child_by_field_name("field")
+            if obj is not None and obj.type == "this" and fld is not None:
+                idents.add(_text(src, fld))
+        elif n.type == "method_invocation":
+            obj, nm = n.child_by_field_name("object"), n.child_by_field_name("name")
+            if nm is not None and (obj is None or obj.type == "this"):
+                calls.add(_text(src, nm))
+        stack.extend(n.children)
+    return {"static": static, "idents": idents, "calls": calls, "mapping": mapping, "has_body": body is not None}
 
 
 def _annotations(src: bytes, decl) -> tuple[list[str], dict[str, list[str]], dict[str, str]]:
@@ -76,11 +116,14 @@ def parse(src: bytes) -> dict:
         methods, fields = [], []
         body = decl.child_by_field_name("body")
         nested = []
+        infos = []
         if body is not None:
             for m in body.children:
                 if m.type in ("method_declaration", "constructor_declaration"):
                     methods.append({"name": _text(src, m.child_by_field_name("name")),
-                                    "start": m.start_point[0] + 1, "end": m.end_point[0] + 1})
+                                    "start": m.start_point[0] + 1, "end": m.end_point[0] + 1,
+                                    "constructor": m.type == "constructor_declaration"})
+                    infos.append(_method_info(src, m))
                 elif m.type == "field_declaration":
                     for v in m.children:
                         if v.type == "variable_declarator":
@@ -91,7 +134,9 @@ def parse(src: bytes) -> dict:
                     for mm in m.children:
                         if mm.type in ("method_declaration", "constructor_declaration"):
                             methods.append({"name": _text(src, mm.child_by_field_name("name")),
-                                            "start": mm.start_point[0] + 1, "end": mm.end_point[0] + 1})
+                                            "start": mm.start_point[0] + 1, "end": mm.end_point[0] + 1,
+                                            "constructor": mm.type == "constructor_declaration"})
+                            infos.append(_method_info(src, mm))
                         elif mm.type in TYPE_NODES:
                             nested.append(mm)
         if decl.type == "record_declaration":
@@ -100,9 +145,18 @@ def parse(src: bytes) -> dict:
                 for p in params.children:
                     if p.type == "formal_parameter":
                         fields.append(_text(src, p.child_by_field_name("name")))
+        names, fset = {mm["name"] for mm in methods}, set(fields)
+        for mm, info in zip(methods, infos):
+            mm["static"] = info["static"]
+            mm["has_body"] = info["has_body"]
+            mm["uses_fields"] = sorted(info["idents"] & fset)
+            mm["calls"] = sorted((info["calls"] & names) - {mm["name"]})
+            if info["mapping"]:
+                mm["mapping"] = info["mapping"]
         out["types"].append({
             "name": qual, "kind": TYPE_NODES[decl.type], "annotations": sorted(set(anns)),
             "request_mapping": ann_args.get("RequestMapping", []),
+            "request_mapping_raw": ann_raw.get("RequestMapping"),
             "profile": ann_raw.get("Profile"),
             "start": decl.start_point[0] + 1, "end": decl.end_point[0] + 1,
             "methods": methods, "fields": fields,

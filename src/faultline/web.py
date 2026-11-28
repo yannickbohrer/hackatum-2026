@@ -19,7 +19,7 @@ DIST = PROJECT_ROOT / "web" / "dist"
 def build_site(out_dir: Path, serve: bool = False, port: int = 8724) -> Path:
     report = out_dir / "report.json"
     if not report.exists():
-        raise SystemExit(f"{report} missing; run `faultline explain` first")
+        raise SystemExit(f"{report} missing; run `faultline report` first")
     if not (DIST / "index.html").exists():
         raise SystemExit(f"{DIST} missing; build it with `cd web && npm install && npm run build`")
     site = out_dir / "site"

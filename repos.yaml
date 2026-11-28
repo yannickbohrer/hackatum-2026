@@ -12,7 +12,10 @@ artemis:
     test_root: src/test/java
     root_package: de.tum.cit.aet.artemis
   ts:
-    root: src/main/webapp/app
+    root: src/main/webapp/app          # main client root: plain module names (exam, course, …)
+    roots:                             # in-repo library (ADR 0010); prefixed module names stay unique
+      - {path: packages/tum-aet-ui/src/lib, prefix: tum-aet-ui}
+      - {path: packages/tum-aet-ui/src, prefix: tum-aet-ui}
     tsconfig: tsconfig.json
   rules:
     kind: allowed_subpackages        # Artemis ArchUnit module-access rule

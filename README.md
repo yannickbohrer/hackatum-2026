@@ -10,7 +10,7 @@ Challenge: [`challenge.pdf`](challenge.pdf), with requirements and status in [`d
 python3 -m venv .venv && .venv/bin/pip install -r requirements.txt && .venv/bin/pip install --no-deps -e .
 .venv/bin/faultline fetch artemis      # bare clone in ~/.cache/faultline, pins SHAs in repos.lock.json
 .venv/bin/faultline analyze artemis    # deterministic facts -> out/artemis/<sha>/analysis.json
-.venv/bin/faultline explain artemis    # LLM judgments (gateway, Gemini or stub) -> report.json
+.venv/bin/faultline report artemis     # report.json for the frontend (no LLM; mock ranking until designed)
 .venv/bin/faultline web artemis --serve  # static page (web/dist) + report.json on http://127.0.0.1:8724
 .venv/bin/pytest                       # mutation harness + validator tests
 ```

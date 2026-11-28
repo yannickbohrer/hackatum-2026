@@ -1,4 +1,5 @@
-"""Faultline: deterministic codebase facts, fused and ranked; an LLM explains only the top findings."""
+"""Faultline: deterministic codebase facts (top-down: artifacts, runtime roles, components); ranking and the LLM
+layer come later (ADR 0009)."""
 
 
 def main() -> None:
