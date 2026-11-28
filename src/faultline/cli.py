@@ -54,6 +54,17 @@ def cmd_web(a):
     build_site(out_dir(a.repo, snap["sha"]), serve=a.serve, port=a.port)
 
 
+def cmd_units(a):
+    from .units_view import render
+
+    snap = repos.snapshot(a.repo, a.snapshot)
+    path = out_dir(a.repo, snap["sha"]) / "analysis.json"
+    if not path.exists():
+        raise SystemExit(f"{path} missing; run `faultline analyze {a.repo}` first")
+    reference = repos.load_config(a.repo).get("evaluation", {}).get("roles", [])   # display-time only
+    print(render(json.loads(path.read_text())["units"], a.view, reference))
+
+
 def main(argv=None):
     p = argparse.ArgumentParser(prog="faultline")
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -62,13 +73,16 @@ def main(argv=None):
     f.set_defaults(fn=cmd_fetch)
     for name, fn, helptext in (("analyze", cmd_analyze, "deterministic facts → analysis.json"),
                                ("explain", cmd_explain, "LLM judgments → report.json"),
-                               ("web", cmd_web, "static page reading report.json")):
+                               ("web", cmd_web, "static page reading report.json"),
+                               ("units", cmd_units, "artifacts / runtime-role candidates / variants (text)")):
         s = sub.add_parser(name, help=helptext)
         s.add_argument("repo"); s.add_argument("--snapshot", default="S1")
         if name == "explain":
             s.add_argument("--top", type=int, default=5)
         if name == "web":
             s.add_argument("--serve", action="store_true"); s.add_argument("--port", type=int, default=8724)
+        if name == "units":
+            s.add_argument("--view", choices=["artifacts", "roles", "variants", "all"], default="all")
         s.set_defaults(fn=fn)
     a = p.parse_args(argv)
     a.fn(a)

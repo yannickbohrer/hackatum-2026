@@ -1,0 +1,201 @@
+# Curated long-list of well-known dev tools (ADR 0013).
+#
+# Purpose: MARK services and dependencies found in a repo (compose service names, docker image names,
+# Maven group:artifact, npm package names) as dev tools. An entry only marks a tool. Whether a marked
+# tool is "prod-critical" (the product depends on it) or "lingering" (the product does not depend on it)
+# is decided elsewhere ("does the product depend on it"), never here.
+#
+# Do NOT list typical product infrastructure (Postgres, MySQL, Redis/Valkey, Kafka, RabbitMQ, nginx,
+# Keycloak as prod IdP, Elasticsearch as search, MinIO, Weaviate, Ollama …).
+#
+# Patterns are regexes matched case-insensitively against the lowercased name, bounded by non-alphanumeric
+# characters on both sides (so "k6" matches "grafana/k6" but not "ak67"). Use [.] or \. for a literal dot.
+
+tools:
+  # ---- ci ---------------------------------------------------------------------------------------
+  - {name: Jenkins, category: ci, patterns: ["jenkins", "jenkinsci/[a-z0-9-]+", "org\\.jenkins-ci[a-z0-9.:-]*", "com\\.offbytwo\\.jenkins[a-z0-9.:-]*"]}
+  - {name: GitLab Runner, category: ci, patterns: ["gitlab-runner", "gitlab/gitlab-runner"]}
+  - {name: GitLab CE/EE, category: ci, patterns: ["gitlab/gitlab-ce", "gitlab/gitlab-ee"]}
+  - {name: TeamCity, category: ci, patterns: ["teamcity", "teamcity-server", "teamcity-agent", "jetbrains/teamcity-[a-z-]+"]}
+  - {name: Drone, category: ci, patterns: ["drone/drone", "drone/drone-runner-[a-z]+", "drone-runner"]}
+  - {name: Bamboo, category: ci, patterns: ["bamboo", "atlassian/bamboo[a-z-]*", "bamboo-agent"]}
+  - {name: Woodpecker CI, category: ci, patterns: ["woodpecker", "woodpeckerci/[a-z-]+"]}
+  - {name: Concourse, category: ci, patterns: ["concourse/concourse", "concourse"]}
+  - {name: Buildkite Agent, category: ci, patterns: ["buildkite/agent", "buildkite-agent"]}
+  - {name: Argo CD, category: ci, patterns: ["argocd", "argoproj/argocd"]}
+  - {name: Tekton, category: ci, patterns: ["tekton", "tektoncd"]}
+  - {name: act (GitHub Actions runner), category: ci, patterns: ["nektos/act", "actions-runner", "actions/actions-runner"]}
+
+  # ---- monitoring / observability ---------------------------------------------------------------
+  - {name: Prometheus, category: monitoring, patterns: ["prometheus", "prom/prometheus", "io\\.prometheus:[a-z0-9-]+", "prom-client"]}
+  - {name: Grafana, category: monitoring, patterns: ["grafana/grafana", "grafana/grafana-oss", "grafana/grafana-enterprise", "grafana"]}
+  - {name: Alertmanager, category: monitoring, patterns: ["alertmanager", "prom/alertmanager"]}
+  - {name: Pushgateway, category: monitoring, patterns: ["pushgateway", "prom/pushgateway"]}
+  - {name: node-exporter, category: monitoring, patterns: ["node-exporter", "node_exporter", "prom/node-exporter"]}
+  - {name: cAdvisor, category: monitoring, patterns: ["cadvisor", "gcr\\.io/cadvisor/cadvisor"]}
+  - {name: Blackbox exporter, category: monitoring, patterns: ["blackbox-exporter", "prom/blackbox-exporter"]}
+  - {name: postgres-exporter, category: monitoring, patterns: ["postgres-exporter", "postgres_exporter", "prometheuscommunity/postgres-exporter"]}
+  - {name: mysqld-exporter, category: monitoring, patterns: ["mysqld-exporter", "prom/mysqld-exporter"]}
+  - {name: redis-exporter, category: monitoring, patterns: ["redis-exporter", "redis_exporter", "oliver006/redis_exporter"]}
+  - {name: Thanos, category: monitoring, patterns: ["thanos", "thanosio/thanos", "quay\\.io/thanos/thanos"]}
+  - {name: VictoriaMetrics, category: monitoring, patterns: ["victoriametrics", "victoriametrics/[a-z-]+"]}
+  - {name: Netdata, category: monitoring, patterns: ["netdata", "netdata/netdata"]}
+  - {name: Uptime Kuma, category: monitoring, patterns: ["uptime-kuma", "louislam/uptime-kuma"]}
+  - {name: Zabbix, category: monitoring, patterns: ["zabbix", "zabbix/[a-z-]+"]}
+  - {name: Nagios, category: monitoring, patterns: ["nagios", "jasonrivers/nagios"]}
+  - {name: Datadog Agent, category: monitoring, patterns: ["datadog/agent", "dd-agent", "datadog-agent"]}
+  - {name: New Relic Agent, category: monitoring, patterns: ["newrelic/[a-z-]+", "newrelic-infra"]}
+  - {name: Telegraf, category: monitoring, patterns: ["telegraf"]}
+  - {name: Chronograf, category: monitoring, patterns: ["chronograf"]}
+  - {name: Glances, category: monitoring, patterns: ["nicolargo/glances", "glances"]}
+  - {name: Spring Boot Admin, category: monitoring, patterns: ["spring-boot-admin", "de\\.codecentric:spring-boot-admin[a-z0-9-]*"]}
+  - {name: Sentry (self-hosted), category: monitoring, patterns: ["getsentry/sentry", "sentry/sentry"]}
+
+  # ---- logging ------------------------------------------------------------------------------------
+  - {name: Loki, category: logging, patterns: ["loki", "grafana/loki"]}
+  - {name: Promtail, category: logging, patterns: ["promtail", "grafana/promtail"]}
+  - {name: Grafana Alloy, category: logging, patterns: ["grafana/alloy"]}
+  - {name: Kibana, category: logging, patterns: ["kibana", "docker\\.elastic\\.co/kibana/kibana"]}
+  - {name: Logstash, category: logging, patterns: ["logstash", "docker\\.elastic\\.co/logstash/logstash"]}
+  - {name: Filebeat, category: logging, patterns: ["filebeat", "docker\\.elastic\\.co/beats/filebeat"]}
+  - {name: Metricbeat, category: logging, patterns: ["metricbeat", "docker\\.elastic\\.co/beats/metricbeat"]}
+  - {name: Fluentd, category: logging, patterns: ["fluentd", "fluent/fluentd"]}
+  - {name: Fluent Bit, category: logging, patterns: ["fluent-bit", "fluentbit", "fluent/fluent-bit"]}
+  - {name: Graylog, category: logging, patterns: ["graylog", "graylog/graylog"]}
+  - {name: Vector, category: logging, patterns: ["timberio/vector"]}
+  - {name: Dozzle, category: logging, patterns: ["dozzle", "amir20/dozzle"]}
+  - {name: Seq, category: logging, patterns: ["datalust/seq"]}
+
+  # ---- tracing ------------------------------------------------------------------------------------
+  - {name: Jaeger, category: tracing, patterns: ["jaeger", "jaegertracing/[a-z-]+"]}
+  - {name: Zipkin, category: tracing, patterns: ["zipkin", "openzipkin/zipkin[a-z-]*"]}
+  - {name: Tempo, category: tracing, patterns: ["grafana/tempo", "tempo"]}
+  - {name: OpenTelemetry Collector, category: tracing, patterns: ["otel-collector", "otelcol", "otel/opentelemetry-collector[a-z-]*", "opentelemetry-collector[a-z-]*"]}
+  - {name: SigNoz, category: tracing, patterns: ["signoz", "signoz/[a-z-]+"]}
+  - {name: Elastic APM Server, category: tracing, patterns: ["apm-server", "docker\\.elastic\\.co/apm/apm-server"]}
+
+  # ---- mail catchers ------------------------------------------------------------------------------
+  - {name: Mailpit, category: mail_catcher, patterns: ["mailpit", "axllent/mailpit"]}
+  - {name: MailHog, category: mail_catcher, patterns: ["mailhog", "mailhog/mailhog"]}
+  - {name: MailCatcher, category: mail_catcher, patterns: ["mailcatcher", "schickling/mailcatcher"]}
+  - {name: smtp4dev, category: mail_catcher, patterns: ["smtp4dev", "rnwood/smtp4dev"]}
+  - {name: MailDev, category: mail_catcher, patterns: ["maildev", "maildev/maildev"]}
+  - {name: GreenMail, category: mail_catcher, patterns: ["greenmail", "greenmail/standalone", "com\\.icegreen:greenmail[a-z0-9-]*"]}
+  - {name: Inbucket, category: mail_catcher, patterns: ["inbucket", "inbucket/inbucket"]}
+  - {name: MailCrab, category: mail_catcher, patterns: ["mailcrab", "marlonb/mailcrab"]}
+
+  # ---- registries / artifact repositories ---------------------------------------------------------
+  - {name: JHipster Registry, category: registry, patterns: ["jhipster-registry", "jhipster/jhipster-registry"]}
+  - {name: Docker Registry, category: registry, patterns: ["registry:[0-9.]+", "library/registry", "docker-registry", "distribution/distribution"]}
+  - {name: Docker Registry UI, category: registry, patterns: ["joxit/docker-registry-ui", "registry-ui"]}
+  - {name: Nexus Repository, category: registry, patterns: ["nexus", "nexus3", "sonatype/nexus3?"]}
+  - {name: Artifactory, category: registry, patterns: ["artifactory", "jfrog/artifactory[a-z-]*", "releases-docker\\.jfrog\\.io/jfrog/artifactory[a-z-]*"]}
+  - {name: Verdaccio, category: registry, patterns: ["verdaccio", "verdaccio/verdaccio"]}
+  - {name: Harbor, category: registry, patterns: ["goharbor/[a-z-]+", "harbor-core", "harbor-portal"]}
+  - {name: Reposilite, category: registry, patterns: ["reposilite", "dzikoysk/reposilite"]}
+  - {name: Pulp, category: registry, patterns: ["pulp/pulp"]}
+  - {name: Eureka (Netflix) registry, category: registry, patterns: ["eureka-server", "spring-cloud-starter-netflix-eureka-server"]}
+  - {name: Spring Cloud Config Server, category: registry, patterns: ["spring-cloud-config-server", "config-server"]}
+
+  # ---- code quality -------------------------------------------------------------------------------
+  - {name: SonarQube, category: code_quality, patterns: ["sonarqube", "sonarsource/sonar[a-z-]*", "sonar-scanner[a-z-]*", "org\\.sonarsource\\.[a-z0-9.:-]+"]}
+  - {name: Codacy, category: code_quality, patterns: ["codacy[a-z-]*"]}
+  - {name: Dependency-Track, category: code_quality, patterns: ["dependencytrack/[a-z-]+", "dependency-track"]}
+  - {name: OWASP ZAP, category: code_quality, patterns: ["owasp/zap2docker[a-z-]*", "zaproxy/zap[a-z-]*", "zaproxy"]}
+  - {name: Trivy, category: code_quality, patterns: ["aquasec/trivy", "trivy"]}
+  - {name: Checkstyle, category: code_quality, patterns: ["com\\.puppycrawl\\.tools:checkstyle"]}
+  - {name: SpotBugs, category: code_quality, patterns: ["com\\.github\\.spotbugs:[a-z0-9-]+"]}
+  - {name: PMD, category: code_quality, patterns: ["net\\.sourceforge\\.pmd:[a-z0-9-]+"]}
+  - {name: ESLint, category: code_quality, patterns: ["eslint", "@eslint/[a-z0-9-]+", "@typescript-eslint/[a-z0-9-]+"]}
+  - {name: Prettier, category: code_quality, patterns: ["prettier", "prettier-plugin-[a-z0-9-]+"]}
+
+  # ---- db admin ----------------------------------------------------------------------------------
+  - {name: pgAdmin, category: db_admin, patterns: ["pgadmin", "pgadmin4", "dpage/pgadmin4"]}
+  - {name: Adminer, category: db_admin, patterns: ["adminer"]}
+  - {name: phpMyAdmin, category: db_admin, patterns: ["phpmyadmin", "phpmyadmin/phpmyadmin"]}
+  - {name: mongo-express, category: db_admin, patterns: ["mongo-express"]}
+  - {name: redis-commander, category: db_admin, patterns: ["redis-commander", "rediscommander/redis-commander"]}
+  - {name: RedisInsight, category: db_admin, patterns: ["redisinsight", "redis/redisinsight", "redislabs/redisinsight"]}
+  - {name: CloudBeaver, category: db_admin, patterns: ["cloudbeaver", "dbeaver/cloudbeaver"]}
+  - {name: Kafka UI, category: db_admin, patterns: ["kafka-ui", "provectuslabs/kafka-ui", "kafdrop", "obsidiandynamics/kafdrop", "akhq"]}
+  - {name: H2 Console, category: db_admin, patterns: ["h2-console"]}
+
+  # ---- test infrastructure (browsers, e2e, mocks, test IdPs) -------------------------------------
+  - {name: Selenium, category: test_infra, patterns: ["selenium", "selenium/[a-z0-9-]+", "org\\.seleniumhq\\.selenium:[a-z0-9-]+", "selenium-webdriver", "selenium-hub"]}
+  - {name: Playwright, category: test_infra, patterns: ["playwright", "@playwright/[a-z0-9-]+", "mcr\\.microsoft\\.com/playwright[a-z0-9/:.-]*", "com\\.microsoft\\.playwright:[a-z0-9-]+"]}
+  - {name: Cypress, category: test_infra, patterns: ["cypress", "cypress/[a-z0-9-]+", "@cypress/[a-z0-9-]+"]}
+  - {name: Puppeteer, category: test_infra, patterns: ["puppeteer", "puppeteer-core"]}
+  - {name: Browserless, category: test_infra, patterns: ["browserless", "browserless/chrome", "ghcr\\.io/browserless/[a-z-]+"]}
+  - {name: WireMock, category: test_infra, patterns: ["wiremock", "wiremock/wiremock", "org\\.wiremock:[a-z0-9-]+", "com\\.github\\.tomakehurst:wiremock[a-z0-9-]*"]}
+  - {name: MockServer, category: test_infra, patterns: ["mockserver", "mockserver/mockserver", "org\\.mock-server:[a-z0-9-]+"]}
+  - {name: mock-oauth2-server, category: test_infra, patterns: ["mock-oauth2-server", "navikt/mock-oauth2-server", "no\\.nav\\.security:mock-oauth2-server"]}
+  - {name: SimpleSAMLphp test IdP, category: test_infra, patterns: ["kenchan0130/simplesamlphp", "simplesamlphp", "test-saml-idp", "saml-idp"]}
+  - {name: Test OIDC IdP, category: test_infra, patterns: ["oidc-server-mock", "soluto/oidc-server-mock", "oidc-provider-mock", "test-oidc", "oidc-test", "dex-test"]}
+  - {name: Testcontainers, category: test_infra, patterns: ["testcontainers", "org\\.testcontainers:[a-z0-9-]+", "testcontainers/ryuk"]}
+  - {name: LocalStack, category: test_infra, patterns: ["localstack", "localstack/localstack"]}
+  - {name: Toxiproxy, category: test_infra, patterns: ["toxiproxy", "shopify/toxiproxy", "ghcr\\.io/shopify/toxiproxy"]}
+  - {name: Mountebank, category: test_infra, patterns: ["mountebank", "bbyars/mountebank"]}
+  - {name: json-server, category: test_infra, patterns: ["json-server"]}
+  - {name: Prism mock server, category: test_infra, patterns: ["stoplight/prism", "@stoplight/prism-cli"]}
+  - {name: Pact Broker, category: test_infra, patterns: ["pact-broker", "pactfoundation/pact-broker", "au\\.com\\.dius\\.pact[a-z0-9.:-]*", "@pact-foundation/[a-z0-9-]+"]}
+  - {name: Jest, category: test_infra, patterns: ["jest", "jest-[a-z0-9-]+", "@jest/[a-z0-9-]+"]}
+  - {name: Vitest, category: test_infra, patterns: ["vitest", "@vitest/[a-z0-9-]+"]}
+  - {name: Karma, category: test_infra, patterns: ["karma", "karma-[a-z0-9-]+"]}
+  - {name: JUnit, category: test_infra, patterns: ["org\\.junit[a-z0-9.]*:[a-z0-9-]+", "junit:junit"]}
+  - {name: Mockito, category: test_infra, patterns: ["org\\.mockito:[a-z0-9-]+"]}
+
+  # ---- load testing -------------------------------------------------------------------------------
+  - {name: Locust, category: load_testing, patterns: ["locust", "locustio/locust"]}
+  - {name: k6, category: load_testing, patterns: ["k6", "grafana/k6", "loadimpact/k6"]}
+  - {name: JMeter, category: load_testing, patterns: ["jmeter", "justb4/jmeter", "org\\.apache\\.jmeter:[a-z0-9_-]+"]}
+  - {name: Gatling, category: load_testing, patterns: ["gatling", "io\\.gatling[a-z0-9.]*:[a-z0-9-]+", "denvazh/gatling"]}
+  - {name: Artillery, category: load_testing, patterns: ["artillery", "artilleryio/artillery"]}
+  - {name: Vegeta, category: load_testing, patterns: ["peterevans/vegeta", "vegeta"]}
+  - {name: wrk, category: load_testing, patterns: ["williamyeh/wrk"]}
+
+  # ---- api docs -----------------------------------------------------------------------------------
+  - {name: Swagger UI, category: api_docs, patterns: ["swagger-ui", "swaggerapi/swagger-ui", "swagger-ui-[a-z0-9-]+"]}
+  - {name: Swagger Editor, category: api_docs, patterns: ["swagger-editor", "swaggerapi/swagger-editor"]}
+  - {name: Redoc, category: api_docs, patterns: ["redoc", "redocly/redoc", "redoc-cli", "@redocly/[a-z0-9-]+"]}
+  - {name: Storybook, category: api_docs, patterns: ["storybook", "@storybook/[a-z0-9-]+", "storybook-[a-z0-9-]+"]}
+  - {name: Compodoc, category: api_docs, patterns: ["@compodoc/compodoc", "compodoc"]}
+  - {name: Docusaurus, category: api_docs, patterns: ["@docusaurus/[a-z0-9-]+", "docusaurus"]}
+  - {name: TypeDoc, category: api_docs, patterns: ["typedoc", "typedoc-[a-z0-9-]+"]}
+
+  # ---- local dev / tunnels ------------------------------------------------------------------------
+  - {name: ngrok, category: local_dev, patterns: ["ngrok", "ngrok/ngrok"]}
+  - {name: localtunnel, category: local_dev, patterns: ["localtunnel"]}
+  - {name: Cloudflare Tunnel (cloudflared), category: local_dev, patterns: ["cloudflared", "cloudflare/cloudflared"]}
+  - {name: Tilt, category: local_dev, patterns: ["tilt-dev/tilt", "tilt"]}
+  - {name: Skaffold, category: local_dev, patterns: ["skaffold"]}
+  - {name: Mutagen, category: local_dev, patterns: ["mutagen"]}
+  - {name: devcontainer, category: local_dev, patterns: ["devcontainer", "mcr\\.microsoft\\.com/devcontainers/[a-z0-9/:.-]+"]}
+  - {name: nodemon, category: local_dev, patterns: ["nodemon"]}
+  - {name: Spring Boot DevTools, category: local_dev, patterns: ["spring-boot-devtools"]}
+
+  # ---- container admin ----------------------------------------------------------------------------
+  - {name: Portainer, category: container_admin, patterns: ["portainer", "portainer/portainer(-ce|-ee)?", "portainer/agent"]}
+  - {name: Watchtower, category: container_admin, patterns: ["watchtower", "containrrr/watchtower"]}
+  - {name: Yacht, category: container_admin, patterns: ["selfhostedpro/yacht"]}
+  - {name: Kubernetes Dashboard, category: container_admin, patterns: ["kubernetes-dashboard", "kubernetesui/dashboard"]}
+  - {name: Lens, category: container_admin, patterns: ["lens-desktop", "k8slens"]}
+  - {name: Rancher, category: container_admin, patterns: ["rancher/rancher"]}
+  - {name: docker-socket-proxy, category: container_admin, patterns: ["docker-socket-proxy", "tecnativa/docker-socket-proxy"]}
+
+  # ---- lms test instances --------------------------------------------------------------------------
+  - {name: Moodle, category: lms_test_instance, patterns: ["moodle", "bitnami/moodle", "bitnamilegacy/moodle", "moodlehq/[a-z0-9-]+"]}
+  - {name: Canvas LMS, category: lms_test_instance, patterns: ["instructure/canvas-lms", "canvas-lms"]}
+  - {name: Open edX, category: lms_test_instance, patterns: ["openedx", "edxops/[a-z0-9-]+", "overhangio/openedx[a-z0-9-]*"]}
+  - {name: ILIAS, category: lms_test_instance, patterns: ["ilias", "sturai/ilias"]}
+  - {name: Blackboard Learn (dev), category: lms_test_instance, patterns: ["blackboard-learn"]}
+  - {name: LTI test tool, category: lms_test_instance, patterns: ["saltire", "lti-test-tool", "ltiaas"]}
+
+  # ---- other dev tooling --------------------------------------------------------------------------
+  - {name: Renovate, category: other, patterns: ["renovate", "renovate/renovate"]}
+  - {name: Dependabot, category: other, patterns: ["dependabot"]}
+  - {name: Husky, category: other, patterns: ["husky"]}
+  - {name: lint-staged, category: other, patterns: ["lint-staged"]}
+  - {name: Commitlint, category: other, patterns: ["@commitlint/[a-z0-9-]+", "commitlint"]}
+  - {name: pre-commit, category: other, patterns: ["pre-commit"]}
+  - {name: Gitea (dev), category: other, patterns: ["gitea/gitea"]}
+  - {name: Jupyter, category: other, patterns: ["jupyter/[a-z0-9-]+", "jupyterlab"]}

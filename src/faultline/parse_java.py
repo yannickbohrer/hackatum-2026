@@ -20,8 +20,11 @@ def _text(src: bytes, node) -> str:
     return src[node.start_byte:node.end_byte].decode("utf-8", "replace")
 
 
-def _annotations(src: bytes, decl) -> tuple[list[str], dict[str, list[str]]]:
-    names, args = [], {}
+RAW_ARG_ANNOTATIONS = {"Profile"}   # arguments kept verbatim (they reference constants, not literals)
+
+
+def _annotations(src: bytes, decl) -> tuple[list[str], dict[str, list[str]], dict[str, str]]:
+    names, args, raw = [], {}, {}
     for child in decl.children:
         if child.type != "modifiers":
             continue
@@ -31,6 +34,8 @@ def _annotations(src: bytes, decl) -> tuple[list[str], dict[str, list[str]]]:
                 name = _text(src, name_node).split(".")[-1]
                 names.append(name)
                 arg_list = mod.child_by_field_name("arguments")
+                if arg_list is not None and name in RAW_ARG_ANNOTATIONS:
+                    raw[name] = " ".join(_text(src, arg_list)[1:-1].split())
                 if arg_list is not None:
                     strings = []
                     stack = [arg_list]
@@ -40,7 +45,7 @@ def _annotations(src: bytes, decl) -> tuple[list[str], dict[str, list[str]]]:
                             strings.append(_text(src, n))
                         stack.extend(reversed(n.children))
                     args[name] = strings
-    return names, args
+    return names, args, raw
 
 
 def parse(src: bytes) -> dict:
@@ -67,7 +72,7 @@ def parse(src: bytes) -> dict:
         decl, outer = stack.pop()
         name = _text(src, decl.child_by_field_name("name"))
         qual = f"{outer}.{name}" if outer else name
-        anns, ann_args = _annotations(src, decl)
+        anns, ann_args, ann_raw = _annotations(src, decl)
         methods, fields = [], []
         body = decl.child_by_field_name("body")
         nested = []
@@ -98,6 +103,7 @@ def parse(src: bytes) -> dict:
         out["types"].append({
             "name": qual, "kind": TYPE_NODES[decl.type], "annotations": sorted(set(anns)),
             "request_mapping": ann_args.get("RequestMapping", []),
+            "profile": ann_raw.get("Profile"),
             "start": decl.start_point[0] + 1, "end": decl.end_point[0] + 1,
             "methods": methods, "fields": fields,
         })

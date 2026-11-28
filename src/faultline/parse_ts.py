@@ -31,6 +31,12 @@ def _get_parser(jsx: bool = False) -> Parser:
     if _parser_ts is None:
         _parser_ts = Parser(_LANG_TS)
     return _parser_ts
+# top-level declaration kinds, used to tell data-only files (types, interfaces, enums) from behaviour
+DECL_KINDS = {"class_declaration": "class", "abstract_class_declaration": "class",
+              "interface_declaration": "interface", "type_alias_declaration": "type", "enum_declaration": "enum",
+              "function_declaration": "function", "lexical_declaration": "const", "variable_declaration": "const"}
+BEHAVIOUR_VALUES = {"arrow_function", "function_expression", "function", "call_expression", "new_expression",
+                    "class", "await_expression"}
 
 
 def _text(src: bytes, node) -> str:
@@ -59,7 +65,7 @@ def _decorators(src: bytes, nodes) -> list[str]:
 def parse(src: bytes, *, jsx: bool = False) -> dict:
     tree = _get_parser(jsx=jsx).parse(src)
     root = tree.root_node
-    out = {"imports": [], "types": [], "functions": [], "errors": root.has_error}
+    out = {"imports": [], "types": [], "functions": [], "decls": [], "errors": root.has_error}
     for node in root.children:
         if node.type in ("import_statement", "export_statement"):
             spec = _string_value(src, node.child_by_field_name("source"))
@@ -70,6 +76,13 @@ def parse(src: bytes, *, jsx: bool = False) -> dict:
             decorators = [c for c in node.children if c.type == "decorator"]
             decl = node.child_by_field_name("declaration") or next(
                 (c for c in node.children if c.type in CLASS_NODES + ("function_declaration",)), node)
+        if decl.type in DECL_KINDS:
+            kind = DECL_KINDS[decl.type]
+            if kind == "const":   # a const holding a function or computing something is behaviour
+                values = [d.child_by_field_name("value") for d in decl.children if d.type == "variable_declarator"]
+                if any(v is not None and v.type in BEHAVIOUR_VALUES for v in values):
+                    kind = "const_fn"
+            out["decls"].append(kind)
         if decl.type in CLASS_NODES:
             decorators += [c for c in decl.children if c.type == "decorator"]
             body = decl.child_by_field_name("body")
@@ -141,9 +154,10 @@ def extract_vue_scripts(src: bytes) -> list[tuple[str, bool, int]]:
 
 def parse_vue(src: bytes) -> dict:
     """Parse `<script>` / `<script setup>` blocks inside a Vue Single File Component."""
-    out: dict = {"imports": [], "types": [], "functions": [], "errors": False}
+    out: dict = {"imports": [], "types": [], "functions": [], "decls": [], "errors": False}
     for padded, is_jsx, _ in extract_vue_scripts(src):
         sub = parse(padded.encode("utf-8"), jsx=is_jsx)
+        out["decls"].extend(sub["decls"])
         out["imports"].extend(sub["imports"])
         out["types"].extend(sub["types"])
         out["functions"].extend(sub["functions"])

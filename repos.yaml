@@ -19,3 +19,47 @@ artemis:
     allowed: [api, domain, dto]
     rule_test_marker: AbstractModuleAccessArchitectureTest
   window_days: 365
+  # Evaluation only (ADR 0011): runtime roles Artemis is known to have, from its admin docs (core server, web
+  # client in the browser, dedicated build agent, AI worker). Read only by `faultline units` to score variants;
+  # never by `analyze`, never evidence, not part of analysis.json.
+  evaluation:
+    roles: ["art:gradle:Artemis", "art:angular:artemis", "mod:Artemis:buildagent", "mod:Artemis:aiworker"]
+  # Non-product code is out of scope (ADR 0010). Generic defaults (tests, specs, fixtures, CI/IDE folders) live in
+  # faultline.deploy.DEFAULT_NON_PRODUCT; these are Artemis-specific additions. fnmatch globs ('*' also matches '/').
+  non_product:
+    - "src/test/*"
+    - "documentation/*"
+    - "supporting_scripts/*"
+    - "packages/tum-aet-ui/consumer/*"
+    - "packages/tum-aet-ui/.storybook/*"
+    - "deployment/docker/playwright*"
+    - "deployment/docker/artemis/config/playwright*"
+    - "deployment/docker/e2e-*"
+    - "deployment/docker/test-server-*"
+    - "deployment/docker/saml-test*"
+    - "deployment/docker/oidc-test*"
+    - "gradle/test.gradle"
+    - "skills/*"
+    # exercise starter code per programming language (student templates, not Artemis itself); the server's own
+    # templates (account, mail, error.html, dataexport, …) stay product code
+    - "src/main/resources/templates/assembler/*"
+    - "src/main/resources/templates/bash/*"
+    - "src/main/resources/templates/c/*"
+    - "src/main/resources/templates/c_plus_plus/*"
+    - "src/main/resources/templates/c_sharp/*"
+    - "src/main/resources/templates/dart/*"
+    - "src/main/resources/templates/empty/*"
+    - "src/main/resources/templates/go/*"
+    - "src/main/resources/templates/haskell/*"
+    - "src/main/resources/templates/java/*"
+    - "src/main/resources/templates/javascript/*"
+    - "src/main/resources/templates/kotlin/*"
+    - "src/main/resources/templates/matlab/*"
+    - "src/main/resources/templates/ocaml/*"
+    - "src/main/resources/templates/python/*"
+    - "src/main/resources/templates/r/*"
+    - "src/main/resources/templates/ruby/*"
+    - "src/main/resources/templates/rust/*"
+    - "src/main/resources/templates/swift/*"
+    - "src/main/resources/templates/typescript/*"
+    - "src/main/resources/templates/vhdl/*"

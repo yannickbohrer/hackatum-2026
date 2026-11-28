@@ -7,7 +7,7 @@ import math
 from collections import Counter, defaultdict
 from pathlib import Path
 
-from . import gitlog, graphalgo, model
+from . import deploy, frameworks, gitlog, graphalgo, model, units
 
 SCHEMA = "faultline.analysis/2"
 
@@ -39,6 +39,9 @@ def percentiles(values: dict[str, float]) -> dict[str, float]:
 def analyze_snapshot(cfg: dict, weights: dict, worktree: Path, git_dir: Path, sha: str, committed_at: str) -> dict:
     m = model.build(cfg, worktree, git_dir, sha)
     classes, cedges = m["classes"], m["class_edges"]
+    deployables = deploy.discover(cfg, worktree, m["files"], classes)
+    product_files = [f for f in m["files"] if not deploy.non_product(f, deployables["non_product_globs"])]
+    unit_view = units.build(cfg, deployables, m, worktree, frameworks.detect(worktree, product_files))
     ts_files, tedges = m["ts_files"], m["ts_edges"]
     allowed = set(cfg.get("rules", {}).get("allowed", []))
     github = cfg.get("github")
@@ -314,6 +317,8 @@ def analyze_snapshot(cfg: dict, weights: dict, worktree: Path, git_dir: Path, sh
             "findings": len(out_findings), "watch_list": watch,
         },
         "churn": churn_stats,
+        "deployables": deployables,
+        "units": unit_view,
         "rules": {"source": cfg.get("rules", {}).get("kind"), "allowed": sorted(allowed), "enforced": m["enforced"]},
         "modules": modules_out,
         "module_edges": edges_out,

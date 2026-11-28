@@ -45,16 +45,29 @@ Second attempt, directional:
 | # | Step | Output | Notes |
 |---|---|---|---|
 | 0 | Deployment facts reader | `analysis.json › deployables` | **Done** (build files, compose, env files, Spring profiles) |
-| 1 | **Artifacts view** | Each artifact (executable / library) with source roots, product files, LOC, languages, in-repo library links, external dependencies (black boxes) | Assign files to artifacts by build source roots. Artemis: server WAR, web client, `tum-aet-ui` |
-| 2 | **Signal A**: deployment descriptors | Services → artifact (via build/Dockerfile/image), profiles, external services | Compose and Dockerfile now. k8s/Helm, Procfile and systemd when a repo has them |
-| 3 | **Signal B**: entry points | Per language: Java `main`, Angular/TS bootstrap (`main.ts` via `angular.json`), `package.json` `bin`/`main`, Dockerfile `CMD`/`ENTRYPOINT`, Python `__main__`. PHP/Ruby with their parsers | Tree-sitter, generic |
-| 4 | **Signal C**: message-only boundaries | Candidate splits between modules within an artifact; client ↔ server is message-only by construction | Rule as above; needs data-only type detection per language |
-| 5 | **Roles view** | Each candidate role, its supporting signals (A/B/C), its code (with shared code marked) | Merge the signals; disagreements are shown, not resolved |
-| 6 | External services and **dev-tool marks** | `devtools.yaml` long-list; matched services and dependencies are marked `prod_critical` (the product depends on it) or `lingering` | Grafana, Prometheus, Jenkins, Mailpit, Moodle, SonarQube, Keycloak test IdPs … |
-| 7 | **Framework verification**, all major frameworks | ✓/✗ per role claim (e.g. build agent: profile-gated, deployed without core) | Spring, Ktor/Micronaut/Quarkus, Django, Rails, Laravel/Symfony/Nextcloud, Express/Nest, .NET, Go |
-| 8 | CLI views | `faultline units artemis --view artifacts\|roles` | Plain text, no UI work |
+| 1 | **Artifacts view** ✅ | Each artifact (executable / library) with source roots, product files, LOC, languages, in-repo library links, external dependencies (black boxes) | Assign files to artifacts by build source roots. Artemis: server WAR, web client, `tum-aet-ui` |
+| 2 | **Signal A**: deployment descriptors ✅ | Services → artifact (via build/Dockerfile/image), profiles, external services | Compose and Dockerfile now. k8s/Helm, Procfile and systemd when a repo has them |
+| 3 | **Signal B**: entry points ✅ (Java, Angular, npm bin, Dockerfile) | Per language: Java `main`, Angular/TS bootstrap (`main.ts` via `angular.json`), `package.json` `bin`/`main`, Dockerfile `CMD`/`ENTRYPOINT`, Python `__main__`. PHP/Ruby with their parsers | Tree-sitter, generic |
+| 4 | **Signal C**: message-only boundaries ✅ | Candidate splits between modules within an artifact; client ↔ server is message-only by construction | Rule as above; needs data-only type detection per language |
+| 5 | **Roles view** ✅ (shared-code marking not implemented yet; stateless utilities are counted separately in Signal C) | Each candidate role, its supporting signals (A/B/C), its code (with shared code marked) | Merge the signals; disagreements are shown, not resolved |
+| 6 | External services and **dev-tool marks** ✅ | `devtools.yaml` long-list; matched services and dependencies are marked `prod_critical` (the product depends on it) or `lingering` | Grafana, Prometheus, Jenkins, Mailpit, Moodle, SonarQube, Keycloak test IdPs … |
+| 7 | **Framework verification**, all major frameworks ✅ | ✓/✗ per role claim (e.g. build agent: profile-gated, deployed without core) | Spring, Ktor/Micronaut/Quarkus, Django, Rails, Laravel/Symfony/Nextcloud, Express/Nest, .NET, Go |
+| 8 | CLI views ✅ | `faultline units artemis --view artifacts\|roles` | Plain text, no UI work |
 
 Every step keeps `analysis.json` byte-identical across runs, gets unit tests, and is checked with two runs.
+
+Results on Artemis, including the validation review and the fixes: [`../research/role-signals-artemis.md`](../research/role-signals-artemis.md).
+
+Implementation notes after the validation review:
+- **Signal A** only counts real deployment entries: a compose service whose build produces the artifact, or a launch line (Procfile, k8s, systemd, cron, compose command) referencing a unit's path or package. Spring profile names are no longer read by any generic signal.
+- **Data-only types** are judged by method bodies.
+  - Data-only: records, enums, JPA entities, classes whose methods are trivial accessors, interfaces with only parameterless accessors, and exceptions with only constructors.
+  - Never data-only: DI-annotated classes.
+  - **Stateless static utilities** count as shared code. Calls into them never tie candidates together (math-library principle).
+- **Dev-tool kinds:** comments and i18n files are ignored, exporter libraries only *expose* to a tool, and matching uses the curated patterns.
+- **Evaluation:** the reference is applied only at display time (`faultline units`) and is never stored in `analysis.json`.
+- **Provisional mapping parameter:** a framework role counts as dedicated to a module when ≥ 80 % of its code prefixes lie inside the module (`units.DEDICATED_SHARE`). This is not a finding threshold; the team should confirm it.
+- **Build readers:** Gradle, Maven, npm, Angular, Composer, Gemfile, go.mod, .csproj, pyproject. Module candidates still exist only for Java and TS (PHP and Ruby parsers pending).
 
 ## Open points
 

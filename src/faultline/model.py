@@ -23,11 +23,11 @@ def list_files(git_dir: Path, sha: str) -> list[str]:
 
 def build(cfg: dict, worktree: Path, git_dir: Path, sha: str) -> dict:
     files = list_files(git_dir, sha)
-    jcfg, tcfg = cfg["java"], cfg.get("ts")
-    root_pkg = jcfg["root_package"]
-    java_prefix = f"{jcfg['main_root']}/{root_pkg.replace('.', '/')}/"
+    jcfg, tcfg = cfg.get("java") or {}, cfg.get("ts")   # both optional: non-JVM repos have neither
+    root_pkg = jcfg.get("root_package", "")
+    java_prefix = f"{jcfg['main_root']}/{root_pkg.replace('.', '/')}/" if jcfg else None
     ts_root = tcfg["root"].rstrip("/") + "/" if tcfg else None
-    todo = [(f, "java") for f in files if f.startswith(java_prefix) and f.endswith(".java")]
+    todo = [(f, "java") for f in files if java_prefix and f.startswith(java_prefix) and f.endswith(".java")]
     if ts_root:
         todo += [(f, "ts") for f in files if f.startswith(ts_root) and f.endswith(".ts")
                  and not f.endswith(".spec.ts")]
@@ -56,6 +56,7 @@ def build(cfg: dict, worktree: Path, git_dir: Path, sha: str) -> dict:
             "kind": primary["kind"] if primary else "unknown",
             "annotations": primary["annotations"] if primary else [],
             "request_mapping": primary["request_mapping"] if primary else [],
+            "profile": primary["profile"] if primary else None,
             "decl": [primary["start"], primary["end"]] if primary else [1, 1],
             "types": e["types"], "imports": e["imports"], "loc": e["loc"], "lines": e["lines"],
             "ccn_total": e["ccn_total"], "worst_fn": e["worst_fn"], "generated": e["generated"],
@@ -132,7 +133,7 @@ def build(cfg: dict, worktree: Path, git_dir: Path, sha: str) -> dict:
                 "module": parts[0] if len(parts) > 1 else ROOT_MODULE, "subpackage": "",
                 "kind": "file", "annotations": primary["annotations"] if primary else [],
                 "request_mapping": [], "decl": [1, min(e["lines"], 40)],
-                "types": e["types"], "functions": e["functions"], "imports": e["imports"],
+                "types": e["types"], "functions": e["functions"], "imports": e["imports"], "decls": e.get("decls", []),
                 "loc": e["loc"], "lines": e["lines"], "ccn_total": e["ccn_total"], "worst_fn": e["worst_fn"],
                 "generated": e["generated"] or "/openapi/" in e["path"], "parse_error": e["errors"],
             }
@@ -158,6 +159,7 @@ def build(cfg: dict, worktree: Path, git_dir: Path, sha: str) -> dict:
         "enforced": sorted(enforced), "java_imports": {"internal": internal_imports, "resolved": resolved},
         "ts_imports": ts_stats, "extracted_counts": {"java": len(java_files), "ts": len(ts_files)},
         "parse_errors": sum(1 for e in extracted if e["errors"]), "files_parsed": len(extracted),
+        "files": files,
     }
 
 
