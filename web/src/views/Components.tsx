@@ -7,34 +7,34 @@ import { Badge } from "@/components/ui/badge"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { fmt } from "@/lib/format"
 import { cn } from "@/lib/utils"
-import type { ArtifactComponents, Artifact, DeploymentRole, ExternalService, Report, RoleCandidate, Variant } from "@/types"
+import type { Artifact, DeploymentRole, ExternalService, Feature, Features, LensFinding, Report, RoleCandidate, Variant } from "@/types"
 
-/** Top-down view (ADR 0010/0011/0013): artifacts → runtime roles → system components → cross-artifact links. */
-export function ComponentsView({ report }: { report: Report }) {
+/** Top-down view (ADR 0018): artifacts → runtime roles → features (server + web parts) → declared modules,
+ * plus the clustering lens (declared modules that behave as one, with stability support and code lines). */
+export function ComponentsView({ report, onSelectModule }: { report: Report; onSelectModule?: (name: string) => void }) {
   const units = report.units
-  const comps = report.components
-  const [selected, setSelected] = useState<string | null>(null)
+  const feats = report.features
+  const lens = report.lens_findings ?? []
 
-  if (!units && !comps) {
+  if (!units && !feats) {
     return (
       <div className="flex flex-col gap-4">
         <PageHeader title="System components" />
         <p className="text-sm text-muted-foreground">
           This report has no component data. Re-run <code className="font-mono">faultline analyze</code> and{" "}
-          <code className="font-mono">faultline report</code> to include artifacts, runtime roles and components.
+          <code className="font-mono">faultline report</code>.
         </p>
       </div>
     )
   }
 
   const arts = units?.artifacts ?? []
-  const nComps = (comps?.per_artifact ?? []).reduce((n, a) => n + a.components.length, 0)
-  const workloads = (units?.deployment_roles ?? []).reduce((n, r) => n + r.workloads.length, 0)
+  const fc = (feats?.counts ?? {}) as Record<string, number>
   const stats = [
     { label: "Artifacts", value: fmt(arts.length), sub: arts.map((a) => a.runtime).join(" · ") },
-    { label: "Production workloads", value: fmt(workloads), sub: "running in-repo artifacts" },
-    { label: "System components", value: fmt(nComps), sub: `in ${comps?.per_artifact.length ?? 0} executable artifacts` },
-    { label: "Client → server links", value: fmt(comps?.client_server_pairs.length ?? 0), sub: "component pairs via REST" },
+    { label: "Runtime roles", value: fmt(feats?.roles.length ?? 0), sub: "from deployment evidence" },
+    { label: "Features", value: fmt(feats?.features.length ?? 0), sub: `${fmt(fc.cross_tier ?? 0)} span server + web` },
+    { label: "Lens findings", value: fmt(lens.length), sub: "declared modules that behave as one" },
   ]
 
   return (
@@ -44,7 +44,7 @@ export function ComponentsView({ report }: { report: Report }) {
         <StatStrip stats={stats} />
       </div>
 
-      <Section title="Artifacts" count={arts.length} note="What the build produces (ADR 0011).">
+      <Section title="Artifacts" count={arts.length} note="What the build produces.">
         <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
           {arts.map((a) => (
             <ArtifactCard key={a.id} a={a} role={units?.deployment_roles?.find((r) => r.artifact === a.id)} />
@@ -52,25 +52,9 @@ export function ComponentsView({ report }: { report: Report }) {
         </div>
       </Section>
 
-      {(comps?.per_artifact ?? []).map((pa) => (
-        <ArtifactComponentsSection
-          key={pa.artifact}
-          pa={pa}
-          artifact={arts.find((a) => a.id === pa.artifact)}
-          selected={selected}
-          onSelect={setSelected}
-        />
-      ))}
-
-      {comps && comps.client_server_pairs.length > 0 && (
-        <Section
-          title="Client → server"
-          count={comps.client_server_pairs.length}
-          note="Client components calling server components over HTTP (REST calls matched to Spring endpoints)."
-        >
-          <PairList pairs={comps.client_server_pairs} selected={selected} onSelect={setSelected} />
-        </Section>
-      )}
+      {feats && <RolesSection feats={feats} onSelectModule={onSelectModule} />}
+      {feats && <FeaturesSection feats={feats} onSelectModule={onSelectModule} />}
+      {lens.length > 0 && <LensSection findings={lens} report={report} onSelectModule={onSelectModule} />}
 
       {units && (
         <Section
@@ -173,135 +157,6 @@ function ArtifactCard({ a, role }: { a: Artifact; role?: DeploymentRole }) {
           </ul>
         </Collapsible>
       )}
-    </div>
-  )
-}
-
-function ArtifactComponentsSection({
-  pa,
-  artifact,
-  selected,
-  onSelect,
-}: {
-  pa: ArtifactComponents
-  artifact?: Artifact
-  selected: string | null
-  onSelect: (id: string | null) => void
-}) {
-  const comps = useMemo(() => [...pa.components].sort((a, b) => b.loc - a.loc || a.id.localeCompare(b.id)), [pa.components])
-  const maxLoc = comps[0]?.loc ?? 1
-  const ag = pa.agreement
-  const byKind = (k: string) => pa.disagreements.filter((d) => d.kind === k)
-  return (
-    <Section
-      title={`Components · ${artifact?.name ?? shortId(pa.artifact)} (${artifact?.runtime ?? ""})`}
-      count={comps.length}
-      note={`${fmt(pa.entities)} entities clustered by dependencies, seeded with ${ag.folders} folders. Agreement with folders: ${Math.round(
-        ag.share_in_folder_home_component * 100,
-      )}% of entities in their folder's component, adjusted Rand index ${ag.adjusted_rand_index.toFixed(2)}.`}
-    >
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-        {comps.map((c) => {
-          const active = selected === c.id
-          return (
-            <button
-              key={c.id}
-              type="button"
-              onClick={() => onSelect(active ? null : c.id)}
-              className={cn(
-                "flex flex-col gap-2 rounded-xl border bg-card p-3 text-left transition-colors",
-                active ? "border-primary ring-2 ring-primary/30" : "border-border hover:border-primary/50",
-              )}
-            >
-              <span className="flex items-baseline justify-between gap-2">
-                <span className="truncate font-semibold text-heading">{c.name}</span>
-                <span className="font-mono text-xs tabular-nums text-muted-foreground">{fmt(c.loc)} LOC</span>
-              </span>
-              <span className="h-1 w-full rounded-full bg-muted">
-                <span className="block h-1 rounded-full bg-primary" style={{ width: `${Math.max(2, (c.loc / maxLoc) * 100)}%` }} />
-              </span>
-              <span className="text-xs text-muted-foreground">
-                {fmt(c.members.length)} entities · {c.folders.slice(0, 4).map(([f, n]) => `${f} ${n}`).join(", ")}
-                {c.folders.length > 4 ? ` +${c.folders.length - 4}` : ""}
-              </span>
-            </button>
-          )
-        })}
-      </div>
-      <Collapsible label={`Differences to the folder structure: ${byKind("merge").length} merges · ${byKind("split").length} splits · ${pa.misplaced_total} misplaced`}>
-        <ul className="flex flex-col divide-y divide-border border-t border-border text-xs">
-          {byKind("merge").map((d) => (
-            <li key={`m-${d.component}`} className="py-2">
-              <Badge variant="secondary">merge</Badge> <span className="text-foreground">{(d.folders ?? []).join(" + ")}</span>
-              <span className="text-muted-foreground"> → {shortId(d.component ?? "")}</span>
-            </li>
-          ))}
-          {byKind("split").map((d) => (
-            <li key={`s-${d.folder}`} className="py-2">
-              <Badge variant="secondary">split</Badge> <span className="text-foreground">{d.folder}</span>
-              <span className="text-muted-foreground"> → {(d.components ?? []).map(shortId).join(", ")}</span>
-            </li>
-          ))}
-          {byKind("misplaced").slice(0, 15).map((d) => (
-            <li key={`x-${d.entity}`} className="py-2">
-              <Badge variant="outline">misplaced</Badge>{" "}
-              <span className="font-mono text-foreground">{(d.entity ?? "").split(".").pop()}</span>
-              <span className="text-muted-foreground">
-                {" "}
-                in {d.folder}, linked mostly to {shortId(d.component ?? "")}
-              </span>
-            </li>
-          ))}
-        </ul>
-      </Collapsible>
-    </Section>
-  )
-}
-
-function PairList({ pairs, selected, onSelect }: { pairs: [string, string, number][]; selected: string | null; onSelect: (id: string | null) => void }) {
-  const max = pairs[0]?.[2] ?? 1
-  const shown = selected ? pairs.filter(([a, b]) => a === selected || b === selected) : pairs.slice(0, 20)
-  return (
-    <div className="flex flex-col gap-2">
-      {selected && (
-        <button type="button" onClick={() => onSelect(null)} className="w-fit text-xs text-link hover:underline">
-          showing links of {shortId(selected)} · show all
-        </button>
-      )}
-      <Table>
-        <TableHeader>
-          <TableRow className="text-xs hover:bg-transparent [&>th]:font-normal [&>th]:text-muted-foreground">
-            <TableHead className="pl-0">Client component</TableHead>
-            <TableHead>Server component</TableHead>
-            <TableHead className="w-1/3 pr-0 text-right">Linked calls</TableHead>
-          </TableRow>
-        </TableHeader>
-        <TableBody>
-          {shown.map(([a, b, n]) => (
-            <TableRow key={`${a}-${b}`}>
-              <TableCell className="pl-0">
-                <button type="button" className="hover:text-link" onClick={() => onSelect(a)}>
-                  {shortId(a)}
-                </button>
-              </TableCell>
-              <TableCell>
-                <button type="button" className="hover:text-link" onClick={() => onSelect(b)}>
-                  {shortId(b)}
-                </button>
-              </TableCell>
-              <TableCell className="pr-0">
-                <span className="flex items-center justify-end gap-2">
-                  <span className="h-1 w-24 rounded-full bg-muted">
-                    <span className="block h-1 rounded-full bg-primary" style={{ width: `${(n / max) * 100}%` }} />
-                  </span>
-                  <span className="w-8 text-right font-mono text-xs tabular-nums">{n}</span>
-                </span>
-              </TableCell>
-            </TableRow>
-          ))}
-        </TableBody>
-      </Table>
-      {!selected && pairs.length > 20 && <p className="text-xs text-muted-foreground">Top 20 of {pairs.length}. Click a component to see all its links.</p>}
     </div>
   )
 }
@@ -434,5 +289,190 @@ function Services({ services }: { services: ExternalService[] }) {
         )
       })}
     </ul>
+  )
+}
+
+const modName = (id: string) => id.replace(/^m:/, "")
+
+function ModuleLink({ id, onSelectModule }: { id: string; onSelectModule?: (name: string) => void }) {
+  return (
+    <button
+      type="button"
+      onClick={() => onSelectModule?.(modName(id))}
+      className="rounded-sm font-mono text-xs text-link hover:underline"
+    >
+      {modName(id)}
+    </button>
+  )
+}
+
+function RolesSection({ feats, onSelectModule }: { feats: Features; onSelectModule?: (name: string) => void }) {
+  return (
+    <Section
+      title="Runtime roles"
+      count={feats.roles.length}
+      note="Processes the deployment runs separately, from generic signals only. Candidates without such evidence are listed with the reason."
+    >
+      <div className="flex flex-col gap-2">
+        {feats.roles.map((r) => (
+          <div key={r.id} className="flex flex-wrap items-baseline gap-2 text-sm">
+            <Badge variant="secondary">{r.name}</Badge>
+            <span className="text-xs text-muted-foreground">{shortId(r.artifact)} · selected by {r.selected_by.join(", ")} · modules</span>
+            {r.modules.map((m) => (
+              <ModuleLink key={m} id={m} onSelectModule={onSelectModule} />
+            ))}
+          </div>
+        ))}
+        {feats.not_selected_roles.length > 0 && (
+          <Collapsible label={`${feats.not_selected_roles.length} candidates not selected`}>
+            <ul className="flex flex-col gap-1 text-xs text-muted-foreground">
+              {feats.not_selected_roles.map((n) => (
+                <li key={n.candidate}>
+                  <span className="font-mono">{modName(n.module)}</span>: {n.reason}
+                </li>
+              ))}
+            </ul>
+          </Collapsible>
+        )}
+      </div>
+    </Section>
+  )
+}
+
+function FeaturesSection({ feats, onSelectModule }: { feats: Features; onSelectModule?: (name: string) => void }) {
+  const [open, setOpen] = useState<string | null>(null)
+  const rows = useMemo(() => [...feats.features].sort((a, b) => b.size.loc - a.size.loc || a.id.localeCompare(b.id)), [feats])
+  const edgesOf = (f: Feature) =>
+    feats.feature_edges.filter((e) => e.kind === "imports" && (e.source === f.id || e.target === f.id)).sort((a, b) => b.weight - a.weight)
+  return (
+    <Section
+      title="Features"
+      count={rows.length}
+      note="A feature is a declared module with its server part and web part, aligned by name or by most REST calls. All facts are measured on the declared modules; features only add them up."
+    >
+      <Table>
+        <TableHeader>
+          <TableRow>
+            <TableHead>Feature</TableHead>
+            <TableHead>Parts</TableHead>
+            <TableHead className="text-right">LOC</TableHead>
+            <TableHead>Aligned by</TableHead>
+            <TableHead className="text-right">REST calls inside</TableHead>
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          {rows.map((f) => (
+            <FeatureRow key={f.id} f={f} open={open === f.id} onToggle={() => setOpen(open === f.id ? null : f.id)} edges={open === f.id ? edgesOf(f) : []} onSelectModule={onSelectModule} />
+          ))}
+        </TableBody>
+      </Table>
+      {feats.ambiguous.length > 0 && (
+        <p className="text-xs text-muted-foreground">
+          Not aligned (no clear majority of REST calls): {feats.ambiguous.map((a) => modName(a.module)).join(", ")}
+        </p>
+      )}
+    </Section>
+  )
+}
+
+function FeatureRow({ f, open, onToggle, edges, onSelectModule }: { f: Feature; open: boolean; onToggle: () => void; edges: Features["feature_edges"]; onSelectModule?: (name: string) => void }) {
+  const method = f.alignment.method === "cross_tier"
+    ? ((f.alignment.web as { method: string }[] | undefined) ?? []).map((w) => w.method).join(", ") || "name"
+    : f.alignment.method.replace("_", " ")
+  return (
+    <>
+      <TableRow className="cursor-pointer" onClick={onToggle}>
+        <TableCell className="font-medium">
+          <span className="inline-flex items-center gap-1">
+            {open ? <ChevronDown className="size-3.5" /> : <ChevronRight className="size-3.5" />}
+            {f.name}
+          </span>
+        </TableCell>
+        <TableCell className="text-xs text-muted-foreground">
+          {f.tiers.join(" + ")} · {f.parts.length} module{f.parts.length === 1 ? "" : "s"}
+        </TableCell>
+        <TableCell className="text-right tabular-nums">{fmt(f.size.loc)}</TableCell>
+        <TableCell className="text-xs">{method}</TableCell>
+        <TableCell className="text-right tabular-nums">{fmt(f.internal.rest_calls)}</TableCell>
+      </TableRow>
+      {open && (
+        <TableRow>
+          <TableCell colSpan={5} className="bg-muted/30">
+            <div className="flex flex-col gap-2 py-1">
+              <div className="flex flex-wrap gap-x-3 gap-y-1">
+                {f.parts.map((p) => (
+                  <span key={p.module} className="inline-flex items-baseline gap-1">
+                    <span className="text-[11px] text-muted-foreground">{p.tier}</span>
+                    <ModuleLink id={p.module} onSelectModule={onSelectModule} />
+                  </span>
+                ))}
+              </div>
+              {edges.length > 0 && (
+                <p className="text-xs text-muted-foreground">
+                  Heaviest import links:{" "}
+                  {edges.slice(0, 6).map((e) => `${(e.source === f.id ? "→ " + e.target : "← " + e.source).replace("feat:", "")} ${e.weight}${e.breaks ? ` (${e.breaks} breaks)` : ""}`).join(" · ")}
+                </p>
+              )}
+            </div>
+          </TableCell>
+        </TableRow>
+      )}
+    </>
+  )
+}
+
+function LensSection({ findings, report, onSelectModule }: { findings: LensFinding[]; report: Report; onSelectModule?: (name: string) => void }) {
+  const [open, setOpen] = useState<string | null>(findings[0]?.id ?? null)
+  const stab = report.lens?.stability ?? {}
+  return (
+    <Section
+      title="Modules that behave as one"
+      count={findings.length}
+      note={"The clustering read against the declared modules. Support = share of 10 reordered clustering runs that find the same fact; low support means the fact depends on the run. Stability per artifact: " +
+        Object.entries(stab).map(([a, v]) => `${shortId(a)} ${v.mean_pairwise_ari}`).join(" · ") + ". Order is a placeholder, not a ranking."}
+    >
+      <div className="flex flex-col gap-3">
+        {findings.map((f) => (
+          <div key={f.id} className="flex flex-col gap-2 rounded-xl border border-border bg-card p-4">
+            <button type="button" className="flex flex-wrap items-baseline gap-2 text-left" onClick={() => setOpen(open === f.id ? null : f.id)}>
+              <Badge variant={f.support >= 0.5 ? "secondary" : "outline"} className="tabular-nums">
+                support {Math.round(f.support * 100)}%
+              </Badge>
+              <span className="text-sm font-medium">{f.kind === "fused" ? f.name : `${f.name} falls apart`}</span>
+              <span className="text-xs text-muted-foreground">
+                {shortId(f.artifact)}
+                {f.facts.behaviour_edges_between !== undefined && ` · ${fmt(f.facts.behaviour_edges_between)} behaviour imports between them`}
+                {f.facts.boundary_breaks_between ? ` · ${fmt(f.facts.boundary_breaks_between)} boundary breaks` : ""}
+                {f.facts.same_scc ? " · all in one cycle" : ""}
+              </span>
+            </button>
+            {open === f.id && (
+              <div className="flex flex-col gap-2">
+                <div className="flex flex-wrap gap-2">
+                  {f.modules.map((m) => (
+                    <ModuleLink key={m} id={m} onSelectModule={onSelectModule} />
+                  ))}
+                </div>
+                {(f.snippets ?? []).map((sn) => (
+                  <div key={sn.id} className="flex flex-col gap-1">
+                    <div className="flex flex-wrap items-baseline gap-2 text-[11px] text-muted-foreground">
+                      {sn.permalink ? (
+                        <a href={sn.permalink} target="_blank" rel="noreferrer" className="font-mono text-link hover:underline">
+                          {sn.file}:{sn.start}-{sn.end}
+                        </a>
+                      ) : (
+                        <span className="font-mono">{sn.file}:{sn.start}-{sn.end}</span>
+                      )}
+                      <span>{sn.why}</span>
+                    </div>
+                    <pre className="overflow-x-auto rounded-md bg-muted/50 p-2 font-mono text-[11px] leading-relaxed">{sn.code}</pre>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        ))}
+      </div>
+    </Section>
   )
 }

@@ -64,6 +64,7 @@ export interface Finding {
 }
 
 export interface Module {
+  scc?: number | null
   id: string
   name: string
   layer: number
@@ -142,6 +143,13 @@ export interface Report {
   campaigns: Campaign[]
   findings: Finding[]
   snapshots?: Snapshot[]
+  foundation?: "declared_modules"
+  /** non-trivial cycles of the module map, one list of module ids each (ADR 0018) */
+  sccs?: string[][]
+  largest_scc_by_artifact?: Record<string, number>
+  features?: Features
+  lens?: LensSummary
+  lens_findings?: LensFinding[]
   /** present while scores/ranks are placeholders until the ranking is designed (ADR 0009) */
   ranking?: { mock: boolean; note: string }
   /** artifacts, runtime-role candidates and dev-tool marks (ADR 0011/0013) */
@@ -290,4 +298,82 @@ export interface UiConfig {
   highBreaksThreshold: number
   highExposureThreshold: number
   highFanInThreshold: number
+}
+
+// ---- ADR 0018: declared map (roles → features → modules) and the clustering lens ----------------------
+
+export interface FeaturePart {
+  tier: "server" | "web" | "library"
+  module: string
+}
+
+export interface Feature {
+  id: string
+  name: string
+  tiers: string[]
+  artifacts: string[]
+  parts: FeaturePart[]
+  size: { classes: number; files: number; loc: number }
+  alignment: { method: "cross_tier" | "library" | "single_tier"; [k: string]: unknown }
+  internal: { import_edges: number; imports: number; rest_edges: number; rest_calls: number }
+  roles: string[]
+  scc: number | null
+}
+
+export interface FeatureEdge {
+  source: string
+  target: string
+  kind: "imports" | "rest"
+  weight: number
+  breaks: number
+  back_edges: number
+}
+
+export interface RuntimeRole {
+  id: string
+  name: string
+  artifact: string
+  candidate: string
+  modules: string[]
+  selected_by: string[]
+  evidence: Record<string, unknown>
+}
+
+export interface Features {
+  roles: RuntimeRole[]
+  not_selected_roles: { candidate: string; module: string; reason: string }[]
+  features: Feature[]
+  feature_edges: FeatureEdge[]
+  feature_sccs: string[][]
+  ambiguous: { module: string; reason: string; rest_calls_total: number; candidates: { module: string; calls: number }[] }[]
+  counts: Record<string, unknown>
+}
+
+export interface LensSnippet {
+  id: string
+  file: string
+  start: number
+  end: number
+  why: string
+  permalink: string | null
+  code: string
+}
+
+export interface LensFinding {
+  id: string
+  kind: "fused" | "split"
+  name: string
+  artifact: string
+  modules: string[]
+  support: number
+  facts: { behaviour_edges_between?: number; boundary_breaks_between?: number; same_scc?: boolean; edges_inside_parts?: number; edges_between_parts?: number }
+  detail: Record<string, unknown>
+  mock: boolean
+  snippets?: LensSnippet[]
+}
+
+export interface LensSummary {
+  method: Record<string, unknown>
+  stability: Record<string, { runs: number; mean_pairwise_ari: number; ari_vs_base: number[] }>
+  misplaced: Record<string, { total: number; listed: { id: string; entity: string; file: string; module: string; name: string; support: number }[] }>
 }

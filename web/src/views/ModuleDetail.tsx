@@ -43,6 +43,7 @@ export function ModuleDetail({ report, moduleName, initialFindingId, config, bac
     const inc: Conn[] = []
     const out: Conn[] = []
     for (const [aRaw, bRaw, w, meta] of report.module_edges) {
+      if ((meta.kind ?? "imports") !== "imports") continue   // REST calls are not imports
       const a = aRaw.replace(/^m:/, "")
       const b = bRaw.replace(/^m:/, "")
       if (b === moduleName) inc.push({ other: a, weight: w, back: meta.back_edge, breaks: meta.breaks })

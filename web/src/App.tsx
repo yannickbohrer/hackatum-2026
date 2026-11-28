@@ -356,7 +356,7 @@ export default function App() {
             )}
             {view === "sm" && <SystemModules report={report} config={config} onSelectModule={(name) => openModule(name)} />}
             {view === "kpis" && <GlobalKpis report={report} config={config} onSelectModule={openModule} />}
-            {view === "components" && <ComponentsView report={report} />}
+            {view === "components" && <ComponentsView report={report} onSelectModule={(name) => openModule(name)} />}
             {view === "config" && (
               <ConfigView
                 report={report}

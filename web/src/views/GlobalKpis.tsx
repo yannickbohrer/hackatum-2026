@@ -24,9 +24,14 @@ export function GlobalKpis({ report, config, onSelectModule }: Props) {
   const kpis = [
     { label: "System modules", value: fmt(c.modules), sub: `${fmt(report.receipt.loc)} LOC` },
     {
-      label: "In largest cycle",
+      label: "Largest cycle per artifact",
       value: fmt(c.largest_scc),
-      sub: `${Math.round((c.largest_scc / Math.max(1, c.modules)) * 100)}% of modules`,
+      // cycles are per artifact (ADR 0018): show each tier's largest cycle, not one mixed number
+      sub: report.largest_scc_by_artifact && Object.keys(report.largest_scc_by_artifact).length > 0
+        ? Object.entries(report.largest_scc_by_artifact)
+            .map(([art, n]) => `${art.replace(/^art:[^:]+:/, "")} ${n}`)
+            .join(" · ")
+        : `${Math.round((c.largest_scc / Math.max(1, c.modules)) * 100)}% of modules`,
       tone: "danger" as const,
     },
     {

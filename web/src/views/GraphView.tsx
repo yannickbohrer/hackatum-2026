@@ -135,7 +135,11 @@ export function GraphView({
   const rawEdges = activeSnap?.module_edges ?? report.module_edges
 
   const allEdges = useMemo<Edge[]>(
-    () => rawEdges.map(([a, b, w, x]) => ({ a: a.replace(/^m:/, ""), b: b.replace(/^m:/, ""), w, back: x.back_edge, brk: x.breaks })),
+    // import edges only: REST edges (call counts, kind "rest") are shown on the Components page (ADR 0018)
+    () =>
+      rawEdges
+        .filter(([, , , x]) => (x.kind ?? "imports") === "imports")
+        .map(([a, b, w, x]) => ({ a: a.replace(/^m:/, ""), b: b.replace(/^m:/, ""), w, back: x.back_edge, brk: x.breaks })),
     [rawEdges],
   )
 
