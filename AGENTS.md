@@ -49,7 +49,10 @@ See [ADR 0008](docs/decisions/0008-challenge-scope.md).
 - Three repos: ls1intum/Artemis, nextcloud/server (PHP + Vue/JS/TS), openstreetmap/openstreetmap-website (Ruby on Rails + JS).
 - The quality report per repo is a page in the web app.
 - The pre/post-March-2025 bonus is done only if time is left.
-- Functionality first, UI second.
+- Functionality first, UI second. The current web UI will be overhauled; don't invest in it.
+- Facts first. Findings thresholds and the ranking are designed with the team later (ADR 0009). The PoC ranking is being removed.
+- Top-down: system components first, implementation detail only beneath verified problems (ADR 0010). Components come from deployable units plus deterministic signals, with no LLM (ADR 0011).
+- Analyse only what is in the repo, across all its languages. External libraries are black boxes; in-repo libraries are analysed. Non-product code (tests, scripts, docs, exercise templates) is out of scope for now.
 - Out of scope unless the team says otherwise: PMD, Sonar, DuckDB, incremental caches, further repos. Don't add dimensions, tools or features beyond the plan and the ADRs.
 
 ## Layout

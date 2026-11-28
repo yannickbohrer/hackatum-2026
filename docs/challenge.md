@@ -37,14 +37,16 @@ Plan items not built in the PoC (extras, not demanded by the brief): what-if sim
 
 ## Priorities
 
-Functionality before UI (ADR 0008):
+Updated 2026-11-28 (ADRs 0008–0011): functionality before UI, facts before findings and ranking, top-down.
 
-1. Analyzer that isn't tied to Artemis (config-driven roots, rules, languages).
-2. nextcloud/server: PHP parser, module and boundary definition.
-3. openstreetmap-website: Ruby parser, module and boundary definition.
-4. Data for the quality-report page in `report.json`.
-5. Real `explain` runs on Gemini.
+1. Identify system components: deployable units, then components inside them ([0011](decisions/0011-component-identification.md)), measured against Artemis's declared modules.
+2. Remove the PoC ranking ([0009](decisions/0009-facts-findings-ranking.md)).
+3. New facts: LCOM4 (with Angular templates), misplaced class, cheapest cycle cuts, client ↔ server REST links. Cover all product code in the repo, including `packages/tum-aet-ui`.
+4. nextcloud/server (PHP) and openstreetmap-website (Ruby): parsers and readers.
+5. Design the findings thresholds and the ranking with the team.
 6. Bonus, if time is left.
+
+The current web UI is ignored and will be overhauled. Non-product code (tests, scripts, docs, exercise templates) is out of scope for now.
 
 ## Open questions for the team
 
