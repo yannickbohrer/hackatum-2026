@@ -490,7 +490,7 @@ def judge_drift(diff_packet: dict, repo_name: str, stats: llm.Stats) -> dict:
 
 
 def build_explained_report(analysis: dict, analysis_sha256: str, run_meta: dict, worktree: Path | None,
-                           top_n: int = 8, weights: dict | None = None,
+                           top_n: int = 12, weights: dict | None = None,
                            s0_analysis: dict | None = None) -> dict:
     """Build report.json with deterministic facts + ADR 0017 grounded LLM rubric judgments."""
     snip = (weights or {}).get("snippets", {})
@@ -577,7 +577,7 @@ def build_explained_report(analysis: dict, analysis_sha256: str, run_meta: dict,
     return rep
 
 
-def write_explained_report(out_dir: Path, worktree: Path | None, top_n: int = 8,
+def write_explained_report(out_dir: Path, worktree: Path | None, top_n: int = 12,
                            weights: dict | None = None) -> Path:
     path = out_dir / "analysis.json"
     if not path.exists():

@@ -1124,13 +1124,14 @@ def _is_eligible_candidate_entity(e: dict, path: str | None) -> bool:
     return True
 
 
-def build_candidates(analysis: dict, worktree: Path | None, top_n: int = 8, max_lines: int = 300) -> list[dict]:
+def build_candidates(analysis: dict, worktree: Path | None, top_n: int = 12, max_lines: int = 300) -> list[dict]:
     """Stage 5 -> Stage 6 stratified candidate payloads (ADR 0015 & ADR 0017).
 
     Pre-filters out generated files, data classes/DTOs/enums/barrels, files < 20 LOC, and empty AST slices.
-    Selects a deterministic budget of `top_n` candidates stratified evenly across `coupling` (top_n // 2)
-    and `change_risk` (top_n - top_n // 2), backfilling from the other dimension if fewer qualify,
-    with a diversity cap of at most 2 candidates per module and deterministic (-score, entity_id) tie-breaking.
+    Selects a deterministic budget of `top_n` candidates stratified evenly across the 3 file-level dimensions
+    (`coupling`, `change_risk`, `code_smells` — 4 each for `top_n=12`), backfilling from other dimensions
+    if fewer qualify, with a diversity cap of at most 2 candidates per module and deterministic
+    (-score, entity_id) tie-breaking.
     """
     from .deploy import read
 
@@ -1149,41 +1150,7 @@ def build_candidates(analysis: dict, worktree: Path | None, top_n: int = 8, max_
     def _build_slice(eid: str, e: dict, path: str) -> tuple[list[list[int]], list[str], list[dict]]:
         if eid in slice_cache:
             return slice_cache[eid]
-        allowed_ranges: list[list[int]] = []
-        slice_lines: list[str] = []
-        cand_snippets: list[dict] = []
-        if worktree is not None:
-            src_text = read(worktree, path)
-            src = src_text.splitlines()
-            if src:
-                viol_lines = sorted({ev["line"] for k in ("boundary_breaks_out", "back_edge_imports")
-                                     for ev in (e["evidence"].get(k) or [])
-                                     if isinstance(ev, dict) and isinstance(ev.get("line"), int)})
-                allowed_ranges, top_methods = _ast_slice_intervals(path, src_text, e, viol_lines, max_lines)
-                decl = e.get("decl")
-                for idx, (a, b) in enumerate(allowed_ranges, 1):
-                    if idx > 1:
-                        prev_b = allowed_ranges[idx - 2][1]
-                        if a > prev_b + 1:
-                            slice_lines.append(f"// ... (lines {prev_b + 1}-{a - 1} omitted)")
-                    chunk = src[a - 1:b]
-                    for offset, line_txt in enumerate(chunk):
-                        slice_lines.append(f"{a + offset}: {line_txt}")
-                    matched_m = next((m for m in top_methods if a <= m["start"] <= b), None)
-                    if a == 1:
-                        why = "imports & header"
-                    elif decl and a <= decl[0] <= b:
-                        why = "class declaration & fields"
-                    elif matched_m:
-                        why = f"complex method ({matched_m['name']}, CCN {matched_m.get('ccn', '?')})"
-                    else:
-                        why = "violation context"
-                    cand_snippets.append({
-                        "id": f"s{idx}", "file": path, "start": a, "end": b, "why": why,
-                        "permalink": _permalink(github, sha, path, a, b),
-                        "code": "\n".join(chunk),
-                    })
-        slice_cache[eid] = (allowed_ranges, slice_lines, cand_snippets)
+        slice_cache[eid] = _slice_file_for_candidate(worktree, sha, github, e, path, max_lines)
         return slice_cache[eid]
 
     def _eligible_pool(dim_list: list[dict]) -> list[dict]:
@@ -1203,11 +1170,15 @@ def build_candidates(analysis: dict, worktree: Path | None, top_n: int = 8, max_
             pool.append(f)
         return pool
 
-    coupling_pool = _eligible_pool(dim_ranks["coupling"])
-    change_pool = _eligible_pool(dim_ranks["change_risk"])
+    pools = [
+        _eligible_pool(dim_ranks["coupling"]),
+        _eligible_pool(dim_ranks["change_risk"]),
+        _eligible_pool(dim_ranks["code_smells"]),
+    ]
 
-    coupling_quota = top_n // 2
-    change_quota = top_n - coupling_quota
+    # Distribute top_n evenly across the 3 file-level dimensions (e.g. 4 + 4 + 4 for top_n=12)
+    base_q, rem = divmod(top_n, len(pools))
+    quotas = [base_q + (1 if i < rem else 0) for i in range(len(pools))]
 
     selected: list[dict] = []
     seen_eids: set[str] = set()
@@ -1227,14 +1198,14 @@ def build_candidates(analysis: dict, worktree: Path | None, top_n: int = 8, max_
             selected.append(f)
             taken += 1
 
-    # Primary stratified quotas: 4 coupling + 4 change_risk (for top_n=8)
-    _take(coupling_pool, coupling_quota)
-    _take(change_pool, change_quota)
-    # Backfill from either dimension if one had fewer than its quota
-    if len(selected) < top_n:
-        _take(coupling_pool, top_n - len(selected))
-    if len(selected) < top_n:
-        _take(change_pool, top_n - len(selected))
+    # Primary stratified quotas across coupling, change_risk, code_smells
+    for pool, quota in zip(pools, quotas):
+        _take(pool, quota)
+    # Backfill from any remaining eligible candidates across the 3 dimensions
+    for pool in pools:
+        if len(selected) >= top_n:
+            break
+        _take(pool, top_n - len(selected))
 
     # Deterministic final ordering by (-score, entity_id)
     selected.sort(key=lambda f: (-float(f.get("score", 0.0)), f["entity"]["id"]))

@@ -106,7 +106,7 @@ def main(argv=None):
         s = sub.add_parser(name, help=helptext)
         s.add_argument("repo"); s.add_argument("--snapshot", default="S1")
         if name == "explain":
-            s.add_argument("--top", type=int, default=8)
+            s.add_argument("--top", type=int, default=12)
         if name == "web":
             s.add_argument("--serve", action="store_true"); s.add_argument("--port", type=int, default=8724)
         if name == "units":

@@ -181,28 +181,41 @@ def test_stratified_candidates_filters_cap_and_backfill():
         "facts": {"boundary_breaks_out": 99}, "evidence": {}, "modules": ["modE"],
     }
 
+    # 4 code_smells candidates across modF and modG (LCOM4 >= 2)
+    lcom4_map = {}
+    for mod, prefix in (("modF", "F"), ("modG", "G")):
+        for i in range(2):
+            eid = f"c:{prefix}{i}"
+            entities[eid] = {
+                "kind": "class", "name": f"{prefix}{i}", "module": mod, "file": f"src/{prefix}{i}.java",
+                "loc": 260, "data_class": False, "type_kind": "class", "worst_fn": None,
+                "facts": {}, "evidence": {}, "modules": [mod],
+            }
+            lcom4_map[eid] = {"components": 4 - i, "method_count": 8, "groups": [["a"], ["b"], ["c"]]}
+
     analysis = {
         "repo": {"name": "demo", "sha": "abc", "committed_at": "2025-01-01T00:00:00Z", "github": None},
-        "modules": [{"id": f"m:{m}", "name": m, "classes": 5, "loc": 500} for m in ("modA", "modB", "modC", "modD", "modE")],
+        "modules": [{"id": f"m:{m}", "name": m, "classes": 5, "loc": 500}
+                    for m in ("modA", "modB", "modC", "modD", "modE", "modF", "modG")],
         "module_edges": [],
         "fact_dimensions": {"boundary_breaks_out": "coupling", "back_edge_imports": "coupling",
                             "churn": "change_risk", "complexity": "change_risk"},
         "entities": entities,
-        "facts_extra": {"lcom4": {}, "lcom4_ts": {}},
+        "facts_extra": {"lcom4": lcom4_map, "lcom4_ts": {}},
         "lens": {"per_artifact": []},
     }
-    cands = build_candidates(analysis, worktree=None, top_n=8)
-    assert len(cands) == 8
+    cands = build_candidates(analysis, worktree=None, top_n=12)
+    assert len(cands) == 12
     ids = {c["entity"]["id"] for c in cands}
     assert not (ids & {"c:Tiny", "c:Dto", "c:Barrel", "c:Gen"})
     dims = [c["dimension"] for c in cands]
-    assert dims.count("coupling") == 4 and dims.count("change_risk") == 4
+    assert dims.count("coupling") == 4 and dims.count("change_risk") == 4 and dims.count("code_smells") == 4
     from collections import Counter
     mod_counts = Counter(c["entity"]["module"] for c in cands)
     assert all(cnt <= 2 for cnt in mod_counts.values()), f"diversity cap violated: {mod_counts}"
-    assert [c["stage5_rank"] for c in cands] == list(range(1, 9))
+    assert [c["stage5_rank"] for c in cands] == list(range(1, 13))
     # Reproducibility check
-    assert cands == build_candidates(analysis, worktree=None, top_n=8)
+    assert cands == build_candidates(analysis, worktree=None, top_n=12)
 
 
 def test_list_runs_returns_status_led_fields(tmp_path, monkeypatch):
