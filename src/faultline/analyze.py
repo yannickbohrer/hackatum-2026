@@ -65,10 +65,30 @@ def analyze_snapshot(cfg: dict, weights: dict, worktree: Path, git_dir: Path, sh
     break_set = set(breaks)
     breaks_by_medge = Counter((classes[a]["module"], classes[b]["module"]) for a, b in breaks)
 
-    # ---- churn ------------------------------------------------------------------
+    # ---- churn & co-change ------------------------------------------------------
     since, until = gitlog.window(committed_at, cfg.get("window_days", 365))
     commits = gitlog.read_commits(git_dir, sha, since, until)
     churn, churn_stats = gitlog.churn(commits, weights["churn"])
+    churn_stats["monthly"] = gitlog.monthly_churn(git_dir, sha, since, until)
+
+    # Hidden coupling (Phase 5 / ADR 0015): co-change strictly for module pairs with no static import edge
+    file_to_mod: dict[str, str] = {}
+    ent_node = mmap.get("entity_node") or {}
+    for cid, c in classes.items():
+        if c.get("file"):
+            mname = ent_node[cid][2:] if cid in ent_node else c["module"]
+            file_to_mod[c["file"]] = mname
+    for fid, f in ts_files.items():
+        if f.get("file"):
+            mname = ent_node[fid][2:] if fid in ent_node else f["module"]
+            file_to_mod[f["file"]] = mname
+    static_pairs: set[tuple[str, str]] = set()
+    for a_raw, b_raw, _, meta in mmap.get("edges", []):
+        if meta.get("kind") != "rest":
+            static_pairs.add((a_raw.removeprefix("m:"), b_raw.removeprefix("m:")))
+    for (a, b) in mweights:
+        static_pairs.add((a, b))
+    fx["co_change"] = gitlog.co_change(commits, file_to_mod, static_pairs)
 
     # ---- per-entity raw facts -----------------------------------------------------
     def entity_facts(ents: dict, edges: dict, with_rules: bool) -> dict[str, dict]:

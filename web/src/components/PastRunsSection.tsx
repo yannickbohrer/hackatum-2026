@@ -6,8 +6,33 @@ import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select"
+import { cn } from "@/lib/utils"
 
 const PAGE_SIZE = 8
+
+function StatusLed({ run }: { run: PastRun }) {
+  const isError = run.status === "error"
+  const findingsCount = run.findings_count ?? run.report?.counts?.findings ?? run.report?.findings?.length ?? 0
+  const hasFindings = !isError && findingsCount > 0
+  const tooltip =
+    run.status_note ||
+    (isError ? "Run failed" : hasFindings ? `${findingsCount} findings` : "No findings")
+  return (
+    <span
+      role="status"
+      title={tooltip}
+      aria-label={isError ? `Error: ${tooltip}` : hasFindings ? `Findings: ${tooltip}` : `Clean: ${tooltip}`}
+      className={cn(
+        "inline-block size-2.5 shrink-0 rounded-full ring-2",
+        isError
+          ? "bg-destructive ring-destructive/25"
+          : hasFindings
+            ? "bg-rose-400/90 ring-rose-400/25 dark:bg-rose-400/80"
+            : "bg-emerald-500 ring-emerald-500/25 dark:bg-emerald-400",
+      )}
+    />
+  )
+}
 
 interface Props {
   pastRuns: PastRun[]
@@ -154,16 +179,25 @@ export function PastRunsSection({ pastRuns, loading = false, activeRunId, onSele
           <ul className="divide-y divide-border border-y border-border">
             {visibleRuns.map((run) => {
               const active = activeRunId != null && run.id === activeRunId
+              const isError = run.status === "error"
+              const canOpen = Boolean(run.report || run.url)
               return (
                 <li key={run.id}>
                   {activeRunId !== undefined ? (
                     <div className="flex items-center justify-between gap-3 px-2 py-3">
                       <div className="flex min-w-0 flex-col gap-1">
-                        <span className="text-sm font-semibold text-foreground">{run.repo}</span>
+                        <span className="inline-flex items-center gap-2 text-sm font-semibold text-foreground">
+                          <StatusLed run={run} />
+                          <span className="truncate">{run.repo}</span>
+                        </span>
                         <RunMeta run={run} />
                       </div>
                       {active ? (
                         <Badge variant="secondary">Active</Badge>
+                      ) : isError && !canOpen ? (
+                        <Badge variant="outline" className="border-rose-500/30 text-rose-700 dark:text-rose-300" title={run.status_note ?? undefined}>
+                          Error
+                        </Badge>
                       ) : (
                         <Button variant="outline" size="sm" onClick={() => onSelectRun(run)}>
                           Load
@@ -173,14 +207,27 @@ export function PastRunsSection({ pastRuns, loading = false, activeRunId, onSele
                   ) : (
                     <button
                       type="button"
-                      onClick={() => onSelectRun(run)}
-                      className="group flex w-full items-center justify-between gap-3 rounded-md px-2 py-3 text-left transition-colors hover:bg-muted/60"
+                      disabled={isError && !canOpen}
+                      onClick={() => canOpen && onSelectRun(run)}
+                      className={cn(
+                        "group flex w-full items-center justify-between gap-3 rounded-md px-2 py-3 text-left transition-colors",
+                        isError && !canOpen ? "cursor-not-allowed opacity-70" : "hover:bg-muted/60",
+                      )}
                     >
                       <span className="flex min-w-0 flex-col gap-1">
-                        <span className="text-sm font-semibold text-foreground group-hover:text-link">{run.repo}</span>
+                        <span className="inline-flex items-center gap-2 text-sm font-semibold text-foreground group-hover:text-link">
+                          <StatusLed run={run} />
+                          <span className="truncate">{run.repo}</span>
+                        </span>
                         <RunMeta run={run} />
                       </span>
-                      <ArrowRight className="size-4 shrink-0 text-muted-foreground transition-transform group-hover:translate-x-0.5 group-hover:text-link" />
+                      {isError && !canOpen ? (
+                        <Badge variant="outline" className="shrink-0 border-rose-500/30 text-rose-700 dark:text-rose-300">
+                          Error
+                        </Badge>
+                      ) : (
+                        <ArrowRight className="size-4 shrink-0 text-muted-foreground transition-transform group-hover:translate-x-0.5 group-hover:text-link" />
+                      )}
                     </button>
                   )}
                 </li>

@@ -6,7 +6,7 @@ import { Check24Logo } from "@/components/Check24Logo"
 import { Button } from "@/components/ui/button"
 import { DEFAULT_CONFIG, formatTimelineSummary } from "@/lib/config"
 import { cn } from "@/lib/utils"
-import type { Report, UiConfig } from "@/types"
+import type { Report, RubricJudgment, Snippet, UiConfig } from "@/types"
 import { ConfigView } from "@/views/ConfigView"
 import { GraphView } from "@/views/GraphView"
 import { ModuleDetail } from "@/views/ModuleDetail"
@@ -32,8 +32,11 @@ export interface PastRun {
   sha: string
   committed_at: string
   window?: { from: string; to: string }
-  url?: string
+  url?: string | null
   report?: Report
+  status?: "ok" | "error"
+  status_note?: string | null
+  findings_count?: number
 }
 
 const VIEW_IDS = VIEWS.map((v) => v.id) as View[]
@@ -105,7 +108,18 @@ export default function App() {
       endDate: r.window.to.slice(0, 10),
     }))
     setSnapshotIndex(r.snapshots && r.snapshots.length > 0 ? r.snapshots.length - 1 : 0)
-    upsertRun({ id, repo: r.repo.name, sha: r.repo.sha, committed_at: r.repo.committed_at, window: r.window, report: r })
+    const fc = r.counts?.findings ?? r.findings.length
+    upsertRun({
+      id,
+      repo: r.repo.name,
+      sha: r.repo.sha,
+      committed_at: r.repo.committed_at,
+      window: r.window,
+      report: r,
+      status: "ok",
+      findings_count: fc,
+      status_note: fc === 0 ? "No findings" : `${fc} findings`,
+    })
     lastReport.current = { report: r, id }
     setFocusModule(null)
     return r
@@ -175,6 +189,7 @@ export default function App() {
             if (existing) {
               existing.report = r
             } else {
+              const fc = r.counts?.findings ?? r.findings.length
               discovered.unshift({
                 id,
                 repo: r.repo.name,
@@ -182,6 +197,9 @@ export default function App() {
                 committed_at: r.repo.committed_at,
                 window: r.window,
                 report: r,
+                status: "ok",
+                findings_count: fc,
+                status_note: fc === 0 ? "No findings" : `${fc} findings`,
               })
             }
           }
@@ -247,8 +265,9 @@ export default function App() {
   const runAnalysis = async () => {
     setAnalyzing(true)
     setAnalysisStatus(null)
-    const payload = {
+    const payload: Record<string, unknown> = {
       repo: config.repo,
+      ...(config.repo === "custom" && config.customRepoUrl?.trim() ? { repo_url: config.customRepoUrl.trim() } : {}),
       timeline:
         config.timelineMode === "date_range"
           ? { mode: "date_range", start: config.startDate, end: config.endDate }
@@ -301,6 +320,24 @@ export default function App() {
   }
 
   const updateConfig = (patch: Partial<UiConfig>) => setConfig((prev) => ({ ...prev, ...patch }))
+
+  const attachLazyRubric = (findingId: string, filePath: string | null, rubric: RubricJudgment, snippets: Snippet[]) => {
+    setReport((prev) => {
+      if (!prev) return prev
+      const patchList = (list?: Report["findings"]) =>
+        list?.map((f) =>
+          f.id === findingId || (filePath && f.entity.file === filePath)
+            ? { ...f, rubric, ...(snippets.length > 0 ? { snippets } : {}) }
+            : f,
+        )
+      const nextDims = prev.dimension_rankings
+        ? Object.fromEntries(Object.entries(prev.dimension_rankings).map(([k, v]) => [k, patchList(v)]))
+        : prev.dimension_rankings
+      const next = { ...prev, findings: patchList(prev.findings) ?? prev.findings, dimension_rankings: nextDims }
+      if (lastReport.current) lastReport.current = { ...lastReport.current, report: next }
+      return next
+    })
+  }
 
   return (
     <div className="min-h-screen bg-background text-foreground">
@@ -398,6 +435,7 @@ export default function App() {
             moduleName={selectedModule}
             selectedFindingId={selectedFindingId}
             config={config}
+            onConfigChange={updateConfig}
             backLabel={VIEW_LABELS[view]}
             onBack={() => navigate({ view })}
             onSelectModule={(name) => openModule(name)}
@@ -406,6 +444,7 @@ export default function App() {
               history.replaceState(null, "", routeToHash({ view, module: selectedModule, finding: id }))
             }}
             onShowInGraph={showInGraph}
+            onRubricLoaded={attachLazyRubric}
           />
         ) : (
           <>
@@ -423,7 +462,14 @@ export default function App() {
                 onSnapshotChange={setSnapshotIndex}
               />
             )}
-            {view === "sm" && <SystemModules report={report} config={config} onSelectModule={(name) => openModule(name)} />}
+            {view === "sm" && (
+              <SystemModules
+                report={report}
+                config={config}
+                onConfigChange={updateConfig}
+                onSelectModule={(name) => openModule(name)}
+              />
+            )}
             {view === "config" && (
               <ConfigView
                 report={report}

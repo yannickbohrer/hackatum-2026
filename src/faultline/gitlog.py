@@ -7,7 +7,9 @@ from __future__ import annotations
 
 import re
 import subprocess
+from collections import Counter
 from datetime import datetime, timedelta
+from itertools import combinations
 from pathlib import Path
 
 FIX_RE = re.compile(r"\b(fix|fixes|fixed|fixing|bugfix|hotfix|revert|reverts|reverted)\b", re.I)
@@ -89,3 +91,97 @@ def churn(commits: list[dict], cfg: dict) -> tuple[dict[str, dict], dict]:
             rec["fix_commits"] += int(is_fix)
             rec["lines"] += e["added"] + e["deleted"]
     return per_path, stats
+
+
+def monthly_churn(git_dir: Path, sha: str, since: str, until: str) -> list[dict]:
+    """Single-pass monthly git churn sparkline (`git log --numstat --no-merges`), anchored to commit window."""
+    out = subprocess.run(
+        ["git", "--git-dir", str(git_dir), "-c", "core.quotepath=off", "log", sha,
+         "--no-merges", f"--since={since}", f"--until={until}", "--numstat",
+         "--format=%x1e%ad", "--date=format:%Y-%m"],
+        check=True, capture_output=True, text=True, errors="replace",
+    ).stdout
+    commits_by_month: Counter[str] = Counter()
+    lines_by_month: Counter[str] = Counter()
+    for block in out.split("\x1e")[1:]:
+        lines = block.split("\n")
+        month = lines[0].strip()
+        if len(month) != 7 or month[4] != "-":
+            continue
+        commits_by_month[month] += 1
+        for line in lines[1:]:
+            parts = line.split("\t")
+            if len(parts) != 3:
+                continue
+            a, d, _ = parts
+            if a != "-" and d != "-":
+                lines_by_month[month] += int(a) + int(d)
+    return [
+        {"month": m, "commits": commits_by_month[m], "lines": lines_by_month[m]}
+        for m in sorted(commits_by_month)
+    ]
+
+
+def co_change(
+    commits: list[dict],
+    file_to_module: dict[str, str],
+    static_pairs: set[tuple[str, str]],
+    max_files: int = 30,
+    min_shared: int = 5,
+    min_coupling: float = 0.4,
+) -> list[dict]:
+    """Component-pair co-change strictly for module pairs with NO static import edge (ADR 0015 / Phase 5).
+
+    Skips merge commits, drops commits touching > `max_files` files, excludes non-product/test files
+    (only files present in `file_to_module` are counted), and keeps pairs with `shared_commits >= min_shared`
+    and `jaccard >= min_coupling`.
+    """
+    alias: dict[str, str] = {}
+    mod_commits: Counter[str] = Counter()
+    pair_commits: Counter[tuple[str, str]] = Counter()
+
+    for c in commits:  # newest first
+        for e in c["entries"]:
+            if e["old"] is not None:
+                alias[e["old"]] = alias.get(e["path"], e["path"])
+        if c["merge"]:
+            continue
+        changed = [e for e in c["entries"] if e["added"] or e["deleted"] or e["binary"]]
+        if not changed or len(changed) > max_files:
+            continue
+        mods_in_commit: set[str] = set()
+        for e in changed:
+            p = alias.get(e["path"], e["path"])
+            m = file_to_module.get(p)
+            if m:
+                mods_in_commit.add(m)
+        if not mods_in_commit:
+            continue
+        for m in mods_in_commit:
+            mod_commits[m] += 1
+        if len(mods_in_commit) >= 2:
+            for a, b in combinations(sorted(mods_in_commit), 2):
+                pair_commits[(a, b)] += 1
+
+    out: list[dict] = []
+    for (a, b), shared in pair_commits.items():
+        if shared < min_shared:
+            continue
+        if (a, b) in static_pairs or (b, a) in static_pairs:
+            continue
+        ca, cb = mod_commits[a], mod_commits[b]
+        union = ca + cb - shared
+        jaccard = round(shared / union, 4) if union > 0 else 0.0
+        coupling = round(shared / min(ca, cb), 4) if min(ca, cb) > 0 else 0.0
+        if jaccard < min_coupling:
+            continue
+        out.append({
+            "pair": [a, b],
+            "shared_commits": shared,
+            "commits_a": ca,
+            "commits_b": cb,
+            "jaccard": jaccard,
+            "coupling": coupling,
+        })
+    out.sort(key=lambda x: (-x["jaccard"], -x["shared_commits"], x["pair"][0], x["pair"][1]))
+    return out

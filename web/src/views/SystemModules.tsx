@@ -1,11 +1,13 @@
 import { useMemo, useState } from "react"
 import { ArrowRight, Search } from "lucide-react"
 
+import { DimensionSelect } from "@/components/DimensionSelect"
 import { InfoTip } from "@/components/InfoTip"
 import { Card } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
+import { getFindingsForDimension } from "@/lib/config"
 import { fmt, instabilityLabel } from "@/lib/format"
 import { cn } from "@/lib/utils"
 import type { Report, UiConfig } from "@/types"
@@ -13,23 +15,28 @@ import type { Report, UiConfig } from "@/types"
 interface Props {
   report: Report
   config: UiConfig
+  onConfigChange: (patch: Partial<UiConfig>) => void
   onSelectModule: (name: string) => void
 }
 
-type SortKey = "breaks" | "loc" | "fan_in" | "fan_out" | "exposure" | "instability" | "name"
+type SortKey = "findings" | "breaks" | "loc" | "fan_in" | "fan_out" | "exposure" | "instability" | "name"
 
-export function SystemModules({ report, config, onSelectModule }: Props) {
+export function SystemModules({ report, config, onConfigChange, onSelectModule }: Props) {
   const [query, setQuery] = useState("")
   const [sortBy, setSortBy] = useState<SortKey>("breaks")
 
+  const dimFindings = useMemo(
+    () => getFindingsForDimension(report, config.activeDimension),
+    [report, config.activeDimension],
+  )
+
   const findingCounts = useMemo(() => {
     const map = new Map<string, number>()
-    for (const f of report.findings) {
-      if (config.dimensionFilter !== "all" && f.dimension !== config.dimensionFilter) continue
+    for (const f of dimFindings) {
       for (const m of f.modules) map.set(m, (map.get(m) ?? 0) + 1)
     }
     return map
-  }, [report.findings, config.dimensionFilter])
+  }, [dimFindings])
 
   const rows = useMemo(() => {
     const needle = query.trim().toLowerCase()
@@ -42,6 +49,8 @@ export function SystemModules({ report, config, onSelectModule }: Props) {
       })
       .sort((a, b) => {
         switch (sortBy) {
+          case "findings":
+            return (findingCounts.get(b.name) ?? 0) - (findingCounts.get(a.name) ?? 0) || b.loc - a.loc
           case "breaks":
             return b.boundary_breaks_in - a.boundary_breaks_in || b.loc - a.loc
           case "loc":
@@ -58,13 +67,14 @@ export function SystemModules({ report, config, onSelectModule }: Props) {
             return a.name.localeCompare(b.name)
         }
       })
-  }, [report.modules, report.module_roles, query, sortBy, config.cycleOnly])
+  }, [report.modules, report.module_roles, query, sortBy, config.cycleOnly, findingCounts])
 
   const num = "px-3 text-right font-mono text-xs"
   const inCycle = report.modules.filter((m) => m.in_largest_scc).length
   /** Tag the minority: when most modules share the cycle, mark the ones outside it. */
   const markInside = inCycle <= report.modules.length / 2
   const sorts: [SortKey, string][] = [
+    ["findings", "dimension findings"],
     ["breaks", "breaks"],
     ["loc", "LOC"],
     ["fan_in", "fan-in"],
@@ -88,6 +98,11 @@ export function SystemModules({ report, config, onSelectModule }: Props) {
           )}
         </div>
         <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
+          <DimensionSelect
+            size="default"
+            value={config.activeDimension}
+            onChange={(activeDimension) => onConfigChange({ activeDimension })}
+          />
           <div className="relative min-w-0 flex-1 sm:w-56 sm:flex-none">
             <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
             <Input
@@ -201,7 +216,14 @@ export function SystemModules({ report, config, onSelectModule }: Props) {
                   >
                     {fmt(m.boundary_breaks_in)}
                   </TableCell>
-                  <TableCell className={cn(num, "text-muted-foreground")}>{findingCounts.get(m.name) ?? 0}</TableCell>
+                  <TableCell
+                    className={cn(
+                      num,
+                      (findingCounts.get(m.name) ?? 0) > 0 ? "font-semibold text-foreground" : "text-muted-foreground",
+                    )}
+                  >
+                    {findingCounts.get(m.name) ?? 0}
+                  </TableCell>
                   <TableCell className="px-3 text-muted-foreground group-hover:text-link">
                     <ArrowRight className="ml-auto size-3.5 transition-transform group-hover:translate-x-0.5" />
                   </TableCell>

@@ -31,19 +31,23 @@ import {
   X,
 } from "lucide-react"
 
+import { DimensionSelect } from "@/components/DimensionSelect"
 import { InfoTip } from "@/components/InfoTip"
+import { SubHeading } from "@/components/layout"
 import { Segmented } from "@/components/Segmented"
-import { TimelineBar } from "@/components/TimelineBar"
+import { StatStrip, type Stat } from "@/components/StatStrip"
+import { TimelineBar, type DiffMode } from "@/components/TimelineBar"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
+import { Card } from "@/components/ui/card"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Label } from "@/components/ui/label"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import { Slider } from "@/components/ui/slider"
-import { DEFAULT_CONFIG, isGraphFiltered } from "@/lib/config"
+import { DEFAULT_CONFIG, getFindingsForDimension, isGraphFiltered } from "@/lib/config"
 import { fmt, instabilityLabel } from "@/lib/format"
 import { cn } from "@/lib/utils"
-import type { Artifact, FixFirstItem, Report, UiConfig } from "@/types"
+import type { Artifact, Dimension, FixFirstItem, Report, UiConfig } from "@/types"
 
 interface Props {
   report: Report
@@ -67,6 +71,8 @@ interface CompNodeData extends Record<string, unknown> {
   breaks: number
   inCycle: boolean
   hasFixFirst: boolean
+  dimFindingCount: number
+  activeDimension: Dimension
 }
 
 interface ArtifactNodeData extends Record<string, unknown> {
@@ -99,7 +105,11 @@ const ComponentNode = memo(function ComponentNode({ id, data }: NodeProps<FlowNo
   const { active, linked } = useContext(FocusContext)
   const isFocus = active === id
   const faded = active !== null && !isFocus && !linked.has(id)
-  const hasWarning = data.hasFixFirst || data.inCycle || data.breaks > 0
+  const isDimHot = data.dimFindingCount > 0
+  const hasWarning =
+    data.activeDimension === "coupling"
+      ? data.hasFixFirst || data.inCycle || data.breaks > 0
+      : isDimHot
 
   return (
     <div
@@ -108,7 +118,13 @@ const ComponentNode = memo(function ComponentNode({ id, data }: NodeProps<FlowNo
         isFocus
           ? "border-primary bg-primary/8 ring-2 ring-primary/25"
           : hasWarning
-            ? "border-amber-500/45 hover:border-amber-500"
+            ? data.activeDimension === "change_risk"
+              ? "border-sky-500/60 bg-sky-500/5 hover:border-sky-500"
+              : data.activeDimension === "code_smells"
+                ? "border-amber-500/65 bg-amber-500/5 hover:border-amber-500"
+                : data.activeDimension === "hidden_coupling"
+                  ? "border-violet-500/65 bg-violet-500/5 hover:border-violet-500"
+                  : "border-amber-500/45 hover:border-amber-500"
             : "border-emerald-600/35 hover:border-emerald-600",
         faded && "opacity-15",
       )}
@@ -120,7 +136,14 @@ const ComponentNode = memo(function ComponentNode({ id, data }: NodeProps<FlowNo
         </span>
         {hasWarning ? (
           <AlertTriangle
-            className={cn("size-3.5 shrink-0", data.hasFixFirst ? "text-rose-500" : "text-amber-500")}
+            className={cn(
+              "size-3.5 shrink-0",
+              data.activeDimension === "change_risk"
+                ? "text-sky-500"
+                : data.hasFixFirst
+                  ? "text-rose-500"
+                  : "text-amber-500",
+            )}
             aria-label="Warning"
           />
         ) : (
@@ -131,7 +154,24 @@ const ComponentNode = memo(function ComponentNode({ id, data }: NodeProps<FlowNo
         <span>
           {data.fanIn} in · {data.fanOut} out
         </span>
-        {data.breaks > 0 ? (
+        {data.activeDimension !== "coupling" && isDimHot ? (
+          <span
+            className={cn(
+              data.activeDimension === "change_risk"
+                ? "text-sky-600 dark:text-sky-400"
+                : data.activeDimension === "hidden_coupling"
+                  ? "text-violet-600 dark:text-violet-400"
+                  : "text-amber-600 dark:text-amber-400",
+            )}
+          >
+            {data.dimFindingCount}{" "}
+            {data.activeDimension === "change_risk"
+              ? "hot"
+              : data.activeDimension === "hidden_coupling"
+                ? "co-chg"
+                : "smell"}
+          </span>
+        ) : data.breaks > 0 ? (
           <span className="text-amber-600 dark:text-amber-400">{fmt(data.breaks)} brk</span>
         ) : !hasWarning ? (
           <span className="font-sans text-emerald-700 dark:text-emerald-400">Clean</span>
@@ -297,6 +337,7 @@ function GraphViewInner({
 
   // null = top-level Artifacts view; string = drilled into that artifact ID; "__all__" = all components flat
   const [selectedArtifactId, setSelectedArtifactId] = useState<string | null>(() => (hasArtifacts ? null : "__all__"))
+  const [diffMode, setDiffMode] = useState<DiffMode>("B")
   const [hover, setHover] = useState<string | null>(null)
   const [railHover, setRailHover] = useState<string | null>(null)
   const [positions, setPositions] = useState<Record<string, { x: number; y: number }>>({})
@@ -312,9 +353,26 @@ function GraphViewInner({
     return () => obs.disconnect()
   }, [])
 
-  const activeSnap = report.snapshots?.[snapshotIndex]
+  const hasMultiSnapshots = (report.snapshots?.length ?? 0) >= 2
+  const snapA = hasMultiSnapshots ? report.snapshots![0] : undefined
+  const snapB = hasMultiSnapshots ? report.snapshots![report.snapshots!.length - 1] : undefined
+  const activeSnap =
+    hasMultiSnapshots && diffMode === "A"
+      ? snapA
+      : hasMultiSnapshots && (diffMode === "B" || diffMode === "diff")
+        ? snapB
+        : report.snapshots?.[snapshotIndex]
   const rawModules = activeSnap?.modules ?? report.modules
   const rawEdges = activeSnap?.module_edges ?? report.module_edges
+
+  const snapAEdgeKeys = useMemo(() => {
+    const s = new Set<string>()
+    for (const [a, b, , x] of snapA?.module_edges ?? []) {
+      if ((x.kind ?? "imports") !== "imports") continue
+      s.add(`${a.replace(/^m:/, "")}>${b.replace(/^m:/, "")}`)
+    }
+    return s
+  }, [snapA])
 
   // If "Show in graph" pins a specific module, auto-drill into its owning artifact
   useEffect(() => {
@@ -356,6 +414,19 @@ function GraphViewInner({
     }
     return s
   }, [report.fix_first])
+
+  const dimFindings = useMemo(
+    () => getFindingsForDimension(report, config.activeDimension),
+    [report, config.activeDimension],
+  )
+
+  const dimFindingCounts = useMemo(() => {
+    const counts = new Map<string, number>()
+    for (const f of dimFindings) {
+      for (const m of f.modules) counts.set(m, (counts.get(m) ?? 0) + 1)
+    }
+    return counts
+  }, [dimFindings])
 
   const isArtifactLevel = hasArtifacts && selectedArtifactId === null
 
@@ -464,24 +535,62 @@ function GraphViewInner({
   }, [isArtifactLevel, fitView])
 
   // ---- Level 2: Component graph data (drilled into an artifact or __all__) ----
-  const { filteredModules, pool } = useMemo(() => {
-    if (isArtifactLevel) return { filteredModules: [] as typeof rawModules, pool: [] as RawEdge[] }
+  const { filteredModules, pool, hiddenHealthyCount } = useMemo(() => {
+    if (isArtifactLevel) {
+      return { filteredModules: [] as typeof rawModules, pool: [] as RawEdge[], hiddenHealthyCount: 0 }
+    }
     let baseMods =
       selectedArtifactId && selectedArtifactId !== "__all__"
         ? rawModules.filter((m) => m.deployable_unit === selectedArtifactId)
         : rawModules
     if (config.cycleOnly) baseMods = baseMods.filter((m) => m.in_largest_scc)
-    const modSet = new Set(baseMods.map((m) => m.name))
+    const baseModSet = new Set(baseMods.map((m) => m.name))
 
-    const edgePool = allEdges
-      .filter((e) => modSet.has(e.a) && modSet.has(e.b) && e.w >= config.minEdgeWeight)
+    const baseEdgePool = allEdges
+      .filter((e) => baseModSet.has(e.a) && baseModSet.has(e.b) && e.w >= config.minEdgeWeight)
       .sort((x, y) => y.w - x.w || x.a.localeCompare(y.a))
 
-    const connected = new Set(edgePool.flatMap((e) => [e.a, e.b]))
-    const finalMods = config.hideIsolated ? baseMods.filter((m) => connected.has(m.name)) : baseMods
+    // Hide all clean/healthy nodes by default; toggleable to show the full graph including clean nodes.
+    let focusedMods = baseMods
+    let hiddenCount = 0
+    const problemSet = new Set<string>()
+    for (const m of baseMods) {
+      const hasWarning =
+        config.activeDimension === "coupling"
+          ? fixFirstModules.has(m.name) || m.in_largest_scc || m.boundary_breaks_in > 0
+          : (dimFindingCounts.get(m.name) ?? 0) > 0
+      if (hasWarning) problemSet.add(m.name)
+    }
+    if (focusModule && baseModSet.has(focusModule)) problemSet.add(focusModule)
 
-    return { filteredModules: finalMods, pool: edgePool }
-  }, [isArtifactLevel, selectedArtifactId, rawModules, allEdges, config.cycleOnly, config.hideIsolated, config.minEdgeWeight])
+    const cleanCount = baseMods.length - problemSet.size
+    if (!config.showHealthyNodes && problemSet.size > 0) {
+      focusedMods = baseMods.filter((m) => problemSet.has(m.name))
+      hiddenCount = cleanCount
+    } else {
+      hiddenCount = cleanCount
+    }
+
+    const modSet = new Set(focusedMods.map((m) => m.name))
+    const edgePool = baseEdgePool.filter((e) => modSet.has(e.a) && modSet.has(e.b))
+    const connected = new Set(edgePool.flatMap((e) => [e.a, e.b]))
+    const finalMods = config.hideIsolated ? focusedMods.filter((m) => connected.has(m.name)) : focusedMods
+
+    return { filteredModules: finalMods, pool: edgePool, hiddenHealthyCount: hiddenCount }
+  }, [
+    isArtifactLevel,
+    selectedArtifactId,
+    rawModules,
+    allEdges,
+    config.cycleOnly,
+    config.hideIsolated,
+    config.minEdgeWeight,
+    config.showHealthyNodes,
+    config.activeDimension,
+    fixFirstModules,
+    dimFindingCounts,
+    focusModule,
+  ])
 
   // Run ELKjs layered layout whenever drilled-down component topology changes
   useEffect(() => {
@@ -581,16 +690,19 @@ function GraphViewInner({
           breaks: mod.boundary_breaks_in,
           inCycle: mod.in_largest_scc,
           hasFixFirst: fixFirstModules.has(mod.name),
+          dimFindingCount: dimFindingCounts.get(mod.name) ?? 0,
+          activeDimension: config.activeDimension,
         },
       })),
-    [filteredModules, positions, fixFirstModules],
+    [filteredModules, positions, fixFirstModules, dimFindingCounts, config.activeDimension],
   )
 
   const compEdges = useMemo<FlowEdge[]>(() => {
     const visibleKeys = new Set(visibleCompEdges.map((e) => `${e.a}>${e.b}`))
     return visibleCompEdges.map((e) => {
-        const stroke = "#94a3b8"
         const id = `${e.a}>${e.b}`
+        const isDiffNew = diffMode === "diff" && hasMultiSnapshots && !snapAEdgeKeys.has(id)
+        const stroke = isDiffNew ? "#f43f5e" : "#94a3b8"
         return {
           id,
           type: "floating",
@@ -600,19 +712,19 @@ function GraphViewInner({
           selectable: false,
           focusable: false,
           interactionWidth: 0,
-          label: visibleCompEdges.length <= 24 ? String(e.w) : undefined,
-          labelStyle: { fontSize: 10, fontFamily: "monospace", fill: "#64748b", fontWeight: 600 },
+          label: isDiffNew ? `+${e.w}` : visibleCompEdges.length <= 24 ? String(e.w) : undefined,
+          labelStyle: { fontSize: 10, fontFamily: "monospace", fill: isDiffNew ? "#e11d48" : "#64748b", fontWeight: 600 },
           labelBgStyle: { fill: "var(--card)", fillOpacity: 0.9 },
           labelBgPadding: [3, 2],
           style: {
             stroke,
-            strokeWidth: 1.25 + 2.25 * Math.sqrt(e.w / maxW),
-            opacity: active ? 0.9 : 0.65,
+            strokeWidth: (isDiffNew ? 2.0 : 1.25) + 2.25 * Math.sqrt(e.w / maxW),
+            opacity: active ? 0.9 : isDiffNew ? 0.9 : 0.65,
           },
           markerEnd: { type: MarkerType.ArrowClosed, color: stroke, width: 14, height: 14 },
         }
       })
-  }, [visibleCompEdges, maxW, active])
+  }, [visibleCompEdges, maxW, active, diffMode, hasMultiSnapshots, snapAEdgeKeys])
 
   const focusCtx = useMemo(() => ({ active, linked }), [active, linked])
   const selectedArtifact = artifacts.find((a) => a.id === selectedArtifactId) ?? null
@@ -627,6 +739,7 @@ function GraphViewInner({
       minEdgeWeight: DEFAULT_CONFIG.minEdgeWeight,
       cycleOnly: DEFAULT_CONFIG.cycleOnly,
       hideIsolated: DEFAULT_CONFIG.hideIsolated,
+      showHealthyNodes: DEFAULT_CONFIG.showHealthyNodes,
     })
 
   return (
@@ -679,7 +792,7 @@ function GraphViewInner({
               ) : (
                 <Popover>
                   <PopoverTrigger asChild>
-                    <Button variant="outline" size="xs" className="gap-1.5">
+                    <Button variant="outline" size="sm" className="h-7 gap-1.5 px-2.5 text-xs">
                       <SlidersHorizontal className="size-3" />
                       Filters
                       {(config.minEdgeWeight > 1 || config.cycleOnly || config.hideIsolated || config.edgeLimit !== 12) && (
@@ -754,6 +867,18 @@ function GraphViewInner({
                     </div>
                   </PopoverContent>
                 </Popover>
+              )}
+
+              {!isArtifactLevel && (
+                <Segmented
+                  label="Node visibility"
+                  value={config.showHealthyNodes ? "all" : "problems"}
+                  onChange={(v) => onConfigChange({ showHealthyNodes: v === "all" })}
+                  options={[
+                    ["problems", "Problems only"],
+                    ["all", hiddenHealthyCount > 0 ? `All (+${hiddenHealthyCount} clean)` : "All nodes"],
+                  ]}
+                />
               )}
             </div>
 
@@ -871,8 +996,12 @@ function GraphViewInner({
             config={config}
             snapshotIndex={snapshotIndex}
             onSnapshotChange={onSnapshotChange}
+            diffMode={diffMode}
+            onDiffModeChange={setDiffMode}
             onOpenConfig={onOpenConfig}
           />
+
+          {diffMode === "diff" && report.drift_diff && <DriftPanel report={report} />}
         </div>
 
         <FixFirstRail
@@ -898,6 +1027,87 @@ function GraphHeadline({ report }: { report: Report }) {
   )
 }
 
+function DriftPanel({ report }: { report: Report }) {
+  const diff = report.drift_diff
+  if (!diff) return null
+
+  const fmtDelta = (v: number, pct = false) => {
+    const sign = v > 0 ? "+" : v < 0 ? "−" : ""
+    const abs = Math.abs(v)
+    if (pct) return `${sign}${(abs * 100).toFixed(1)}%`
+    return Number.isInteger(v) ? `${sign}${fmt(abs)}` : `${sign}${abs.toFixed(2)}`
+  }
+
+  const specs: { key: string; label: string; hint: string; pct?: boolean; higherIsBetter?: boolean }[] = [
+    {
+      key: "propagation_cost",
+      label: "Propagation cost",
+      hint: "Share of modules reachable transitively from a change (lower is better).",
+      pct: true,
+    },
+    {
+      key: "modularity_q",
+      label: "Modularity Q",
+      hint: "Newman modularity comparing declared boundaries against actual dependency density (higher is better).",
+      higherIsBetter: true,
+    },
+    {
+      key: "largest_scc",
+      label: "Largest cycle",
+      hint: "Components in the largest Strongly Connected Component.",
+    },
+    {
+      key: "back_edges",
+      label: "Back-edges",
+      hint: "Upward module dependencies creating cycles.",
+    },
+    {
+      key: "boundary_breaks",
+      label: "Boundary breaks",
+      hint: "Cross-module imports bypassing public API packages.",
+    },
+    {
+      key: "sdp_violations",
+      label: "SDP violations",
+      hint: "Edges where a stable module depends on a more volatile one.",
+    },
+  ]
+
+  const stats: Stat[] = specs.flatMap((s): Stat[] => {
+    const d = diff.kpis[s.key]
+    if (!d) return []
+    const bad = s.higherIsBetter ? d.delta < 0 : d.delta > 0
+    const good = s.higherIsBetter ? d.delta > 0 : d.delta < 0
+    const fmtVal = (v: number) => (s.pct ? `${(v * 100).toFixed(1)}%` : Number.isInteger(v) ? fmt(v) : v.toFixed(2))
+    return [
+      {
+        label: s.label,
+        value: fmtDelta(d.delta, s.pct),
+        sub: `${fmtVal(d.s0)} → ${fmtVal(d.s1)}`,
+        tone: bad ? "danger" : good ? "good" : undefined,
+        hint: s.hint,
+      },
+    ]
+  })
+
+  return (
+    <Card className="flex flex-col gap-4 p-5">
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <SubHeading>Architectural drift</SubHeading>
+        <span className="font-mono text-xs text-muted-foreground">
+          {diff.s0.committed_at.slice(0, 10)} → {diff.s1.committed_at.slice(0, 10)}
+        </span>
+      </div>
+      <StatStrip stats={stats} size="md" />
+      {report.drift_report?.summary && (
+        <p className="border-t border-border pt-3 text-sm leading-relaxed text-muted-foreground">
+          {report.drift_report.summary}
+        </p>
+      )}
+    </Card>
+  )
+}
+
 function FixFirstRail({
   report,
   config,
@@ -912,38 +1122,84 @@ function FixFirstRail({
   onHoverModule: (module: string | null) => void
 }) {
   const fixFirst = report.fix_first
-  const useRubric = Array.isArray(fixFirst) && fixFirst.length > 0
+  const useRubric = config.activeDimension === "coupling" && Array.isArray(fixFirst) && fixFirst.length > 0
 
   if (!useRubric) {
-    const top = report.findings.slice(0, 6)
-    if (top.length === 0) return null
+    const dimList = getFindingsForDimension(report, config.activeDimension)
+    const top = dimList.slice(0, 8)
+    const heading =
+      config.activeDimension === "change_risk"
+        ? "Change hotspots"
+        : config.activeDimension === "code_smells"
+          ? "Code smells & cohesion"
+          : config.activeDimension === "hidden_coupling"
+            ? "Hidden coupling (co-change)"
+            : "Top candidates"
     return (
       <aside className="flex min-w-0 flex-col gap-3 xl:sticky xl:top-20 xl:self-start" aria-labelledby="top-findings-heading">
-        <h2 id="top-findings-heading" className="text-sm font-semibold text-heading">
-          Top candidates
-        </h2>
-        <ol className="flex flex-col divide-y divide-border border-y border-border">
-          {top.map((f, i) => (
-            <li key={f.id}>
-              <button
-                type="button"
-                onClick={() => onOpenFinding(f.entity.module, f.id)}
-                onMouseEnter={() => onHoverModule(f.entity.module)}
-                onMouseLeave={() => onHoverModule(null)}
-                className="group grid w-full grid-cols-[1.75rem_minmax(0,1fr)] gap-x-2 py-3 text-left transition-colors hover:bg-muted/50"
-              >
-                <span className="pt-0.5 font-mono text-xs font-semibold text-heading tabular-nums">#{f.rank ?? i + 1}</span>
-                <span className="flex min-w-0 flex-col gap-0.5">
-                  <span className="flex items-baseline justify-between gap-2">
-                    <span className="truncate font-semibold text-foreground group-hover:text-link">{f.entity.name}</span>
-                    <ArrowRight className="size-3.5 shrink-0 self-center text-muted-foreground transition-transform group-hover:translate-x-0.5 group-hover:text-link" />
+        <div className="flex min-h-7 items-center justify-between gap-2">
+          <div className="flex min-w-0 items-center gap-1.5">
+            <h2 id="top-findings-heading" className="truncate text-sm font-semibold text-heading">
+              {heading}
+            </h2>
+            <span className="font-mono text-xs text-muted-foreground">{dimList.length}</span>
+          </div>
+          <DimensionSelect
+            size="sm"
+            value={config.activeDimension}
+            onChange={(activeDimension) => onConfigChange({ activeDimension })}
+            className="shrink-0"
+          />
+        </div>
+        {top.length === 0 ? (
+          <p className="rounded-lg border border-dashed border-border p-4 text-xs text-muted-foreground">
+            No ranked findings for this dimension.
+          </p>
+        ) : (
+          <ol className="flex flex-col divide-y divide-border border-y border-border">
+            {top.map((f, i) => (
+              <li key={f.id}>
+                <button
+                  type="button"
+                  onClick={() => onOpenFinding(f.entity.module, f.id)}
+                  onMouseEnter={() => onHoverModule(f.entity.module)}
+                  onMouseLeave={() => onHoverModule(null)}
+                  className="group grid w-full grid-cols-[1.75rem_minmax(0,1fr)] gap-x-2 py-3 text-left transition-colors hover:bg-muted/50"
+                >
+                  <span className="pt-0.5 font-mono text-xs font-semibold text-heading tabular-nums">#{f.rank ?? i + 1}</span>
+                  <span className="flex min-w-0 flex-col gap-0.5">
+                    <span className="flex items-baseline justify-between gap-2">
+                      <span className="truncate font-semibold text-foreground group-hover:text-link">{f.entity.name}</span>
+                      <ArrowRight className="size-3.5 shrink-0 self-center text-muted-foreground transition-transform group-hover:translate-x-0.5 group-hover:text-link" />
+                    </span>
+                    <span className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
+                      <span>in {f.entity.module}</span>
+                      {f.score !== undefined && <span className="font-mono text-[11px]">{f.score.toFixed(2)}</span>}
+                      {f.rubric && (
+                        <Badge
+                          variant="outline"
+                          className={cn(
+                            "h-4 px-1.5 font-mono text-[10px]",
+                            f.rubric.justified_hub
+                              ? "border-emerald-600/30 text-emerald-700 dark:text-emerald-300"
+                              : f.rubric.severity === "HIGH"
+                                ? "border-rose-500/30 bg-rose-500/10 text-rose-700 dark:text-rose-300"
+                                : "border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-300",
+                          )}
+                        >
+                          {f.rubric.justified_hub ? "HUB" : f.rubric.severity}
+                        </Badge>
+                      )}
+                    </span>
+                    {f.facts[0] && (
+                      <span className="line-clamp-1 text-[11px] text-muted-foreground">{f.facts[0].label}</span>
+                    )}
                   </span>
-                  <span className="text-xs text-muted-foreground">in {f.entity.module}</span>
-                </span>
-              </button>
-            </li>
-          ))}
-        </ol>
+                </button>
+              </li>
+            ))}
+          </ol>
+        )}
       </aside>
     )
   }
@@ -953,14 +1209,22 @@ function FixFirstRail({
 
   return (
     <aside className="flex min-w-0 flex-col gap-3 xl:sticky xl:top-20 xl:self-start" aria-labelledby="fix-first-heading">
-      <div className="flex items-center gap-1.5">
-        <h2 id="fix-first-heading" className="text-sm font-semibold text-heading">
-          Fix first
-        </h2>
-        <InfoTip title="Fix First (ADR 0017)">
-          Top deterministic Stage 5 candidates evaluated against the 6-check atomic rubric. Justified hubs (H3) with 0
-          structural failures are hidden by default.
-        </InfoTip>
+      <div className="flex min-h-7 items-center justify-between gap-2">
+        <div className="flex items-center gap-1.5">
+          <h2 id="fix-first-heading" className="text-sm font-semibold text-heading">
+            Fix first
+          </h2>
+          <InfoTip title="Fix First (ADR 0017)">
+            Top deterministic Stage 5 candidates evaluated against the 6-check atomic rubric. Justified hubs (H3) with 0
+            structural failures are hidden by default.
+          </InfoTip>
+        </div>
+        <DimensionSelect
+          size="sm"
+          value={config.activeDimension}
+          onChange={(activeDimension) => onConfigChange({ activeDimension })}
+          className="shrink-0"
+        />
       </div>
 
       <ol className="flex flex-col divide-y divide-border border-y border-border">
@@ -970,7 +1234,10 @@ function FixFirstRail({
             <li key={item.finding_id}>
               <button
                 type="button"
-                onClick={() => onOpenFinding(item.module, item.finding_id)}
+                onClick={() => {
+                  onConfigChange({ activeDimension: item.dimension })
+                  onOpenFinding(item.module, item.finding_id)
+                }}
                 onMouseEnter={() => onHoverModule(item.module)}
                 onMouseLeave={() => onHoverModule(null)}
                 onFocus={() => onHoverModule(item.module)}

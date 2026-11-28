@@ -48,10 +48,11 @@ def test_report_contract(tmp_path):
     assert "components" in r and "units" in r                 # forward-compatible hooks
 
 
-def test_mock_ranking_is_marked(tmp_path):
+def test_deterministic_ranking_metadata(tmp_path):
     _, r = _report(tmp_path)
-    assert r["ranking"]["mock"] is True and "ADR 0009" in r["ranking"]["note"]
-    assert all(f["mock"] is True for f in r["findings"])
+    assert r["ranking"]["mock"] is False
+    assert r["ranking"]["method"] == "deterministic_multi_dimension"
+    assert all(f["mock"] is False for f in r["findings"])
     scores = [f["score"] for f in r["findings"]]
     assert scores == sorted(scores, reverse=True)
 
@@ -69,3 +70,269 @@ def test_foundation_is_declared_modules(tmp_path):
     java = {m["name"] for m in a["modules"]}
     assert java <= {m["name"] for m in r["modules"]}   # every declared Java module is a map node
     assert r["counts"]["boundary_breaks"] == a["counts"]["boundary_breaks"]   # nothing absorbed
+
+
+def test_dimension_rankings_structure_and_determinism(tmp_path):
+    a, r = _report(tmp_path)
+    dr = r["dimension_rankings"]
+    assert set(dr) == {"coupling", "change_risk", "code_smells", "hidden_coupling"}
+    for dim, items in dr.items():
+        assert [f["rank"] for f in items] == list(range(1, len(items) + 1))
+        keys = [(-f["score"], f["entity"]["id"]) for f in items]
+        assert keys == sorted(keys), f"{dim} not sorted by (-score, entity_id)"
+        for f in items:
+            assert f["dimension"] == dim
+            assert round(f["score"], 4) == f["score"]
+            assert FINDING <= set(f)
+    assert dr["coupling"], "coupling ranking must contain planted coupling flaws"
+
+
+def test_change_risk_activity_floor_and_code_smells_lcom4():
+    from faultline.report import dimension_rankings
+
+    analysis = {
+        "repo": {"name": "demo", "sha": "abc", "committed_at": "2025-01-01T00:00:00Z", "github": None},
+        "modules": [{"id": "m:core", "name": "core", "classes": 3, "loc": 500}],
+        "module_edges": [],
+        "fact_dimensions": {"churn": "change_risk", "complexity": "change_risk"},
+        "entities": {
+            "c:LowChurn": {
+                "kind": "class", "name": "LowChurn", "module": "core", "file": "src/LowChurn.java",
+                "loc": 80, "data_class": False, "worst_fn": None,
+                "facts": {"churn": 2.5}, "evidence": {"churn": [{"commits": 2, "fix_commits": 1, "weighted": 10.0}]},
+                "modules": ["core"],
+            },
+            "c:HighChurn": {
+                "kind": "class", "name": "HighChurn", "module": "core", "file": "src/HighChurn.java",
+                "loc": 200, "data_class": False, "worst_fn": {"name": "run", "ccn": 14, "start": 10, "end": 80},
+                "facts": {"churn": 3.0, "complexity": 25},
+                "evidence": {"churn": [{"commits": 5, "fix_commits": 3, "weighted": 20.0}], "complexity": []},
+                "modules": ["core"],
+            },
+        },
+        "facts_extra": {
+            "lcom4": {"c:HighChurn": {"components": 3, "method_count": 6, "groups": [["a", "b"], ["c", "d"], ["e", "f"]]}},
+            "lcom4_ts": {},
+        },
+        "lens": {"per_artifact": []},
+    }
+    dr = dimension_rankings(analysis)
+    cr_ids = [f["entity"]["id"] for f in dr["change_risk"]]
+    assert "c:HighChurn" in cr_ids
+    assert "c:LowChurn" not in cr_ids, "churn with commits < 3 must be filtered by activity floor"
+    smell_ids = [f["entity"]["id"] for f in dr["code_smells"]]
+    assert smell_ids == ["c:HighChurn"]
+    fact_ids = {x["id"] for x in dr["code_smells"][0]["facts"]}
+    assert {"lcom4", "worst_fn_ccn", "loc"} <= fact_ids
+
+
+def test_stratified_candidates_filters_cap_and_backfill():
+    from faultline.report import build_candidates
+
+    entities = {}
+    # 5 coupling candidates in modA (diversity cap must limit modA to 2) + 3 in modB + 2 in modC
+    for i in range(5):
+        entities[f"c:A{i}"] = {
+            "kind": "class", "name": f"A{i}", "module": "modA", "file": f"src/A{i}.java",
+            "loc": 100, "data_class": False, "type_kind": "class", "worst_fn": None,
+            "facts": {"boundary_breaks_out": 10 - i, "back_edge_imports": 5},
+            "evidence": {"boundary_breaks_out": [], "back_edge_imports": []},
+            "modules": ["modA"],
+        }
+    for i in range(3):
+        entities[f"c:B{i}"] = {
+            "kind": "class", "name": f"B{i}", "module": "modB", "file": f"src/B{i}.java",
+            "loc": 120, "data_class": False, "type_kind": "class", "worst_fn": None,
+            "facts": {"boundary_breaks_out": 8 - i, "back_edge_imports": 3},
+            "evidence": {"boundary_breaks_out": [], "back_edge_imports": []},
+            "modules": ["modB"],
+        }
+    # 4 change_risk candidates across modC and modD
+    for mod, prefix in (("modC", "C"), ("modD", "D")):
+        for i in range(2):
+            entities[f"c:{prefix}{i}"] = {
+                "kind": "class", "name": f"{prefix}{i}", "module": mod, "file": f"src/{prefix}{i}.java",
+                "loc": 150, "data_class": False, "type_kind": "class",
+                "worst_fn": {"name": "doWork", "ccn": 20 - i, "start": 10, "end": 70},
+                "facts": {"churn": 3.5 - i * 0.2, "complexity": 40 - i * 5},
+                "evidence": {"churn": [{"commits": 6, "fix_commits": 2, "weighted": 25.0}], "complexity": []},
+                "modules": [mod],
+            }
+    # Noise candidates that MUST be pre-filtered out
+    entities["c:Tiny"] = {
+        "kind": "class", "name": "Tiny", "module": "modE", "file": "src/Tiny.java",
+        "loc": 12, "data_class": False, "type_kind": "class", "worst_fn": None,
+        "facts": {"boundary_breaks_out": 99}, "evidence": {}, "modules": ["modE"],
+    }
+    entities["c:Dto"] = {
+        "kind": "class", "name": "Dto", "module": "modE", "file": "src/Dto.java",
+        "loc": 200, "data_class": True, "type_kind": "class", "worst_fn": None,
+        "facts": {"boundary_breaks_out": 99}, "evidence": {}, "modules": ["modE"],
+    }
+    entities["c:Barrel"] = {
+        "kind": "ts_file", "name": "index", "module": "modE", "file": "src/index.ts",
+        "loc": 100, "data_class": False, "type_kind": "file", "worst_fn": None,
+        "facts": {"boundary_breaks_out": 99}, "evidence": {}, "modules": ["modE"],
+    }
+    entities["c:Gen"] = {
+        "kind": "class", "name": "Gen", "module": "modE", "file": "src/Gen.java",
+        "loc": 100, "generated": True, "data_class": False, "type_kind": "class", "worst_fn": None,
+        "facts": {"boundary_breaks_out": 99}, "evidence": {}, "modules": ["modE"],
+    }
+
+    analysis = {
+        "repo": {"name": "demo", "sha": "abc", "committed_at": "2025-01-01T00:00:00Z", "github": None},
+        "modules": [{"id": f"m:{m}", "name": m, "classes": 5, "loc": 500} for m in ("modA", "modB", "modC", "modD", "modE")],
+        "module_edges": [],
+        "fact_dimensions": {"boundary_breaks_out": "coupling", "back_edge_imports": "coupling",
+                            "churn": "change_risk", "complexity": "change_risk"},
+        "entities": entities,
+        "facts_extra": {"lcom4": {}, "lcom4_ts": {}},
+        "lens": {"per_artifact": []},
+    }
+    cands = build_candidates(analysis, worktree=None, top_n=8)
+    assert len(cands) == 8
+    ids = {c["entity"]["id"] for c in cands}
+    assert not (ids & {"c:Tiny", "c:Dto", "c:Barrel", "c:Gen"})
+    dims = [c["dimension"] for c in cands]
+    assert dims.count("coupling") == 4 and dims.count("change_risk") == 4
+    from collections import Counter
+    mod_counts = Counter(c["entity"]["module"] for c in cands)
+    assert all(cnt <= 2 for cnt in mod_counts.values()), f"diversity cap violated: {mod_counts}"
+    assert [c["stage5_rank"] for c in cands] == list(range(1, 9))
+    # Reproducibility check
+    assert cands == build_candidates(analysis, worktree=None, top_n=8)
+
+
+def test_list_runs_returns_status_led_fields(tmp_path, monkeypatch):
+    import json
+    from faultline import web
+
+    monkeypatch.setattr(web, "OUT", tmp_path)
+    ok_dir = tmp_path / "artemis" / "1111111111222222"
+    ok_dir.mkdir(parents=True)
+    (ok_dir / "report.json").write_text(json.dumps({
+        "repo": {"name": "artemis", "sha": "1111111111222222", "committed_at": "2026-01-01T00:00:00Z"},
+        "window": {"from": "2025-01-01", "to": "2026-01-01"},
+        "receipt": {"llm_backend": "stub", "judged": 8, "parse_coverage": {"files": 10, "files_ok": 1.0}},
+    }))
+    (ok_dir / "run.json").write_text(json.dumps({"status": "ok", "status_note": "All checks passed"}))
+
+    err_dir = tmp_path / "nextcloud" / "deadbeef00001111"
+    err_dir.mkdir(parents=True)
+    (err_dir / "run.json").write_text(json.dumps({"status": "error", "error": "clone timeout"}))
+
+    s0_dir = tmp_path / "artemis" / "93eba08f05301111"
+    s0_dir.mkdir(parents=True)
+    (s0_dir / "run.json").write_text(json.dumps({"static_runtime_s": 12.0, "snapshot": "S0"}))
+    (s0_dir / "analysis.json").write_text("{}")
+
+    runs = {r["repo"]: r for r in web._list_runs()}
+    assert len(runs) == 2
+    assert runs["artemis"]["status"] == "ok"
+    assert runs["artemis"]["status_note"] == "All checks passed"
+    assert runs["nextcloud"]["status"] == "error"
+    assert "clone timeout" in runs["nextcloud"]["status_note"]
+
+
+def test_diff_analyses_and_drift_judge_and_determinism(tmp_path, monkeypatch):
+    from faultline import explain, report
+
+    monkeypatch.setenv("FAULTLINE_LLM", "stub")
+    fx0 = make_fixture(tmp_path / "r0", mutants=())
+    fx1 = make_fixture(tmp_path / "r1", mutants=("boundary_break", "new_cycle"))
+    w = repos.load_weights()
+    a0 = analyze_snapshot(CONFIG, w, fx0["worktree"], fx0["git_dir"], fx0["sha"], fx0["committed_at"])
+    a1 = analyze_snapshot(CONFIG, w, fx1["worktree"], fx1["git_dir"], fx1["sha"], fx1["committed_at"])
+    # Verify byte-identical determinism of analyze_snapshot after touching analyze.py
+    a1_repeat = analyze_snapshot(CONFIG, w, fx1["worktree"], fx1["git_dir"], fx1["sha"], fx1["committed_at"])
+    assert jsonio.dumps(a1) == jsonio.dumps(a1_repeat)
+
+    diff = report.diff_analyses(a0, a1)
+    assert diff["D1_NEW_CYCLES_INTRODUCED"]["triggered"] is True
+    assert diff["D2_CROSS_MODULE_EROSION"]["triggered"] is True
+    assert diff["kpis"]["boundary_breaks"]["delta"] > 0
+
+    rep = explain.build_explained_report(a1, "sha1", {"static_runtime_s": 0.2}, fx1["worktree"],
+                                         top_n=4, weights=w, s0_analysis=a0)
+    assert rep["drift_report"] is not None
+    assert rep["drift_report"]["checks"]["D1_NEW_CYCLES_INTRODUCED"]["verdict"] == "true"
+    assert len(rep["snapshots"]) == 2
+    assert isinstance(rep["monthly_churn"], list)
+
+
+def test_co_change_hidden_coupling_and_custom_url_validation():
+    import pytest
+    from faultline import gitlog, repos
+    from faultline.report import dimension_rankings
+
+    commits = [
+        {"sha": f"s{i}", "merge": False, "subject": "feat", "entries": [
+            {"added": 5, "deleted": 1, "binary": False, "old": None, "path": "src/a.java"},
+            {"added": 3, "deleted": 0, "binary": False, "old": None, "path": "src/b.java"},
+        ]}
+        for i in range(6)
+    ] + [
+        # Merge commit must be ignored
+        {"sha": "m1", "merge": True, "subject": "merge", "entries": [
+            {"added": 1, "deleted": 0, "binary": False, "old": None, "path": "src/a.java"},
+            {"added": 1, "deleted": 0, "binary": False, "old": None, "path": "src/c.java"},
+        ]},
+    ]
+    f2m = {"src/a.java": "modA", "src/b.java": "modB", "src/c.java": "modC"}
+    # Pair (modA, modB) has no static edge -> must be reported
+    pairs = gitlog.co_change(commits, f2m, static_pairs=set())
+    assert len(pairs) == 1 and pairs[0]["pair"] == ["modA", "modB"] and pairs[0]["jaccard"] == 1.0
+    # If static edge exists, must be excluded
+    assert gitlog.co_change(commits, f2m, static_pairs={("modA", "modB")}) == []
+
+    # Hidden coupling dimension ranking
+    dr = dimension_rankings({
+        "repo": {"name": "demo", "sha": "abc", "committed_at": "2025-01-01T00:00:00Z", "github": None},
+        "modules": [{"id": "m:modA", "name": "modA", "classes": 1, "loc": 50},
+                    {"id": "m:modB", "name": "modB", "classes": 1, "loc": 50}],
+        "module_edges": [], "fact_dimensions": {}, "entities": {},
+        "facts_extra": {"lcom4": {}, "lcom4_ts": {}, "co_change": pairs}, "lens": {"per_artifact": []},
+    })
+    assert len(dr["hidden_coupling"]) == 1
+    assert dr["hidden_coupling"][0]["entity"]["name"] == "modA ↔ modB"
+
+    # Strict custom URL validation
+    assert repos.validate_custom_url("https://github.com/org/repo.git") == "https://github.com/org/repo.git"
+    for bad in ("file:///etc/passwd", "http://github.com/a/b", "-u=evil", "https://localhost/a/b", "https://github.com/a/../b"):
+        with pytest.raises(ValueError):
+            repos.validate_custom_url(bad)
+
+
+def test_lazy_on_demand_judge_persists_rubric_without_touching_analysis(tmp_path, monkeypatch):
+    from faultline import web
+
+    monkeypatch.setenv("FAULTLINE_LLM", "stub")
+    monkeypatch.setattr(web, "OUT", tmp_path / "out")
+    fx = make_fixture(tmp_path / "repo", mutants=("boundary_break", "new_cycle"))
+    monkeypatch.setattr(repos, "worktree", lambda _r, _s: fx["worktree"])
+
+    w = repos.load_weights()
+    a = analyze_snapshot(CONFIG, w, fx["worktree"], fx["git_dir"], fx["sha"], fx["committed_at"])
+    out_dir = web.OUT / CONFIG["name"] / fx["sha"]
+    out_dir.mkdir(parents=True)
+    a_sha = jsonio.write(out_dir / "analysis.json", a)
+    rep = build_report(a, a_sha, {"static_runtime_s": 0.1}, fx["worktree"])
+    jsonio.write(out_dir / "report.json", rep)
+
+    target = next(f for f in rep["findings"] if f["entity"].get("file"))
+    assert target.get("rubric") is None
+    res = web._judge_finding_on_demand(
+        {"repo": CONFIG["name"], "sha": fx["sha"], "finding_id": target["id"]},
+        out_dir / "site",
+    )
+    assert res["ok"] is True
+    assert res["rubric"]["severity"] in ("HIGH", "MEDIUM", "LOW")
+    # analysis.json must stay byte-identical
+    assert jsonio.sha256_file(out_dir / "analysis.json") == a_sha
+    # Second call returns cached rubric directly from report.json
+    res2 = web._judge_finding_on_demand(
+        {"repo": CONFIG["name"], "sha": fx["sha"], "finding_id": target["id"]},
+        out_dir / "site",
+    )
+    assert res2["cached"] is True and res2["rubric"] == res["rubric"]

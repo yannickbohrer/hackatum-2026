@@ -1,7 +1,7 @@
 // Shape of report.json (faultline.report/2) with forward-compatible optional fields
 // for upcoming system-component clustering and multi-snapshot timelines.
 
-export type Dimension = "coupling" | "change_risk"
+export type Dimension = "coupling" | "change_risk" | "code_smells" | "hidden_coupling"
 
 export interface Fact {
   id: string
@@ -180,6 +180,37 @@ export type ModuleEdge = [
   { back_edge: boolean; breaks: number; sdp_violation?: boolean; flags?: string[]; kind?: "imports" | "rest" },
 ]
 
+export interface MonthlyChurnPoint {
+  month: string
+  commits: number
+  lines: number
+}
+
+export interface KpiDelta {
+  s0: number
+  s1: number
+  delta: number
+}
+
+export interface DriftDiff {
+  s0: { sha: string; committed_at: string }
+  s1: { sha: string; committed_at: string }
+  kpis: Record<string, KpiDelta>
+  D1_NEW_CYCLES_INTRODUCED: { largest_scc_delta: number; back_edges_delta: number; new_modules_in_largest_scc: string[]; new_back_edges: [string, string][]; triggered: boolean }
+  D2_CROSS_MODULE_EROSION: { boundary_breaks_delta: number; sdp_violations_delta: number; top_eroded_modules: { module: string; delta: number }[]; triggered: boolean }
+  D3_CONCENTRATED_HOTSPOT_GROWTH: { top_growing_hotspots: { entity_id: string; name: string; module: string; churn_delta: number; complexity_delta: number }[]; triggered: boolean }
+}
+
+export interface DriftReport {
+  s0: { sha: string; committed_at: string }
+  s1: { sha: string; committed_at: string }
+  kpis: Record<string, KpiDelta>
+  checks: Record<string, { verdict: "true" | "false" | "abstain"; explanation: string; triggered: boolean }>
+  summary: string
+  model: string
+  drift_version: string
+}
+
 export interface Snapshot {
   id: string
   label: string
@@ -237,9 +268,13 @@ export interface Report {
   dsm: { order: string[] }
   campaigns: Campaign[]
   findings: Finding[]
+  /** Deterministic multi-dimension rankings (Phase 1: coupling, change_risk, code_smells) */
+  dimension_rankings?: Partial<Record<Dimension, Finding[]>>
   /** ADR 0017 Fix-First judged candidates (ordered by deterministic stage5_rank) */
   fix_first?: FixFirstItem[]
-  drift_report?: unknown | null
+  monthly_churn?: MonthlyChurnPoint[]
+  drift_diff?: DriftDiff | null
+  drift_report?: DriftReport | null
   snapshots?: Snapshot[]
   foundation?: "declared_modules"
   /** non-trivial cycles of the module map, one list of module ids each (ADR 0018) */
@@ -380,6 +415,7 @@ export type TimelineMode = "date_range" | "commits"
 export interface UiConfig {
   // Analysis target & timeline
   repo: string
+  customRepoUrl?: string
   timelineMode: TimelineMode
   startDate: string // YYYY-MM-DD
   endDate: string // YYYY-MM-DD
@@ -391,7 +427,9 @@ export interface UiConfig {
   minEdgeWeight: number
   cycleOnly: boolean
   hideIsolated: boolean
+  showHealthyNodes: boolean
   artifactFilter: ArtifactFilter
+  activeDimension: Dimension
   dimensionFilter: "all" | Dimension
   showDismissedHubs: boolean
 }

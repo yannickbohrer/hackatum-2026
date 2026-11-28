@@ -64,7 +64,7 @@ def cmd_report(a):
     snap = repos.snapshot(a.repo, a.snapshot)
     path = write_report(out_dir(a.repo, snap["sha"]), snap["worktree"], repos.load_weights())
     rep = json.loads(path.read_text())
-    print(f"report {a.repo}@{snap['sha'][:10]}: {len(rep['findings'])} findings (MOCK ranking), "
+    print(f"report {a.repo}@{snap['sha'][:10]}: {len(rep['findings'])} findings, "
           f"{len(rep['modules'])} modules")
     print(f"  {path}")
 

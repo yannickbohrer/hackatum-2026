@@ -17,7 +17,8 @@ from pathlib import Path
 
 from . import jsonio, llm, report
 
-RUBRIC_VERSION = "rubric/1"
+RUBRIC_VERSION = "rubric/2"
+ACTION_VERSION = "action/1"
 
 CHECK_IDS = [
     "H3_JUSTIFIED_HUB",
@@ -85,13 +86,22 @@ _CHECK_SCHEMA = {
     },
 }
 
-# Anti-halo ordering across checks: H3_JUSTIFIED_HUB FIRST, then C1-C3, H1-H2, then recommended_action
+# Anti-halo ordering across checks: H3_JUSTIFIED_HUB FIRST, then C1-C3, H1-H2.
+# Recommended action is generated lazily on demand when a user opens a finding.
 RUBRIC_SCHEMA = {
     "type": "object",
     "additionalProperties": False,
-    "required": [*CHECK_IDS, "recommended_action"],
+    "required": [*CHECK_IDS],
     "properties": {
         **{cid: _CHECK_SCHEMA for cid in CHECK_IDS},
+    },
+}
+
+ACTION_SCHEMA = {
+    "type": "object",
+    "additionalProperties": False,
+    "required": ["recommended_action"],
+    "properties": {
         "recommended_action": {"type": "string"},
     },
 }
@@ -106,7 +116,6 @@ STRICT RULES:
 3. Every check with verdict "true" MUST include at least one citation `{{"file": "{file_path}", "start_line": <int>, "end_line": <int>}}` whose `[start_line, end_line]` falls strictly inside one of the `allowed_ranges` shown below. Never cite omitted lines or other files.
 4. If the slice does not show enough code to decide a check confidently, set its verdict to "abstain".
 5. Keep reasoning concise (1-2 sentences) and grounded ONLY in the Structural Context Card and the shown lines.
-6. `recommended_action`: one concrete, actionable refactoring sentence referencing specific lines from `allowed_ranges` (or why no refactor is needed if H3_JUSTIFIED_HUB is true and all structural checks are false/abstain).
 
 CHECKS:
 - H3_JUSTIFIED_HUB: Is this file's high coupling architecturally justified (pure façade, central router, DI registry, or stateless utility)?
@@ -125,6 +134,19 @@ STRUCTURAL_CONTEXT_CARD:
 CODE_SLICE ({file_path}):
 {slice_text}
 {retry_note}"""
+
+ACTION_PROMPT = """You are a senior software architect writing ONE concrete, actionable refactoring recommendation for `{file_path}` in {repo}.
+Ground your recommendation strictly in the verified rubric findings and code slice below, referencing exact line numbers from `allowed_ranges`.
+Keep it to 1-2 clear, specific sentences.
+
+VERIFIED_FINDINGS:
+{findings_json}
+
+ALLOWED_RANGES (1-based inclusive):
+{allowed_ranges}
+
+CODE_SLICE ({file_path}):
+{slice_text}"""
 
 
 def _in_allowed(start: int, end: int, allowed_ranges: list[list[int]]) -> bool:
@@ -234,7 +256,48 @@ def stub_rubric(payload: dict) -> dict:
     return out
 
 
-def judge_candidate(candidate: dict, repo_name: str, commit_sha: str, stats: llm.Stats) -> tuple[dict, dict]:
+def stub_action(payload: dict) -> dict:
+    if payload.get("justified_hub"):
+        return {"recommended_action": "No refactor needed; keep as a justified shared hub."}
+    failed = payload.get("failed_checks") or []
+    if failed:
+        titles = ", ".join(c.get("title", c.get("check_id", "")) for c in failed[:2])
+        return {"recommended_action": f"Refactor to address {titles} by isolating outgoing dependencies behind explicit module API interfaces."}
+    return {"recommended_action": "Monitor this file; no immediate structural refactoring is required."}
+
+
+def generate_recommended_action(candidate: dict, checks: list[dict], justified_hub: bool,
+                                repo_name: str, commit_sha: str, stats: llm.Stats) -> str:
+    """Lazily generate ONE grounded recommended_action when a user opens a finding (cached)."""
+    file_path = candidate["file_path"]
+    allowed_ranges = candidate["allowed_ranges"]
+    slice_text = candidate["slice_text"]
+    failed = [c for c in checks if c.get("check_id") != "H3_JUSTIFIED_HUB" and c.get("verdict") == "true"]
+    findings_summary = [
+        {"check_id": c["check_id"], "title": c.get("title", ""), "reasoning": c.get("reasoning", ""), "citations": c.get("citations", [])}
+        for c in failed
+    ]
+    payload = {
+        "commit_sha": commit_sha,
+        "file_path": file_path,
+        "justified_hub": justified_hub,
+        "failed_checks": findings_summary,
+        "allowed_ranges": allowed_ranges,
+        "slice_text": slice_text,
+    }
+    prompt = ACTION_PROMPT.format(
+        repo=repo_name,
+        file_path=file_path,
+        findings_json=json.dumps(findings_summary, indent=2, sort_keys=True),
+        allowed_ranges=json.dumps(allowed_ranges),
+        slice_text=slice_text,
+    )
+    raw, _cache_k = llm.cached_complete("judge_action", ACTION_VERSION, prompt, payload, ACTION_SCHEMA, stats, stub_action)
+    return str(raw.get("recommended_action") or "").strip()
+
+
+def judge_candidate(candidate: dict, repo_name: str, commit_sha: str, stats: llm.Stats,
+                    include_action: bool = False) -> tuple[dict, dict]:
     """Evaluate one candidate with 1 structured call + at most 1 retry on citation failure."""
     file_path = candidate["file_path"]
     allowed_ranges = candidate["allowed_ranges"]
@@ -293,7 +356,13 @@ def judge_candidate(candidate: dict, repo_name: str, commit_sha: str, stats: llm
         downgraded += 1
 
     justified_hub, failed_count, severity = compute_severity(checks)
+    checks_list = [checks[cid] for cid in CHECK_IDS]
     failed_checks = [checks[cid] for cid in STRUCTURAL_CHECKS if checks[cid]["verdict"] == "true"]
+    rec_action = (
+        generate_recommended_action(candidate, checks_list, justified_hub, repo_name, commit_sha, stats)
+        if include_action
+        else ""
+    )
 
     entry = {
         "stage5_rank": candidate["stage5_rank"],
@@ -306,9 +375,9 @@ def judge_candidate(candidate: dict, repo_name: str, commit_sha: str, stats: llm
         "severity": severity,
         "justified_hub": justified_hub,
         "failed_check_count": failed_count,
-        "checks": [checks[cid] for cid in CHECK_IDS],
+        "checks": checks_list,
         "failed_checks": failed_checks,
-        "recommended_action": str(raw.get("recommended_action") or "").strip(),
+        "recommended_action": rec_action,
         "structural_context": ctx,
         "allowed_ranges": allowed_ranges,
         "snippets": candidate["snippets"],
@@ -325,12 +394,108 @@ def judge_candidate(candidate: dict, repo_name: str, commit_sha: str, stats: llm
     return entry, meta
 
 
+DRIFT_VERSION = "drift/1"
+DRIFT_CHECKS = [
+    "D1_NEW_CYCLES_INTRODUCED",
+    "D2_CROSS_MODULE_EROSION",
+    "D3_CONCENTRATED_HOTSPOT_GROWTH",
+]
+DRIFT_SCHEMA = {
+    "type": "object",
+    "additionalProperties": False,
+    "required": [*DRIFT_CHECKS, "summary"],
+    "properties": {
+        **{
+            cid: {
+                "type": "object",
+                "additionalProperties": False,
+                "required": ["verdict", "explanation"],
+                "properties": {
+                    "verdict": {"type": "string", "enum": ["true", "false", "abstain"]},
+                    "explanation": {"type": "string"},
+                },
+            }
+            for cid in DRIFT_CHECKS
+        },
+        "summary": {"type": "string"},
+    },
+}
+DRIFT_PROMPT = """You are a grounded software architecture judge interpreting a deterministic pre-/post-March 2025 architectural diff for {repo}.
+Answer the 3 drift checks (`D1_NEW_CYCLES_INTRODUCED`, `D2_CROSS_MODULE_EROSION`, `D3_CONCENTRATED_HOTSPOT_GROWTH`) and provide a 1-2 sentence `summary`.
+STRICT RULES:
+1. Ground every claim strictly in the JSON fact packet below; do not invent modules, files, or numbers.
+2. Set verdict to "true" ONLY if the corresponding deterministic fact shows degradation/growth (`triggered: true`); otherwise "false" (or "abstain" if ambiguous).
+
+FACT_PACKET:
+{packet_json}"""
+
+
+def stub_drift(payload: dict) -> dict:
+    diff = payload["diff"]
+    out = {}
+    for cid in DRIFT_CHECKS:
+        trig = bool((diff.get(cid) or {}).get("triggered"))
+        out[cid] = {
+            "verdict": "true" if trig else "false",
+            "explanation": f"Deterministic diff {'triggered' if trig else 'did not trigger'} {cid}.",
+        }
+    k = diff.get("kpis") or {}
+    out["summary"] = (
+        f"S0→S1 delta: largest SCC {k.get('largest_scc', {}).get('delta', 0):+d}, "
+        f"back-edges {k.get('back_edges', {}).get('delta', 0):+d}, "
+        f"boundary breaks {k.get('boundary_breaks', {}).get('delta', 0):+d}."
+    )
+    return out
+
+
+def judge_drift(diff_packet: dict, repo_name: str, stats: llm.Stats) -> dict:
+    """One compact (< 3 KB) cached LLM call interpreting the deterministic S0->S1 diff, validated against facts."""
+    packet_json = json.dumps(diff_packet, sort_keys=True)
+    if len(packet_json) > 2800:
+        # Trim lists to guarantee < 3 KB payload
+        trimmed = json.loads(packet_json)
+        trimmed["D1_NEW_CYCLES_INTRODUCED"]["new_back_edges"] = trimmed["D1_NEW_CYCLES_INTRODUCED"]["new_back_edges"][:4]
+        trimmed["D2_CROSS_MODULE_EROSION"]["top_eroded_modules"] = trimmed["D2_CROSS_MODULE_EROSION"]["top_eroded_modules"][:4]
+        trimmed["D3_CONCENTRATED_HOTSPOT_GROWTH"]["top_growing_hotspots"] = trimmed["D3_CONCENTRATED_HOTSPOT_GROWTH"]["top_growing_hotspots"][:4]
+        packet_json = json.dumps(trimmed, sort_keys=True)
+    payload = {"repo": repo_name, "diff": json.loads(packet_json)}
+    prompt = DRIFT_PROMPT.format(repo=repo_name, packet_json=packet_json)
+    raw, cache_k = llm.cached_complete("judge_drift", DRIFT_VERSION, prompt, payload, DRIFT_SCHEMA, stats, stub_drift)
+
+    # Validate verdicts against deterministic `triggered` flags (never let LLM contradict deterministic facts)
+    checks = {}
+    for cid in DRIFT_CHECKS:
+        item = raw.get(cid) or {}
+        verdict = item.get("verdict", "abstain")
+        if verdict not in ("true", "false", "abstain"):
+            verdict = "abstain"
+        triggered = bool((diff_packet.get(cid) or {}).get("triggered"))
+        if verdict == "true" and not triggered:
+            verdict = "abstain"
+        checks[cid] = {
+            "verdict": verdict,
+            "explanation": str(item.get("explanation") or "").strip(),
+            "triggered": triggered,
+        }
+    return {
+        "s0": diff_packet["s0"],
+        "s1": diff_packet["s1"],
+        "kpis": diff_packet["kpis"],
+        "checks": checks,
+        "summary": str(raw.get("summary") or "").strip(),
+        "model": llm.model_id(),
+        "drift_version": DRIFT_VERSION,
+        "cache_key": cache_k,
+    }
+
+
 def build_explained_report(analysis: dict, analysis_sha256: str, run_meta: dict, worktree: Path | None,
-                           top_n: int = 8, weights: dict | None = None) -> dict:
+                           top_n: int = 8, weights: dict | None = None,
+                           s0_analysis: dict | None = None) -> dict:
     """Build report.json with deterministic facts + ADR 0017 grounded LLM rubric judgments."""
     snip = (weights or {}).get("snippets", {})
     rep = report.build_report(analysis, analysis_sha256, run_meta, worktree,
-                              snip.get("top_findings", 10), snip.get("max_lines", 150))
+                              snip.get("top_findings", 10), snip.get("max_lines", 150), s0_analysis=s0_analysis)
     candidates = report.build_candidates(analysis, worktree, top_n=top_n, max_lines=280)
     stats = llm.Stats()
     repo_name = analysis["repo"]["name"]
@@ -360,28 +525,39 @@ def build_explained_report(analysis: dict, analysis_sha256: str, run_meta: dict,
     total_downgraded = sum(m["downgraded_to_abstain"] for _, m in results)
     dismissed_hubs = sum(1 for x in fix_first if x["justified_hub"])
 
-    # Attach rubric judgment + multi-chunk snippets onto matching findings (without mutating stage5 rank/facts)
+    # Attach rubric judgment + multi-chunk snippets onto matching findings and dimension rankings
+    # (without mutating deterministic stage5 ranks or facts)
     by_fid = {x["finding_id"]: x for x in fix_first}
-    for f in rep["findings"]:
-        if f["id"] in by_fid:
-            entry = by_fid[f["id"]]
-            f["rubric"] = {
-                "severity": entry["severity"],
-                "justified_hub": entry["justified_hub"],
-                "failed_check_count": entry["failed_check_count"],
-                "checks": entry["checks"],
-                "failed_checks": entry["failed_checks"],
-                "recommended_action": entry["recommended_action"],
-                "structural_context": entry["structural_context"],
-                "allowed_ranges": entry["allowed_ranges"],
-                "model": entry["model"],
-                "rubric_version": entry["rubric_version"],
-            }
-            if entry["snippets"]:
-                f["snippets"] = entry["snippets"]
+    by_file = {x["file"]: x for x in fix_first if x.get("file")}
+
+    def _attach_rubric(items: list[dict]) -> None:
+        for f in items:
+            entry = by_fid.get(f["id"]) or by_file.get((f.get("entity") or {}).get("file"))
+            if entry is not None:
+                f["rubric"] = {
+                    "severity": entry["severity"],
+                    "justified_hub": entry["justified_hub"],
+                    "failed_check_count": entry["failed_check_count"],
+                    "checks": entry["checks"],
+                    "failed_checks": entry["failed_checks"],
+                    "recommended_action": entry["recommended_action"],
+                    "structural_context": entry["structural_context"],
+                    "allowed_ranges": entry["allowed_ranges"],
+                    "model": entry["model"],
+                    "rubric_version": entry["rubric_version"],
+                }
+                if entry["snippets"]:
+                    f["snippets"] = entry["snippets"]
+
+    _attach_rubric(rep["findings"])
+    for dim_list in (rep.get("dimension_rankings") or {}).values():
+        _attach_rubric(dim_list)
 
     rep["fix_first"] = fix_first
-    rep["drift_report"] = None
+    if rep.get("drift_diff"):
+        rep["drift_report"] = judge_drift(rep["drift_diff"], repo_name, stats)
+    else:
+        rep["drift_report"] = None
     rep["receipt"].update({
         "llm_backend": llm.backend(),
         "model": llm.model_id(),
@@ -411,7 +587,9 @@ def write_explained_report(out_dir: Path, worktree: Path | None, top_n: int = 8,
         raise SystemExit(f"{path} predates the facts-only schema; re-run `faultline analyze`")
     run_path = out_dir / "run.json"
     run_meta = json.loads(run_path.read_text()) if run_path.exists() else {}
-    rep = build_explained_report(analysis, jsonio.sha256_file(path), run_meta, worktree, top_n=top_n, weights=weights)
+    s0 = report.find_s0_analysis(out_dir, analysis)
+    rep = build_explained_report(analysis, jsonio.sha256_file(path), run_meta, worktree,
+                                 top_n=top_n, weights=weights, s0_analysis=s0)
     jsonio.write(out_dir / "report.json", rep)
     return out_dir / "report.json"
 

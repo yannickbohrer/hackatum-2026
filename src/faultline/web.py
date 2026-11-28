@@ -20,7 +20,7 @@ import time
 import urllib.parse
 from pathlib import Path
 
-from . import explain, jsonio, report as report_mod, repos
+from . import explain, jsonio, llm, report as report_mod, repos
 from .analyze import analyze_snapshot
 
 DIST = repos.PROJECT_ROOT / "web" / "dist"
@@ -32,31 +32,91 @@ def _list_runs() -> list[dict]:
     runs = []
     if not OUT.exists():
         return runs
-    for rpath in sorted(OUT.glob("*/*/report.json"), key=lambda p: p.stat().st_mtime, reverse=True):
+    run_dirs = [p for p in OUT.glob("*/*") if p.is_dir() and ((p / "report.json").exists() or (p / "run.json").exists())]
+    run_dirs.sort(key=lambda p: (p / "report.json").stat().st_mtime if (p / "report.json").exists() else (p / "run.json").stat().st_mtime, reverse=True)
+    for rdir in run_dirs:
+        rpath = rdir / "report.json"
+        mpath = rdir / "run.json"
+        run_meta: dict = {}
+        if mpath.is_file():
+            try:
+                run_meta = json.loads(mpath.read_text())
+            except Exception:
+                run_meta = {}
+        if not rpath.is_file():
+            # Only show as an error run when run.json explicitly records a failure;
+            # an analysis-only baseline snapshot (e.g. S0 analyzed for S0->S1 diff) is not an error.
+            if run_meta.get("status") != "error" and not run_meta.get("error"):
+                continue
+            repo_name = rdir.parent.name
+            sha = rdir.name
+            runs.append({
+                "id": f"{repo_name}@{sha[:10]}",
+                "repo": repo_name,
+                "sha": sha,
+                "committed_at": run_meta.get("committed_at", ""),
+                "window": None,
+                "url": None,
+                "status": "error",
+                "status_note": run_meta.get("status_note") or run_meta.get("error") or "Analysis failed",
+            })
+            continue
         try:
             data = json.loads(rpath.read_text())
             repo = data["repo"]["name"]
             sha = data["repo"]["sha"]
+            receipt = data.get("receipt") or {}
+            meta_status = run_meta.get("status")
+            status = "error" if meta_status == "error" or run_meta.get("error") else "ok"
+            findings_count = int((data.get("counts") or {}).get("findings", len(data.get("findings") or [])))
+            fix_first = [x for x in (data.get("fix_first") or []) if not x.get("justified_hub")]
+            status_note = run_meta.get("status_note") or run_meta.get("error")
+            if not status_note:
+                if findings_count == 0:
+                    status_note = "No findings"
+                elif fix_first:
+                    status_note = f"{findings_count} findings · {len(fix_first)} fix-first"
+                else:
+                    status_note = f"{findings_count} findings"
             runs.append({
                 "id": f"{repo}@{sha[:10]}",
                 "repo": repo,
                 "sha": sha,
                 "committed_at": data["repo"].get("committed_at", ""),
                 "window": data.get("window"),
-                "url": f"/api/runs/{rpath.parent.parent.name}/{rpath.parent.name}",
+                "url": f"/api/runs/{rdir.parent.name}/{rdir.name}",
+                "status": status,
+                "status_note": status_note,
+                "findings_count": findings_count,
             })
-        except Exception:
-            continue
+        except Exception as exc:
+            repo_name = rdir.parent.name
+            sha = rdir.name
+            runs.append({
+                "id": f"{repo_name}@{sha[:10]}",
+                "repo": repo_name,
+                "sha": sha,
+                "committed_at": run_meta.get("committed_at", ""),
+                "window": None,
+                "url": None,
+                "status": "error",
+                "status_note": f"Invalid report.json: {exc}",
+            })
     return runs
 
 
 def _run_analysis(payload: dict, site_dir: Path) -> tuple[dict, str | None]:
-    repo_name = str(payload.get("repo") or "").strip()
-    if not repo_name or not SAFE_SEG.match(repo_name):
-        raise ValueError("Invalid repository name")
-    cfg = repos.load_config(repo_name)
+    repo_url = str(payload.get("repo_url") or "").strip()
     weights = repos.load_weights()
-    snap = repos.snapshot(repo_name, "S1")
+    if repo_url:
+        cfg, snap = repos.fetch_custom(repo_url)
+        repo_name = cfg["name"]
+    else:
+        repo_name = str(payload.get("repo") or "").strip()
+        if not repo_name or not SAFE_SEG.match(repo_name):
+            raise ValueError("Invalid repository name")
+        cfg = repos.load_config(repo_name)
+        snap = repos.snapshot(repo_name, "S1")
 
     t0 = time.perf_counter()
     result = analyze_snapshot(cfg, weights, snap["worktree"], snap["git_dir"], snap["sha"], snap["committed_at"])
@@ -83,7 +143,113 @@ def _run_analysis(payload: dict, site_dir: Path) -> tuple[dict, str | None]:
 
     shutil.copyfile(rpath, site_dir / "report.json")
     rep = json.loads(rpath.read_text())
+    run_record = {
+        "static_runtime_s": round(runtime, 2),
+        "snapshot": "S1",
+        "status": "ok",
+        "status_note": note or f"Completed ({rep['receipt'].get('llm_backend', 'none')}, {rep['receipt'].get('judged', 0)} judged)",
+    }
+    (out_dir / "run.json").write_text(json.dumps(run_record, indent=1) + "\n")
     return {"ok": True, "id": f"{repo_name}@{snap['sha'][:10]}", "report": rep, "note": note}, note
+
+
+def _judge_finding_on_demand(payload: dict, site_dir: Path) -> dict:
+    """Lazily evaluate a single unjudged file-level finding on click (ADR 0017, cached in ~/.cache/faultline/llm)."""
+    repo_name = str(payload.get("repo") or "").strip()
+    sha = str(payload.get("sha") or "").strip()
+    finding_id = str(payload.get("finding_id") or "").strip()
+    if not repo_name or not sha or not finding_id or not SAFE_SEG.match(repo_name) or not SAFE_SEG.match(sha):
+        raise ValueError("Invalid repo, sha, or finding_id")
+
+    out_dir = OUT / repo_name / sha
+    apath = out_dir / "analysis.json"
+    rpath = out_dir / "report.json"
+    if not apath.is_file() or not rpath.is_file():
+        raise FileNotFoundError("analysis.json or report.json not found for this run")
+
+    rep = json.loads(rpath.read_text())
+    target_finding = None
+    for lst in (rep.get("findings") or [], *(rep.get("dimension_rankings") or {}).values()):
+        for f in lst:
+            if f.get("id") == finding_id:
+                target_finding = f
+                break
+        if target_finding is not None:
+            break
+    if target_finding is None:
+        raise KeyError(f"Finding {finding_id} not found")
+    existing_rubric = target_finding.get("rubric")
+    if existing_rubric and existing_rubric.get("recommended_action"):
+        return {
+            "ok": True,
+            "rubric": existing_rubric,
+            "snippets": target_finding.get("snippets") or [],
+            "cached": True,
+        }
+    if not (target_finding.get("entity") or {}).get("file"):
+        raise ValueError("On-demand evaluation is only supported for file-level findings")
+
+    analysis = json.loads(apath.read_text())
+    wt: Path | None = None
+    try:
+        wt = repos.worktree(repo_name, sha)
+    except Exception:
+        wt = None
+    cand = report_mod.build_candidate_for_finding(analysis, target_finding, wt, max_lines=280)
+    if cand is None or not cand.get("allowed_ranges"):
+        raise ValueError("Could not build an AST code slice for this finding")
+
+    stats = llm.Stats()
+    if existing_rubric:
+        # Rubric checks were already computed upfront for prioritization; lazily generate ONLY recommended_action
+        action = explain.generate_recommended_action(
+            cand,
+            existing_rubric.get("checks") or [],
+            bool(existing_rubric.get("justified_hub")),
+            repo_name,
+            sha,
+            stats,
+        )
+        rubric_obj = {**existing_rubric, "recommended_action": action}
+        snips = target_finding.get("snippets") or cand["snippets"]
+        file_path = cand["file_path"]
+        for item in rep.get("fix_first") or []:
+            if item.get("finding_id") == finding_id or (file_path and item.get("file") == file_path):
+                item["recommended_action"] = action
+    else:
+        entry, _meta = explain.judge_candidate(cand, repo_name, sha, stats, include_action=True)
+        rubric_obj = {
+            "severity": entry["severity"],
+            "justified_hub": entry["justified_hub"],
+            "failed_check_count": entry["failed_check_count"],
+            "checks": entry["checks"],
+            "failed_checks": entry["failed_checks"],
+            "recommended_action": entry["recommended_action"],
+            "structural_context": entry["structural_context"],
+            "allowed_ranges": entry["allowed_ranges"],
+            "model": entry["model"],
+            "rubric_version": entry["rubric_version"],
+        }
+        snips = entry["snippets"]
+        file_path = entry["file"]
+
+    for lst in (rep.get("findings") or [], *(rep.get("dimension_rankings") or {}).values()):
+        for f in lst:
+            if f.get("id") == finding_id or (file_path and (f.get("entity") or {}).get("file") == file_path):
+                f["rubric"] = rubric_obj
+                if snips:
+                    f["snippets"] = snips
+
+    jsonio.write(rpath, rep)
+    site_rep = site_dir / "report.json"
+    if site_rep.is_file():
+        try:
+            cur = json.loads(site_rep.read_text())
+            if (cur.get("repo") or {}).get("sha") == sha:
+                shutil.copyfile(rpath, site_rep)
+        except Exception:
+            pass
+    return {"ok": True, "rubric": rubric_obj, "snippets": snips, "cached": stats.cache_hits > 0}
 
 
 def _make_handler(site_dir: Path):
@@ -121,17 +287,20 @@ def _make_handler(site_dir: Path):
 
         def do_POST(self):
             parsed = urllib.parse.urlparse(self.path)
-            if parsed.path != "/api/analyze":
+            if parsed.path not in ("/api/analyze", "/api/judge"):
                 self._send_json(404, {"error": "Not found"})
                 return
             try:
                 length = int(self.headers.get("Content-Length", "0"))
                 raw = self.rfile.read(length) if length > 0 else b"{}"
                 payload = json.loads(raw.decode("utf-8"))
+                if parsed.path == "/api/judge":
+                    self._send_json(200, _judge_finding_on_demand(payload, site_dir))
+                    return
                 resp, _ = _run_analysis(payload, site_dir)
                 self._send_json(200, resp)
-            except KeyError as exc:
-                self._send_json(400, {"error": f"Unknown repository: {exc}"})
+            except (KeyError, ValueError, FileNotFoundError) as exc:
+                self._send_json(400, {"error": str(exc)})
             except Exception as exc:
                 self._send_json(500, {"error": str(exc)})
 

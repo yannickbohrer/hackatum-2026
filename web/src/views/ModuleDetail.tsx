@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react"
 import { ArrowLeft, ChevronDown, Network, Search } from "lucide-react"
 
+import { DimensionSelect } from "@/components/DimensionSelect"
 import { FindingDetail } from "@/components/FindingDetail"
 import { InfoTip } from "@/components/InfoTip"
 import { SubHeading } from "@/components/layout"
@@ -13,20 +14,23 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/component
 import { Input } from "@/components/ui/input"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
+import { getFindingsForDimension } from "@/lib/config"
 import { codeSpans, fmt, instabilityLabel } from "@/lib/format"
 import { cn } from "@/lib/utils"
-import type { Finding, Module, Report, UiConfig } from "@/types"
+import type { Finding, Module, Report, RubricJudgment, Snippet, UiConfig } from "@/types"
 
 interface Props {
   report: Report
   moduleName: string
   selectedFindingId: string | null
   config: UiConfig
+  onConfigChange: (patch: Partial<UiConfig>) => void
   backLabel: string
   onBack: () => void
   onSelectModule: (name: string) => void
   onSelectFinding: (id: string) => void
   onShowInGraph: (module: string) => void
+  onRubricLoaded?: (findingId: string, filePath: string | null, rubric: RubricJudgment, snippets: Snippet[]) => void
 }
 
 interface Conn {
@@ -42,11 +46,13 @@ export function ModuleDetail({
   moduleName,
   selectedFindingId,
   config,
+  onConfigChange,
   backLabel,
   onBack,
   onSelectModule,
   onSelectFinding,
   onShowInGraph,
+  onRubricLoaded,
 }: Props) {
   const mod: Module | undefined = report.modules.find((m) => m.name === moduleName)
 
@@ -85,11 +91,8 @@ export function ModuleDetail({
   const cycleSize = useMemo(() => report.modules.filter((m) => m.in_largest_scc).length, [report.modules])
 
   const moduleFindings = useMemo(
-    () =>
-      report.findings
-        .filter((f) => f.modules.includes(moduleName))
-        .filter((f) => config.dimensionFilter === "all" || f.dimension === config.dimensionFilter),
-    [report.findings, moduleName, config.dimensionFilter],
+    () => getFindingsForDimension(report, config.activeDimension).filter((f) => f.modules.includes(moduleName)),
+    [report, moduleName, config.activeDimension],
   )
 
   const filteredFindings = useMemo(() => {
@@ -110,8 +113,33 @@ export function ModuleDetail({
     )
   }
 
+  const allReportFindings = useMemo(() => {
+    const seen = new Set<string>()
+    const out: Finding[] = []
+    for (const list of Object.values(report.dimension_rankings ?? {})) {
+      for (const f of list ?? []) {
+        if (!seen.has(f.id)) {
+          seen.add(f.id)
+          out.push(f)
+        }
+      }
+    }
+    for (const f of report.findings) {
+      if (!seen.has(f.id)) {
+        seen.add(f.id)
+        out.push(f)
+      }
+    }
+    return out
+  }, [report])
+
   const activeFinding: Finding | null =
-    moduleFindings.find((f) => f.id === selectedFindingId) ?? filteredFindings[0] ?? null
+    (selectedFindingId
+      ? moduleFindings.find((f) => f.id === selectedFindingId) ??
+        allReportFindings.find((f) => f.id === selectedFindingId)
+      : undefined) ??
+    filteredFindings[0] ??
+    null
   const roleBrief = report.module_roles[mod.id]
   const inst = instabilityLabel(mod.instability)
 
@@ -205,9 +233,12 @@ export function ModuleDetail({
             <FindingDetail
               key={activeFinding.id}
               finding={activeFinding}
+              repoName={report.repo.name}
+              repoSha={report.repo.sha}
               judgedTop={report.receipt.judged}
               onSelectModule={onSelectModule}
               onShowInGraph={() => onShowInGraph(activeFinding.entity.module || mod.name)}
+              onRubricLoaded={onRubricLoaded}
             />
           ) : (
             <p className="text-sm text-muted-foreground">No finding selected.</p>
@@ -219,6 +250,12 @@ export function ModuleDetail({
             Findings in {mod.name}
             <MockRankingBadge report={report} />
           </SubHeading>
+          <DimensionSelect
+            size="sm"
+            value={config.activeDimension}
+            onChange={(activeDimension) => onConfigChange({ activeDimension })}
+            className="w-full"
+          />
           {moduleFindings.length > 8 && (
             <div className="relative">
               <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
@@ -397,8 +434,8 @@ function MutualTable({
       <TableHeader>
         <TableRow className="text-xs hover:bg-transparent [&>th]:font-normal [&>th]:text-muted-foreground">
           <TableHead className="pl-0">Module</TableHead>
-          <TableHead className="text-right">{moduleName} imports from it</TableHead>
-          <TableHead className="pr-0 text-right">It imports from {moduleName}</TableHead>
+          <TableHead className="text-right">Imports ({moduleName} → module)</TableHead>
+          <TableHead className="pr-0 text-right">Imports (module → {moduleName})</TableHead>
         </TableRow>
       </TableHeader>
       <TableBody>
@@ -416,8 +453,12 @@ function MutualTable({
                 {c.other}
               </button>
             </TableCell>
-            <TableCell className="text-right font-mono text-xs">{fmt(c.out)}</TableCell>
-            <TableCell className="pr-0 text-right font-mono text-xs">{fmt(c.in)}</TableCell>
+            <TableCell className="text-right font-mono text-xs">
+              {fmt(c.out)} <span className="font-sans text-muted-foreground">imports</span>
+            </TableCell>
+            <TableCell className="pr-0 text-right font-mono text-xs">
+              {fmt(c.in)} <span className="font-sans text-muted-foreground">imports</span>
+            </TableCell>
           </TableRow>
         ))}
       </TableBody>

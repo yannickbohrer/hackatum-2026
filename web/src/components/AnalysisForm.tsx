@@ -24,13 +24,27 @@ export function AnalysisForm({ config, onChange, onRunAnalysis, analyzing, analy
   return (
     <div className={cn("grid gap-5", layout === "grid" && "sm:grid-cols-2")}>
       <Field label="Repository" htmlFor="af-repo">
-        <NativeSelect id="af-repo" className="w-full" value={config.repo} onChange={(e) => onChange({ repo: e.target.value })}>
-          {REPOS.map((r) => (
-            <NativeSelectOption key={r} value={r}>
-              {r}
-            </NativeSelectOption>
-          ))}
-        </NativeSelect>
+        <div className="flex flex-col gap-2">
+          <NativeSelect id="af-repo" className="w-full" value={config.repo} onChange={(e) => onChange({ repo: e.target.value })}>
+            {REPOS.map((r) => (
+              <NativeSelectOption key={r} value={r}>
+                {r}
+              </NativeSelectOption>
+            ))}
+            <NativeSelectOption value="custom">Custom Git URL…</NativeSelectOption>
+          </NativeSelect>
+          {config.repo === "custom" && (
+            <Input
+              id="af-custom-url"
+              type="url"
+              value={config.customRepoUrl ?? ""}
+              onChange={(e) => onChange({ customRepoUrl: e.target.value })}
+              placeholder="https://github.com/owner/repo"
+              aria-label="Custom Git repository URL"
+              className="font-mono text-xs"
+            />
+          )}
+        </div>
       </Field>
 
       <Field label="Timeline">

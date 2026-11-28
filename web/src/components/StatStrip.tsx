@@ -5,7 +5,7 @@ export interface Stat {
   label: string
   value: string
   sub?: string
-  tone?: "danger" | "warn"
+  tone?: "danger" | "warn" | "good"
   /** Short definition, shown via an accessible (i) popover. */
   hint?: string
 }
@@ -29,7 +29,13 @@ export function StatStrip({ stats, className, size = "lg" }: { stats: Stat[]; cl
             className={cn(
               "font-semibold tracking-tight tabular-nums",
               size === "lg" ? "text-4xl" : "text-2xl",
-              s.tone === "danger" ? "text-destructive" : s.tone === "warn" ? "text-amber-700 dark:text-amber-300" : "text-heading",
+              s.tone === "danger"
+                ? "text-destructive"
+                : s.tone === "warn"
+                  ? "text-amber-700 dark:text-amber-300"
+                  : s.tone === "good"
+                    ? "text-emerald-700 dark:text-emerald-400"
+                    : "text-heading",
             )}
           >
             {s.value}

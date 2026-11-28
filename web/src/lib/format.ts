@@ -1,5 +1,12 @@
 export const fmt = (n: number) => n.toLocaleString("en-US")
-export const dimLabel = (d: string) => (d === "change_risk" ? "change risk" : d)
+export const dimLabel = (d: string) =>
+  d === "change_risk"
+    ? "change risk"
+    : d === "code_smells"
+      ? "code smells"
+      : d === "hidden_coupling"
+        ? "hidden coupling"
+        : d
 
 /** Classify Robert C. Martin instability I in [0, 1] into a human-readable band. */
 export function instabilityLabel(i: number | undefined): { short: string; label: string; tone: "stable" | "balanced" | "volatile" } {
