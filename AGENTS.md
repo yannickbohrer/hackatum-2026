@@ -67,6 +67,6 @@ See [ADR 0008](docs/decisions/0008-challenge-scope.md).
 ## Working style
 
 - Ask the team about any open question on the challenge or its interpretation; don't assume. Record the answer in `docs/decisions/`.
-- Small commits on a branch with clear messages.
+- Work directly on `main` for speed (team decision, 2026-11-28): small commits with clear messages, pushed to `main`. No feature branch or PR needed.
 - UI: use Magic UI / Aceternity / shadcn components rather than bespoke design systems.
 - Verify UI changes in a browser before calling them done.
