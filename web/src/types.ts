@@ -1,4 +1,5 @@
-// Shape of report.json (faultline.report/2) as far as the page uses it.
+// Shape of report.json (faultline.report/2) with forward-compatible optional fields
+// for upcoming system-component clustering and multi-snapshot timelines.
 
 export type Dimension = "coupling" | "change_risk"
 
@@ -6,8 +7,8 @@ export interface Fact {
   id: string
   dimension: Dimension
   value: number
-  pct: number
-  converging: boolean
+  pct?: number
+  converging?: boolean
   label: string
 }
 
@@ -48,10 +49,10 @@ export interface Judgment {
 
 export interface Finding {
   id: string
-  rank: number
+  rank?: number
   dimension: Dimension
-  score: number
-  convergence: number
+  score?: number
+  convergence?: number
   downweight: string | null
   entity: { id: string; kind: string; name: string; module: string; file: string | null }
   facts: Fact[]
@@ -73,6 +74,7 @@ export interface Module {
   has_rule_test: boolean
   in_largest_scc: boolean
   top_classes: string[]
+  deployable_unit?: string
 }
 
 export interface Campaign {
@@ -87,6 +89,16 @@ export interface Campaign {
 }
 
 export type ModuleEdge = [string, string, number, { back_edge: boolean; breaks: number }]
+
+export interface Snapshot {
+  id: string
+  label: string
+  sha: string
+  committed_at: string
+  counts?: Partial<Report["counts"]>
+  modules?: Module[]
+  module_edges?: ModuleEdge[]
+}
 
 export interface Report {
   schema: string
@@ -127,4 +139,28 @@ export interface Report {
   dsm: { order: string[] }
   campaigns: Campaign[]
   findings: Finding[]
+  snapshots?: Snapshot[]
+}
+
+export type EdgeMode = "back" | "breaks" | "all"
+export type TimelineDuration = "90d" | "6m" | "1y" | "2y" | "all"
+export type TimelineGranularity = "monthly" | "quarterly" | "release"
+
+export interface UiConfig {
+  // Graph & module filters
+  edgeMode: EdgeMode
+  edgeLimit: number // Infinity for all
+  minEdgeWeight: number
+  cycleOnly: boolean
+  hideIsolated: boolean
+  dimensionFilter: "all" | Dimension
+
+  // Visual highlight thresholds (never mutate deterministic facts)
+  highBreaksThreshold: number
+  highExposureThreshold: number // 0..100 percent
+  highFanInThreshold: number
+
+  // Timeline configuration (ready for multi-snapshot scrubbing)
+  timelineDuration: TimelineDuration
+  timelineGranularity: TimelineGranularity
 }
