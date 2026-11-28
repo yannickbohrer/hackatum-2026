@@ -1,7 +1,9 @@
 import { useMemo, useState } from "react"
 import { motion } from "motion/react"
 
+import { Segmented } from "@/components/Segmented"
 import { TimelineBar } from "@/components/TimelineBar"
+import { Button } from "@/components/ui/button"
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { moduleAlerts } from "@/lib/config"
 import { fmt } from "@/lib/format"
@@ -188,6 +190,7 @@ export function GraphView({
           </Tabs>
 
           <Segmented<EdgeMode>
+            label="Edges"
             value={config.edgeMode}
             onChange={(edgeMode) => onConfigChange({ edgeMode })}
             options={[
@@ -199,6 +202,7 @@ export function GraphView({
 
           {mode === "graph" && (
             <Segmented
+              label="Edge cap"
               value={config.edgeLimit}
               onChange={(edgeLimit) => onConfigChange({ edgeLimit })}
               options={LIMITS.map((l) => [l, l === Infinity ? "All" : `Top ${l}`] as const)}
@@ -215,30 +219,28 @@ export function GraphView({
                 {hoverCell.back ? " · back-edge" : ""}
               </span>
             ) : (
-              <span>Row depends on column · upper triangle = upward back-edges</span>
+              <span>Row depends on column · cells above the diagonal are upward back-edges</span>
             )
           ) : hoveredMod ? (
             <span className="text-foreground">
               <b>{hoveredMod.name}</b> · L{hoveredMod.layer} · {hoveredMod.fan_in_modules} in / {hoveredMod.fan_out_modules} out ·{" "}
-              {fmt(hoveredMod.boundary_breaks_in)} breaks — click to drill down
+              {fmt(hoveredMod.boundary_breaks_in)} breaks
             </span>
           ) : (
             <span>
-              {visible.length} of {pool.length} edges · click a module to drill down
+              {visible.length} of {pool.length} edges
             </span>
           )}
         </p>
       </div>
 
-      <div className="overflow-hidden rounded-xl border border-border bg-card">
+      <div className="overflow-x-auto rounded-xl border border-border bg-card">
         {filteredModules.length === 0 ? (
-          <div className="grid h-60 place-items-center text-sm text-muted-foreground">
-            <span>
-              No modules match the active filters.{" "}
-              <button onClick={onOpenConfig} className="text-foreground underline">
-                Open Config
-              </button>
-            </span>
+          <div className="flex h-60 flex-col items-center justify-center gap-2 text-sm text-muted-foreground">
+            No modules match the active filters.
+            <Button variant="outline" size="sm" onClick={onOpenConfig}>
+              Adjust filters
+            </Button>
           </div>
         ) : mode === "matrix" ? (
           <div className="overflow-x-auto p-4">
@@ -304,7 +306,7 @@ export function GraphView({
             </table>
           </div>
         ) : (
-          <svg viewBox={`0 0 ${W} ${H}`} className="h-auto w-full" role="img" aria-label="System module dependency graph">
+          <svg viewBox={`0 0 ${W} ${H}`} className="h-auto w-full min-w-[880px]" role="img" aria-label="System module dependency graph">
             <defs>
               <marker id="arr-back" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="8" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto-start-reverse">
                 <path d="M0,0 L8,4 L0,8 z" className="fill-rose-500 dark:fill-rose-400" />
@@ -386,19 +388,22 @@ export function GraphView({
                 <g
                   key={mod.name}
                   transform={`translate(${p.x - NODE_W / 2},${p.y - NODE_H / 2})`}
-                  className={cn("cursor-pointer transition-opacity", faded && "opacity-25")}
+                  className="cursor-pointer"
                   onMouseEnter={() => setHover(mod.name)}
                   onMouseLeave={() => setHover(null)}
                   onClick={() => onSelectModule(mod.name)}
                 >
+                  {/* Opaque base so edges and their labels never show through a faded node. */}
+                  <rect width={NODE_W} height={NODE_H} rx={8} className="fill-card" />
+                  <g className={cn("transition-opacity", faded && "opacity-25")}>
                   <rect
                     width={NODE_W}
                     height={NODE_H}
                     rx={8}
                     className={cn(
                       isFocus
-                        ? "fill-[#022D94]/12 stroke-[#022D94] dark:fill-[#3B82F6]/25 dark:stroke-[#60A5FA]"
-                        : "fill-background stroke-border dark:fill-[#13161C] dark:stroke-[#2A303C]",
+                        ? "fill-primary/15 stroke-primary"
+                        : "fill-node stroke-node-stroke",
                       mod.in_largest_scc && !isFocus && "stroke-rose-500/60 dark:stroke-rose-500/45",
                     )}
                     strokeWidth={isFocus ? 2 : 1.25}
@@ -407,6 +412,7 @@ export function GraphView({
                   <text x={NODE_W / 2} y={20} textAnchor="middle" className="pointer-events-none fill-foreground text-[12px] font-medium">
                     {mod.name}
                   </text>
+                  </g>
                   <title>{report.module_roles[mod.id] ?? mod.name}</title>
                 </g>
               )
@@ -426,29 +432,3 @@ export function GraphView({
   )
 }
 
-function Segmented<T extends string | number>({
-  value,
-  onChange,
-  options,
-}: {
-  value: T
-  onChange: (v: T) => void
-  options: readonly (readonly [T, string])[]
-}) {
-  return (
-    <div className="inline-flex rounded-lg border border-border bg-muted/50 p-0.5">
-      {options.map(([v, label]) => (
-        <button
-          key={String(v)}
-          onClick={() => onChange(v)}
-          className={cn(
-            "rounded-md px-2.5 py-1 text-xs transition-colors",
-            v === value ? "bg-primary font-medium text-primary-foreground" : "text-muted-foreground hover:text-foreground",
-          )}
-        >
-          {label}
-        </button>
-      ))}
-    </div>
-  )
-}

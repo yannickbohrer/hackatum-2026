@@ -1,10 +1,17 @@
-import { Loader2, Play, RotateCcw } from "lucide-react"
+import { RotateCcw } from "lucide-react"
 
 import type { PastRun } from "@/App"
+import { AnalysisForm } from "@/components/AnalysisForm"
+import { Field } from "@/components/form"
+import { PageHeader, SettingsSection } from "@/components/layout"
 import { PastRunsSection } from "@/components/PastRunsSection"
-import { isConfigModified, REPOS } from "@/lib/config"
-import { cn } from "@/lib/utils"
-import type { Dimension, EdgeMode, Report, TimelineMode, UiConfig } from "@/types"
+import { Segmented } from "@/components/Segmented"
+import { Button } from "@/components/ui/button"
+import { Checkbox } from "@/components/ui/checkbox"
+import { Label } from "@/components/ui/label"
+import { Slider } from "@/components/ui/slider"
+import { isConfigModified } from "@/lib/config"
+import type { Dimension, EdgeMode, Report, UiConfig } from "@/types"
 
 interface Props {
   report: Report
@@ -36,148 +43,86 @@ export function ConfigView({
   const modified = isConfigModified(config)
 
   return (
-    <div className="flex flex-col gap-6">
-      {/* 1 · Run Analysis & Timeline */}
-      <section className="rounded-xl border border-border bg-card p-6 shadow-xs">
-        <div className="flex flex-wrap items-center justify-between gap-4">
-          <h2 className="text-base font-bold tracking-tight text-[#022D94] dark:text-white">Analysis &amp; Timeline</h2>
-          <button
-            onClick={onRunAnalysis}
-            disabled={analyzing}
-            className="inline-flex items-center gap-2 rounded-lg bg-primary px-4 py-2 text-xs font-medium text-primary-foreground transition-opacity hover:opacity-90 disabled:opacity-50"
-          >
-            {analyzing ? <Loader2 className="size-3.5 animate-spin" /> : <Play className="size-3.5" />}
-            {analyzing ? "Running…" : "Run analysis"}
-          </button>
-        </div>
-
-        <div className="mt-5 grid gap-5 sm:grid-cols-2">
-          <Field label="Repository">
-            <select
-              value={config.repo}
-              onChange={(e) => onChange({ repo: e.target.value })}
-              className="rounded-lg border border-border bg-background px-3 py-2 text-sm text-foreground outline-none focus:border-[#005EA8] dark:focus:border-[#3B82F6]"
-            >
-              {REPOS.map((r) => (
-                <option key={r} value={r}>
-                  {r}
-                </option>
-              ))}
-            </select>
-          </Field>
-
-          <Field label="Timeline mode">
-            <OptionRow<TimelineMode>
-              value={config.timelineMode}
-              onChange={(timelineMode) => onChange({ timelineMode })}
-              options={[
-                ["date_range", "Date range"],
-                ["commits", "Last X commits"],
-              ]}
-            />
-          </Field>
-        </div>
-
-        <div className="mt-4">
-          {config.timelineMode === "date_range" ? (
-            <div className="grid gap-4 sm:grid-cols-2">
-              <Field label="Start date">
-                <input
-                  type="date"
-                  value={config.startDate}
-                  onChange={(e) => onChange({ startDate: e.target.value })}
-                  className="rounded-lg border border-border bg-background px-3 py-2 font-mono text-sm text-foreground outline-none focus:border-[#005EA8] dark:focus:border-[#3B82F6] dark:[color-scheme:dark]"
-                />
-              </Field>
-              <Field label="End date">
-                <input
-                  type="date"
-                  value={config.endDate}
-                  onChange={(e) => onChange({ endDate: e.target.value })}
-                  className="rounded-lg border border-border bg-background px-3 py-2 font-mono text-sm text-foreground outline-none focus:border-[#005EA8] dark:focus:border-[#3B82F6] dark:[color-scheme:dark]"
-                />
-              </Field>
-            </div>
-          ) : (
-            <div className="max-w-xs">
-              <Field label="Last commits">
-                <input
-                  type="number"
-                  min={1}
-                  max={50000}
-                  value={config.lastCommits}
-                  onChange={(e) => onChange({ lastCommits: Math.max(1, Number(e.target.value) || 1) })}
-                  className="rounded-lg border border-border bg-background px-3 py-2 font-mono text-sm text-foreground outline-none focus:border-[#005EA8] dark:focus:border-[#3B82F6]"
-                />
-              </Field>
-            </div>
-          )}
-        </div>
-
-        {analysisStatus && (
-          <p className="mt-4 rounded-lg border border-border bg-muted/50 px-3.5 py-2.5 font-mono text-xs text-foreground">
-            {analysisStatus}
-          </p>
+    <div className="mx-auto flex max-w-5xl flex-col gap-8">
+      <PageHeader title="Config">
+        {modified && (
+          <Button variant="outline" size="sm" onClick={onReset}>
+            <RotateCcw /> Reset filters and thresholds
+          </Button>
         )}
-      </section>
+      </PageHeader>
 
-      {/* 2 · Past Runs */}
-      <PastRunsSection
-        pastRuns={pastRuns}
-        activeRunId={activeRunId}
-        onSelectRun={onSelectRun}
-        onLoadReportFile={onLoadReportFile}
-      />
+      <div>
+        <SettingsSection title="Analysis">
+          <AnalysisForm
+            config={config}
+            onChange={onChange}
+            onRunAnalysis={onRunAnalysis}
+            analyzing={analyzing}
+            analysisStatus={analysisStatus}
+          />
+        </SettingsSection>
 
-      {/* 3 · Filters & Thresholds */}
-      <div className="grid gap-6 md:grid-cols-2">
-        <section className="flex flex-col gap-4 rounded-xl border border-border bg-card p-6">
-          <div className="flex items-center justify-between">
-            <h2 className="text-sm font-medium text-foreground">Filters</h2>
-            {modified && (
-              <button onClick={onReset} className="inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground">
-                <RotateCcw className="size-3" /> Reset
-              </button>
-            )}
-          </div>
+        <SettingsSection title="Past runs">
+          <PastRunsSection
+            pastRuns={pastRuns}
+            activeRunId={activeRunId}
+            onSelectRun={onSelectRun}
+            onLoadReportFile={onLoadReportFile}
+          />
+        </SettingsSection>
 
-          <Field label="Graph edges">
-            <OptionRow<EdgeMode>
-              value={config.edgeMode}
-              onChange={(edgeMode) => onChange({ edgeMode })}
-              options={[
-                ["back", "Back-edges"],
-                ["breaks", "Breaks"],
-                ["all", "All"],
-              ]}
-            />
-          </Field>
-
-          <Field label="Edge cap">
-            <OptionRow<number>
-              value={config.edgeLimit}
-              onChange={(edgeLimit) => onChange({ edgeLimit })}
-              options={[
-                [12, "Top 12"],
-                [30, "Top 30"],
-                [Infinity, "All"],
-              ]}
-            />
-          </Field>
-
-          <Field label={`Min edge weight: ${config.minEdgeWeight}`}>
-            <input
-              type="range"
+        <SettingsSection title="Graph filters">
+          <div className="grid gap-6 sm:grid-cols-2">
+            <Field label="Edges">
+              <Segmented<EdgeMode>
+                label="Graph edges"
+                value={config.edgeMode}
+                onChange={(edgeMode) => onChange({ edgeMode })}
+                options={[
+                  ["back", "Back-edges"],
+                  ["breaks", "Breaks"],
+                  ["all", "All"],
+                ]}
+              />
+            </Field>
+            <Field label="Edge cap">
+              <Segmented<number>
+                label="Edge cap"
+                value={config.edgeLimit}
+                onChange={(edgeLimit) => onChange({ edgeLimit })}
+                options={[
+                  [12, "Top 12"],
+                  [30, "Top 30"],
+                  [Infinity, "All"],
+                ]}
+              />
+            </Field>
+            <Range
+              label="Min edge weight"
+              display={String(config.minEdgeWeight)}
               min={1}
               max={100}
               value={config.minEdgeWeight}
-              onChange={(e) => onChange({ minEdgeWeight: Number(e.target.value) })}
-              className="w-full accent-[#022D94] dark:accent-[#3B82F6]"
+              onChange={(minEdgeWeight) => onChange({ minEdgeWeight })}
             />
-          </Field>
+            <div className="flex flex-col gap-3 sm:pt-6">
+              <Label className="font-normal">
+                <Checkbox checked={config.cycleOnly} onCheckedChange={(v) => onChange({ cycleOnly: v === true })} />
+                Cycle members only
+              </Label>
+              <Label className="font-normal">
+                <Checkbox checked={config.hideIsolated} onCheckedChange={(v) => onChange({ hideIsolated: v === true })} />
+                Hide isolated modules
+              </Label>
+            </div>
+          </div>
+        </SettingsSection>
 
-          <Field label="Findings dimension">
-            <OptionRow<"all" | Dimension>
+        <SettingsSection title="Findings">
+          <Field label="Dimension">
+            <Segmented<"all" | Dimension>
+              label="Findings dimension"
               value={config.dimensionFilter}
               onChange={(dimensionFilter) => onChange({ dimensionFilter })}
               options={[
@@ -187,110 +132,91 @@ export function ConfigView({
               ]}
             />
           </Field>
+        </SettingsSection>
 
-          <div className="flex flex-col gap-2.5 pt-1 text-xs text-foreground">
-            <label className="flex cursor-pointer items-center gap-2.5">
-              <input
-                type="checkbox"
-                checked={config.cycleOnly}
-                onChange={(e) => onChange({ cycleOnly: e.target.checked })}
-                className="accent-[#022D94] dark:accent-[#3B82F6]"
-              />
-              <span>Cycle members only</span>
-            </label>
-            <label className="flex cursor-pointer items-center gap-2.5">
-              <input
-                type="checkbox"
-                checked={config.hideIsolated}
-                onChange={(e) => onChange({ hideIsolated: e.target.checked })}
-                className="accent-[#022D94] dark:accent-[#3B82F6]"
-              />
-              <span>Hide isolated modules</span>
-            </label>
-          </div>
-        </section>
-
-        <section className="flex flex-col gap-4 rounded-xl border border-border bg-card p-6">
-          <h2 className="text-sm font-medium text-foreground">Alert Thresholds</h2>
-
-          <Field label={`Boundary breaks ≥ ${config.highBreaksThreshold}`}>
-            <input
-              type="range"
+        <SettingsSection title="Alert thresholds">
+          <div className="grid gap-6 sm:grid-cols-3">
+            <Range
+              label="Boundary breaks"
+              display={`≥ ${config.highBreaksThreshold}`}
               min={5}
               max={500}
               step={5}
               value={config.highBreaksThreshold}
-              onChange={(e) => onChange({ highBreaksThreshold: Number(e.target.value) })}
-              className="w-full accent-[#022D94] dark:accent-[#3B82F6]"
+              onChange={(highBreaksThreshold) => onChange({ highBreaksThreshold })}
             />
-          </Field>
-
-          <Field label={`Exposure ≥ ${config.highExposureThreshold}%`}>
-            <input
-              type="range"
+            <Range
+              label="Exposure"
+              display={`≥ ${config.highExposureThreshold}%`}
               min={10}
               max={100}
               step={5}
               value={config.highExposureThreshold}
-              onChange={(e) => onChange({ highExposureThreshold: Number(e.target.value) })}
-              className="w-full accent-[#022D94] dark:accent-[#3B82F6]"
+              onChange={(highExposureThreshold) => onChange({ highExposureThreshold })}
             />
-          </Field>
-
-          <Field label={`Incoming fan-in ≥ ${config.highFanInThreshold} modules`}>
-            <input
-              type="range"
+            <Range
+              label="Incoming fan-in"
+              display={`≥ ${config.highFanInThreshold}`}
               min={2}
               max={30}
-              step={1}
               value={config.highFanInThreshold}
-              onChange={(e) => onChange({ highFanInThreshold: Number(e.target.value) })}
-              className="w-full accent-[#022D94] dark:accent-[#3B82F6]"
+              onChange={(highFanInThreshold) => onChange({ highFanInThreshold })}
             />
-          </Field>
-
-          <div className="mt-auto border-t border-border pt-4 font-mono text-[11px] text-muted-foreground">
-            Loaded: {report.repo.name} @ {report.repo.sha.slice(0, 10)} · {report.repo.committed_at.slice(0, 10)} · sha256{" "}
-            {report.analysis.sha256.slice(0, 10)}
           </div>
-        </section>
+        </SettingsSection>
+
+        <SettingsSection title="Loaded run">
+          <dl className="grid grid-cols-[auto_1fr] gap-x-6 gap-y-1.5 text-sm">
+            <dt className="text-muted-foreground">Repository</dt>
+            <dd className="font-mono">{report.repo.name}</dd>
+            <dt className="text-muted-foreground">Commit</dt>
+            <dd className="font-mono">
+              {report.repo.sha.slice(0, 10)} · {report.repo.committed_at.slice(0, 10)}
+            </dd>
+            <dt className="text-muted-foreground">Analysis sha256</dt>
+            <dd className="font-mono">{report.analysis.sha256.slice(0, 16)}</dd>
+          </dl>
+        </SettingsSection>
       </div>
     </div>
   )
 }
 
-function Field({ label, children }: { label: string; children: React.ReactNode }) {
-  return (
-    <div className="flex flex-col gap-1.5">
-      <span className="text-xs text-muted-foreground">{label}</span>
-      {children}
-    </div>
-  )
-}
-
-function OptionRow<T extends string | number>({
+function Range({
+  label,
+  display,
   value,
   onChange,
-  options,
+  min,
+  max,
+  step = 1,
 }: {
-  value: T
-  onChange: (v: T) => void
-  options: readonly (readonly [T, string])[]
+  label: string
+  display: string
+  value: number
+  onChange: (v: number) => void
+  min: number
+  max: number
+  step?: number
 }) {
   return (
-    <div className="inline-flex w-fit flex-wrap rounded-lg border border-border bg-muted/50 p-0.5">
-      {options.map(([v, label]) => (
-        <button
-          key={String(v)}
-          onClick={() => onChange(v)}
-          className={cn(
-            "rounded-md px-3 py-1.5 text-xs transition-colors",
-            v === value ? "bg-primary font-medium text-primary-foreground" : "text-muted-foreground hover:text-foreground",
-          )}
-        >
+    <Field
+      label={
+        <span className="flex flex-1 items-baseline justify-between gap-3">
           {label}
-        </button>
-      ))}
-    </div>
+          <span className="font-mono text-foreground">{display}</span>
+        </span>
+      }
+    >
+      <Slider
+        aria-label={label}
+        min={min}
+        max={max}
+        step={step}
+        value={[value]}
+        onValueChange={([v]) => onChange(v)}
+        className="py-1.5"
+      />
+    </Field>
   )
 }

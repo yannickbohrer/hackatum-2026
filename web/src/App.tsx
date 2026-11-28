@@ -1,9 +1,9 @@
 import { useEffect, useState } from "react"
 import { motion } from "motion/react"
-import { ChevronLeft, Loader2, Moon, Play, Sun } from "lucide-react"
+import { ChevronLeft, Moon, Sun } from "lucide-react"
 
 import { Check24Logo } from "@/components/Check24Logo"
-import { DotPattern } from "@/components/ui/dot-pattern"
+import { Button } from "@/components/ui/button"
 import { DEFAULT_CONFIG, formatTimelineSummary, isConfigModified } from "@/lib/config"
 import { cn } from "@/lib/utils"
 import type { Report, UiConfig } from "@/types"
@@ -16,17 +16,17 @@ import { SystemModules } from "@/views/SystemModules"
 
 const VIEWS = [
   { id: "graph", label: "Graph" },
-  { id: "sm", label: "SM", title: "System Modules" },
+  { id: "sm", label: "Modules" },
   { id: "kpis", label: "Global KPIs" },
   { id: "config", label: "Config" },
 ] as const
 export type View = (typeof VIEWS)[number]["id"]
 
 const VIEW_LABELS: Record<View, string> = {
-  graph: "Graph",
-  sm: "System Modules",
-  kpis: "Global KPIs",
-  config: "Config",
+  graph: "graph",
+  sm: "modules",
+  kpis: "global KPIs",
+  config: "config",
 }
 
 export interface PastRun {
@@ -228,64 +228,79 @@ export default function App() {
   const configModified = isConfigModified(config)
 
   return (
-    <div className="relative min-h-screen overflow-x-clip bg-background text-foreground">
-      <div aria-hidden="true" className="pointer-events-none fixed inset-0 z-0 overflow-hidden">
-        <DotPattern
-          width={24}
-          height={24}
-          cr={1}
-          className="opacity-20 [mask-image:radial-gradient(60%_45%_at_50%_0%,black,transparent)] dark:opacity-15"
-        />
-      </div>
-
-      <header className="sticky top-0 z-40 border-b border-[#01206B] bg-[#022D94] text-white shadow-sm dark:border-[#262B35] dark:bg-[#11141A]">
-        <div className="mx-auto flex h-14 max-w-[1440px] items-center justify-between gap-4 px-6">
-          <div className="flex items-center gap-3">
+    <div className="min-h-screen bg-background text-foreground">
+      <header className="sticky top-0 z-40 border-b border-masthead-border bg-masthead text-white">
+        <div className="mx-auto flex max-w-[1440px] flex-wrap items-center gap-x-6 gap-y-2 px-4 py-2.5 sm:px-6 md:h-14 md:flex-nowrap md:py-0">
+          <div className="flex min-w-0 items-center gap-3">
             <button
+              type="button"
               onClick={goHome}
-              className="group flex items-center gap-3 rounded-md text-left outline-none transition-opacity hover:opacity-90 focus-visible:ring-2 focus-visible:ring-white/40"
+              aria-label="The-Quality-Fortress home"
+              className="flex items-center gap-3 rounded-md text-left transition-opacity hover:opacity-90"
             >
               <Check24Logo className="h-5 w-auto shrink-0 text-white" />
               <span className="h-4 w-px bg-white/25" aria-hidden="true" />
-              <span className="text-sm font-semibold tracking-tight text-white/95">The-Quality-Fortress</span>
+              <span className="hidden text-sm font-semibold tracking-tight sm:inline">The-Quality-Fortress</span>
             </button>
             {report && (
-              <button
+              <Button
+                variant="ghost"
+                size="xs"
                 onClick={goHome}
                 title="Switch run"
-                className="inline-flex items-center gap-1 rounded-md border border-white/20 bg-white/10 px-2 py-0.5 font-mono text-xs text-white/85 transition-colors hover:bg-white/20 hover:text-white"
+                className="border-white/20 bg-white/10 font-mono text-white/85 hover:bg-white/20 hover:text-white"
               >
-                <ChevronLeft className="size-3" />
+                <ChevronLeft />
                 {report.repo.name}
-              </button>
+              </Button>
             )}
           </div>
 
+          <div className="ml-auto flex items-center gap-2 md:order-last">
+            <Button
+              variant="ghost"
+              size="icon"
+              onClick={() => setTheme((t) => (t === "dark" ? "light" : "dark"))}
+              aria-label={theme === "dark" ? "Switch to light mode" : "Switch to dark mode"}
+              className="text-white/85 hover:bg-white/15 hover:text-white dark:hover:bg-white/10"
+            >
+              {theme === "dark" ? <Sun /> : <Moon />}
+            </Button>
+          </div>
+
           {report && (
-            <nav className="flex items-center gap-1" aria-label="Primary navigation">
+            <nav
+              aria-label="Primary navigation"
+              className="-mx-1 flex w-full items-center gap-1 overflow-x-auto px-1 md:mx-auto md:w-auto"
+            >
               {VIEWS.map((v) => {
-                const active = view === v.id && !selectedModule
+                const active = view === v.id
+                const current = active && !selectedModule
                 return (
                   <button
                     key={v.id}
-                    title={"title" in v ? v.title : v.label}
+                    type="button"
+                    aria-current={current ? "page" : undefined}
                     onClick={() => switchView(v.id)}
                     className={cn(
-                      "relative rounded-md px-3 py-1.5 text-xs font-semibold transition-colors",
-                      active ? "text-[#022D94]" : "text-white/80 hover:bg-white/10 hover:text-white",
+                      "relative shrink-0 rounded-md px-3 py-1.5 text-xs font-semibold transition-colors",
+                      active ? "text-masthead" : "text-white/80 hover:bg-white/10 hover:text-white",
                     )}
                   >
                     {active && (
                       <motion.span
                         layoutId="nav-pill"
-                        className="absolute inset-0 rounded-md bg-white"
+                        className={cn("absolute inset-0 rounded-md bg-white", !current && "bg-white/85")}
                         transition={{ type: "spring", bounce: 0.15, duration: 0.35 }}
                       />
                     )}
                     <span className="relative inline-flex items-center gap-1.5">
                       {v.label}
                       {v.id === "config" && configModified && (
-                        <span className={cn("size-1.5 rounded-full", active ? "bg-[#022D94]" : "bg-[#93C5FD]")} />
+                        <span
+                          aria-label="modified"
+                          className={cn("size-1.5 rounded-full", active ? "bg-masthead" : "bg-sky-300")}
+                        />
                       )}
                     </span>
                   </button>
@@ -293,32 +308,10 @@ export default function App() {
               })}
             </nav>
           )}
-
-          <div className="flex items-center gap-2">
-            <button
-              onClick={() => setTheme((t) => (t === "dark" ? "light" : "dark"))}
-              aria-label={theme === "dark" ? "Switch to light mode" : "Switch to dark mode"}
-              title={theme === "dark" ? "Light mode" : "Dark mode"}
-              className="inline-flex size-8 items-center justify-center rounded-md border border-white/20 bg-white/10 text-white/85 transition-colors hover:bg-white/20 hover:text-white"
-            >
-              {theme === "dark" ? <Sun className="size-3.5" /> : <Moon className="size-3.5" />}
-            </button>
-
-            {report && (
-              <button
-                onClick={runAnalysis}
-                disabled={analyzing}
-                className="inline-flex items-center gap-1.5 rounded-md bg-white px-3 py-1.5 text-xs font-semibold text-[#022D94] transition-colors hover:bg-white/90 disabled:opacity-50"
-              >
-                {analyzing ? <Loader2 className="size-3.5 animate-spin" /> : <Play className="size-3" />}
-                {analyzing ? "Analyzing…" : "Run analysis"}
-              </button>
-            )}
-          </div>
         </div>
       </header>
 
-      <main className="relative z-10 mx-auto max-w-[1440px] px-6 py-6">
+      <main className="mx-auto max-w-[1440px] px-4 py-6 sm:px-6">
         {!report ? (
           <StartView
             config={config}

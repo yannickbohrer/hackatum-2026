@@ -1,7 +1,8 @@
 import { DimensionPill } from "@/components/Pills"
-import { NumberTicker } from "@/components/ui/number-ticker"
+import { StatStrip } from "@/components/StatStrip"
+import { PageHeader, SubHeading } from "@/components/layout"
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { fmt } from "@/lib/format"
-import { cn } from "@/lib/utils"
 import type { Report, UiConfig } from "@/types"
 
 interface Props {
@@ -20,74 +21,92 @@ export function GlobalKpis({ report, config, onSelectModule }: Props) {
   const breakShare = c.cross_module_imports > 0 ? Math.round((c.boundary_breaks / c.cross_module_imports) * 100) : 0
 
   const kpis = [
-    { label: "System modules", value: c.modules, sub: `${fmt(report.receipt.loc)} LOC` },
-    { label: "In largest cycle", value: c.largest_scc, sub: `${Math.round((c.largest_scc / Math.max(1, c.modules)) * 100)}% of modules`, danger: true },
-    { label: "Boundary breaks", value: c.boundary_breaks, sub: `${breakShare}% of ${fmt(c.cross_module_imports)} imports`, danger: true },
-    { label: "Upward back-edges", value: c.back_edges, sub: "Cycle-breaking candidates" },
+    { label: "System modules", value: fmt(c.modules), sub: `${fmt(report.receipt.loc)} LOC` },
+    {
+      label: "In largest cycle",
+      value: fmt(c.largest_scc),
+      sub: `${Math.round((c.largest_scc / Math.max(1, c.modules)) * 100)}% of modules`,
+      tone: "danger" as const,
+    },
+    {
+      label: "Boundary breaks",
+      value: fmt(c.boundary_breaks),
+      sub: `${breakShare}% of ${fmt(c.cross_module_imports)} imports`,
+      tone: "danger" as const,
+    },
+    { label: "Upward back-edges", value: fmt(c.back_edges), sub: "Cycle-breaking candidates" },
   ]
 
   return (
-    <div className="flex flex-col gap-8">
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        {kpis.map((k) => (
-          <div
-            key={k.label}
-            className={cn(
-              "rounded-xl border bg-card p-5",
-              k.danger ? "border-rose-500/35" : "border-border",
-            )}
-          >
-            <p className="text-xs font-medium text-muted-foreground">{k.label}</p>
-            <p className={cn("mt-2 font-mono text-3xl font-bold tracking-tight", k.danger ? "text-rose-600 dark:text-rose-400" : "text-[#022D94] dark:text-white")}>
-              <NumberTicker value={k.value} />
-            </p>
-            <p className="mt-1 text-xs text-muted-foreground">{k.sub}</p>
-          </div>
-        ))}
+    <div className="flex flex-col gap-10">
+      <div className="flex flex-col gap-6">
+        <PageHeader title={`${report.repo.name} overview`} />
+        <StatStrip stats={kpis} />
       </div>
 
-      <div className="grid gap-6 lg:grid-cols-2">
-        <section className="rounded-xl border border-border bg-card p-5 shadow-xs">
-          <h2 className="mb-3 text-xs font-bold uppercase tracking-wider text-[#022D94] dark:text-[#60A5FA]">Top findings</h2>
-          <ul className="divide-y divide-border">
-            {top.map((f, i) => (
-              <li key={f.id}>
-                <button
-                  onClick={() => onSelectModule(f.entity.module, f.id)}
-                  className="group flex w-full items-center justify-between gap-3 py-3 text-left transition-colors"
-                >
-                  <span className="min-w-0">
-                    <span className="block truncate text-sm font-medium text-foreground group-hover:text-[#005EA8] dark:group-hover:text-[#60A5FA]">
-                      <span className="mr-2 font-mono text-xs text-muted-foreground">#{f.rank ?? i + 1}</span>
+      <div className="grid gap-x-12 gap-y-10 border-t border-border pt-8 xl:grid-cols-[3fr_2fr]">
+        <section className="flex min-w-0 flex-col gap-3">
+          <SubHeading>Top findings</SubHeading>
+          <Table>
+            <TableHeader>
+              <TableRow className="text-xs hover:bg-transparent [&>th]:font-normal [&>th]:text-muted-foreground">
+                <TableHead className="w-10 pl-0">#</TableHead>
+                <TableHead>Entity</TableHead>
+                <TableHead>Module</TableHead>
+                <TableHead>Dimension</TableHead>
+                <TableHead className="pr-0 text-right">Score</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {top.map((f, i) => (
+                <TableRow key={f.id} onClick={() => onSelectModule(f.entity.module, f.id)} className="group cursor-pointer">
+                  <TableCell className="pl-0 font-mono text-xs text-muted-foreground">{f.rank ?? i + 1}</TableCell>
+                  <TableCell>
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation()
+                        onSelectModule(f.entity.module, f.id)
+                      }}
+                      className="rounded-sm font-medium text-foreground group-hover:text-link"
+                    >
                       {f.entity.name}
-                    </span>
-                    <span className="mt-1 flex items-center gap-2 text-xs text-muted-foreground">
-                      <DimensionPill d={f.dimension} />
-                      <span>{f.entity.module}</span>
-                    </span>
+                    </button>
+                  </TableCell>
+                  <TableCell className="text-muted-foreground">{f.entity.module}</TableCell>
+                  <TableCell>
+                    <DimensionPill d={f.dimension} />
+                  </TableCell>
+                  <TableCell className="pr-0 text-right font-mono text-xs text-muted-foreground">
+                    {f.score !== undefined ? f.score.toFixed(3) : "–"}
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </section>
+
+        <section className="flex min-w-0 flex-col gap-3">
+          <SubHeading>Boundary-break campaigns</SubHeading>
+          <ul className="flex flex-col divide-y divide-border border-t border-border">
+            {camps.map((k) => (
+              <li key={k.id}>
+                <button
+                  type="button"
+                  onClick={() => onSelectModule(k.target_module)}
+                  className="group flex w-full flex-col gap-2 rounded-sm py-3 text-left"
+                >
+                  <span className="flex items-baseline justify-between gap-3 text-sm">
+                    <span className="text-foreground group-hover:text-link">{k.title}</span>
+                    <span className="font-mono text-xs text-muted-foreground">{fmt(k.violations)}</span>
                   </span>
-                  {f.score !== undefined && <span className="shrink-0 font-mono text-xs text-muted-foreground">{f.score.toFixed(3)}</span>}
+                  <span className="block h-1 overflow-hidden rounded-full bg-muted">
+                    <span className="block h-full rounded-full bg-primary" style={{ width: `${(k.violations / maxCamp) * 100}%` }} />
+                  </span>
                 </button>
               </li>
             ))}
           </ul>
-        </section>
-
-        <section className="rounded-xl border border-border bg-card p-5 shadow-xs">
-          <h2 className="mb-3 text-xs font-bold uppercase tracking-wider text-[#022D94] dark:text-[#60A5FA]">Boundary-break campaigns</h2>
-          <div className="flex flex-col gap-3.5">
-            {camps.map((k) => (
-              <button key={k.id} onClick={() => onSelectModule(k.target_module)} className="group text-left">
-                <div className="flex items-baseline justify-between gap-3 text-sm">
-                  <span className="text-foreground group-hover:text-[#005EA8] dark:group-hover:text-[#60A5FA]">{k.title}</span>
-                  <span className="font-mono text-xs text-muted-foreground">{fmt(k.violations)}</span>
-                </div>
-                <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-muted">
-                  <div className="h-full rounded-full bg-[#022D94] dark:bg-[#3B82F6]" style={{ width: `${(k.violations / maxCamp) * 100}%` }} />
-                </div>
-              </button>
-            ))}
-          </div>
         </section>
       </div>
     </div>

@@ -54,7 +54,7 @@ export function ModuleEgoGraph({ moduleName, incoming, outgoing, onSelectModule 
 
   return (
     <Card className="min-w-0">
-      <CardContent className="flex flex-col gap-3">
+      <CardContent className="flex flex-col gap-3 overflow-x-auto">
         <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
           <div className="flex flex-wrap items-center gap-3">
             <span className="inline-flex items-center gap-1.5">
@@ -75,8 +75,8 @@ export function ModuleEgoGraph({ moduleName, incoming, outgoing, onSelectModule 
             {hover ? (
               <span className="text-foreground">
                 {hover}
-                {hoveredIn ? ` · in ${fmt(hoveredIn.weight)}${hoveredIn.breaks ? ` (${hoveredIn.breaks} brk)` : ""}` : ""}
-                {hoveredOut ? ` · out ${fmt(hoveredOut.weight)}${hoveredOut.breaks ? ` (${hoveredOut.breaks} brk)` : ""}` : ""}
+                {hoveredIn ? ` · in ${fmt(hoveredIn.weight)}${hoveredIn.breaks ? ` (${hoveredIn.breaks} breaks)` : ""}` : ""}
+                {hoveredOut ? ` · out ${fmt(hoveredOut.weight)}${hoveredOut.breaks ? ` (${hoveredOut.breaks} breaks)` : ""}` : ""}
               </span>
             ) : (
               <>
@@ -86,7 +86,7 @@ export function ModuleEgoGraph({ moduleName, incoming, outgoing, onSelectModule 
           </span>
         </div>
 
-        <svg viewBox={`0 0 ${W} ${height}`} className="h-auto w-full" role="img" aria-label={`Dependency flow for ${moduleName}`}>
+        <svg viewBox={`0 0 ${W} ${height}`} className="h-auto w-full min-w-[720px]" role="img" aria-label={`Dependency flow for ${moduleName}`}>
           <text x={LEFT_X} y={16} className="fill-muted-foreground font-mono text-[10px] uppercase">
             Incoming ({incoming.length})
           </text>
@@ -173,8 +173,8 @@ export function ModuleEgoGraph({ moduleName, incoming, outgoing, onSelectModule 
                   rx={6}
                   className={cn(
                     isHover
-                      ? "fill-[#022D94]/12 stroke-[#022D94] dark:fill-[#3B82F6]/25 dark:stroke-[#60A5FA]"
-                      : "fill-background stroke-border dark:fill-[#13161C] dark:stroke-[#2A303C]",
+                      ? "fill-primary/15 stroke-primary"
+                      : "fill-node stroke-node-stroke",
                     isMut && !isHover && "stroke-rose-500/60 dark:stroke-rose-400/50",
                   )}
                   strokeWidth={isHover ? 1.75 : 1}
@@ -224,8 +224,8 @@ export function ModuleEgoGraph({ moduleName, incoming, outgoing, onSelectModule 
                   rx={6}
                   className={cn(
                     isHover
-                      ? "fill-[#022D94]/12 stroke-[#022D94] dark:fill-[#3B82F6]/25 dark:stroke-[#60A5FA]"
-                      : "fill-background stroke-border dark:fill-[#13161C] dark:stroke-[#2A303C]",
+                      ? "fill-primary/15 stroke-primary"
+                      : "fill-node stroke-node-stroke",
                     isMut && !isHover && "stroke-rose-500/60 dark:stroke-rose-400/50",
                   )}
                   strokeWidth={isHover ? 1.75 : 1}

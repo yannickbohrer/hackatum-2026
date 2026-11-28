@@ -1,6 +1,10 @@
 import { useMemo, useState } from "react"
 import { ArrowRight, Search } from "lucide-react"
 
+import { Card } from "@/components/ui/card"
+import { Input } from "@/components/ui/input"
+import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select"
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { moduleAlerts } from "@/lib/config"
 import { fmt } from "@/lib/format"
 import { cn } from "@/lib/utils"
@@ -56,98 +60,121 @@ export function SystemModules({ report, config, onSelectModule }: Props) {
       })
   }, [report.modules, report.module_roles, query, sortBy, config.cycleOnly])
 
+  const num = "px-3 text-right font-mono text-xs"
+  const sorts: [SortKey, string][] = [
+    ["breaks", "breaks"],
+    ["loc", "LOC"],
+    ["fan_in", "fan-in"],
+    ["fan_out", "fan-out"],
+    ["exposure", "exposure"],
+    ["layer", "layer"],
+    ["name", "name"],
+  ]
+
   return (
     <div className="flex flex-col gap-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-xl font-bold tracking-tight text-[#022D94] dark:text-white">System Modules ({rows.length})</h1>
-        <div className="flex flex-wrap items-center gap-2">
-          <label className="flex items-center gap-2 rounded-lg border border-border bg-card px-3 py-1.5 text-sm">
-            <Search className="size-3.5 text-muted-foreground" />
-            <input
+        <h1 className="text-xl font-semibold tracking-tight text-heading">
+          System modules <span className="font-mono text-base font-normal text-muted-foreground">{rows.length}</span>
+        </h1>
+        <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
+          <div className="relative min-w-0 flex-1 sm:w-56 sm:flex-none">
+            <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
+            <Input
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder="Search modules…"
-              className="w-44 bg-transparent text-xs outline-none placeholder:text-muted-foreground"
+              aria-label="Search modules"
+              className="pl-8"
             />
-          </label>
-          <select
-            value={sortBy}
-            onChange={(e) => setSortBy(e.target.value as SortKey)}
-            aria-label="Sort modules"
-            className="rounded-lg border border-border bg-card px-2.5 py-1.5 text-xs text-foreground outline-none"
-          >
-            <option value="breaks">Sort: Breaks</option>
-            <option value="loc">Sort: LOC</option>
-            <option value="fan_in">Sort: Fan-in</option>
-            <option value="fan_out">Sort: Fan-out</option>
-            <option value="exposure">Sort: Exposure</option>
-            <option value="layer">Sort: Layer</option>
-            <option value="name">Sort: Name</option>
-          </select>
+          </div>
+          <NativeSelect value={sortBy} onChange={(e) => setSortBy(e.target.value as SortKey)} aria-label="Sort modules">
+            {sorts.map(([k, label]) => (
+              <NativeSelectOption key={k} value={k}>
+                Sort by {label}
+              </NativeSelectOption>
+            ))}
+          </NativeSelect>
         </div>
       </div>
 
-      <div className="overflow-x-auto rounded-xl border border-border bg-card">
-        <table className="w-full border-collapse text-left text-sm">
-          <thead>
-            <tr className="border-b border-border font-mono text-[11px] uppercase tracking-wider text-muted-foreground">
-              <th className="px-4 py-3">Module</th>
-              <th className="px-3 py-3 text-right">Layer</th>
-              <th className="px-3 py-3 text-right">LOC</th>
-              <th className="px-3 py-3 text-right">In / Out</th>
-              <th className="px-3 py-3 text-right">Exposure</th>
-              <th className="px-3 py-3 text-right">Breaks</th>
-              <th className="px-3 py-3 text-right">Findings</th>
-              <th className="w-8 px-3 py-3" />
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-border">
+      <Card className="py-0">
+        <Table>
+          <TableHeader>
+            <TableRow className="text-xs hover:bg-transparent [&>th]:text-muted-foreground">
+              <TableHead className="px-4">Module</TableHead>
+              <TableHead className="px-3 text-right">Layer</TableHead>
+              <TableHead className="px-3 text-right">LOC</TableHead>
+              <TableHead className="px-3 text-right">In / out</TableHead>
+              <TableHead className="px-3 text-right">Exposure</TableHead>
+              <TableHead className="px-3 text-right">Breaks</TableHead>
+              <TableHead className="px-3 text-right">Findings</TableHead>
+              <TableHead className="w-8 px-3">
+                <span className="sr-only">Open</span>
+              </TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {rows.length === 0 && (
+              <TableRow className="hover:bg-transparent">
+                <TableCell colSpan={8} className="px-4 py-10 text-center text-sm text-muted-foreground">
+                  No modules match &ldquo;{query}&rdquo;.
+                </TableCell>
+              </TableRow>
+            )}
             {rows.map((m) => {
               const hasAlert = moduleAlerts(m, config).length > 0
+              const role = report.module_roles[m.id]
               return (
-                <tr
-                  key={m.id}
-                  onClick={() => onSelectModule(m.name)}
-                  className="group cursor-pointer transition-colors hover:bg-muted/50"
-                >
-                  <td className="max-w-md px-4 py-3">
+                <TableRow key={m.id} onClick={() => onSelectModule(m.name)} className="group cursor-pointer">
+                  <TableCell className="max-w-md px-4 py-3 whitespace-normal">
                     <div className="flex items-center gap-2">
-                      <span className="font-medium text-foreground group-hover:text-[#005EA8] dark:group-hover:text-[#60A5FA]">
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation()
+                          onSelectModule(m.name)
+                        }}
+                        className="rounded-sm font-medium text-foreground group-hover:text-link"
+                      >
                         {m.name}
-                      </span>
-                      {m.in_largest_scc && <span className="font-mono text-[10px] text-rose-600 dark:text-rose-400">cycle</span>}
-                      {hasAlert && <span className="size-1.5 rounded-full bg-amber-500 dark:bg-amber-400" title="Above configured threshold" />}
+                      </button>
+                      {m.in_largest_scc && <span className="text-[11px] text-rose-600 dark:text-rose-400">cycle</span>}
+                      {hasAlert && (
+                        <span
+                          role="img"
+                          className="size-1.5 rounded-full bg-amber-500 dark:bg-amber-400"
+                          title="Above a configured alert threshold"
+                          aria-label="Above a configured alert threshold"
+                        />
+                      )}
                     </div>
-                    {report.module_roles[m.id] && (
-                      <p className="mt-0.5 line-clamp-1 text-xs text-muted-foreground">{report.module_roles[m.id]}</p>
-                    )}
-                  </td>
-                  <td className="px-3 py-3 text-right font-mono text-xs text-muted-foreground">L{m.layer}</td>
-                  <td className="px-3 py-3 text-right font-mono text-xs text-foreground">{fmt(m.loc)}</td>
-                  <td className="px-3 py-3 text-right font-mono text-xs text-foreground">
+                    {role && <p className="mt-0.5 line-clamp-1 text-xs text-muted-foreground">{role}</p>}
+                  </TableCell>
+                  <TableCell className={cn(num, "text-muted-foreground")}>L{m.layer}</TableCell>
+                  <TableCell className={num}>{fmt(m.loc)}</TableCell>
+                  <TableCell className={num}>
                     {m.fan_in_modules} / {m.fan_out_modules}
-                  </td>
-                  <td className="px-3 py-3 text-right font-mono text-xs text-foreground">{Math.round(m.exposure * 100)}%</td>
-                  <td
+                  </TableCell>
+                  <TableCell className={num}>{Math.round(m.exposure * 100)}%</TableCell>
+                  <TableCell
                     className={cn(
-                      "px-3 py-3 text-right font-mono text-xs",
-                      m.boundary_breaks_in >= config.highBreaksThreshold
-                        ? "font-medium text-amber-600 dark:text-amber-300"
-                        : "text-foreground",
+                      num,
+                      m.boundary_breaks_in >= config.highBreaksThreshold && "font-medium text-amber-700 dark:text-amber-300",
                     )}
                   >
                     {fmt(m.boundary_breaks_in)}
-                  </td>
-                  <td className="px-3 py-3 text-right font-mono text-xs text-muted-foreground">{findingCounts.get(m.name) ?? 0}</td>
-                  <td className="px-3 py-3 text-right text-muted-foreground group-hover:text-[#005EA8] dark:group-hover:text-[#60A5FA]">
-                    <ArrowRight className="ml-auto size-3.5" />
-                  </td>
-                </tr>
+                  </TableCell>
+                  <TableCell className={cn(num, "text-muted-foreground")}>{findingCounts.get(m.name) ?? 0}</TableCell>
+                  <TableCell className="px-3 text-muted-foreground group-hover:text-link">
+                    <ArrowRight className="ml-auto size-3.5 transition-transform group-hover:translate-x-0.5" />
+                  </TableCell>
+                </TableRow>
               )
             })}
-          </tbody>
-        </table>
-      </div>
+          </TableBody>
+        </Table>
+      </Card>
     </div>
   )
 }

@@ -1,0 +1,95 @@
+import { Loader2, Play } from "lucide-react"
+
+import { Field } from "@/components/form"
+import { Segmented } from "@/components/Segmented"
+import { Button } from "@/components/ui/button"
+import { Input } from "@/components/ui/input"
+import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select"
+import { REPOS } from "@/lib/config"
+import { cn } from "@/lib/utils"
+import type { TimelineMode, UiConfig } from "@/types"
+
+interface Props {
+  config: UiConfig
+  onChange: (patch: Partial<UiConfig>) => void
+  onRunAnalysis: () => void
+  analyzing: boolean
+  analysisStatus: string | null
+  /** "stack": one column (narrow panel). "grid": two columns (settings page). */
+  layout?: "stack" | "grid"
+}
+
+export function AnalysisForm({ config, onChange, onRunAnalysis, analyzing, analysisStatus, layout = "grid" }: Props) {
+  return (
+    <div className={cn("grid gap-5", layout === "grid" && "sm:grid-cols-2")}>
+      <Field label="Repository" htmlFor="af-repo">
+        <NativeSelect id="af-repo" className="w-full" value={config.repo} onChange={(e) => onChange({ repo: e.target.value })}>
+          {REPOS.map((r) => (
+            <NativeSelectOption key={r} value={r}>
+              {r}
+            </NativeSelectOption>
+          ))}
+        </NativeSelect>
+      </Field>
+
+      <Field label="Timeline">
+        <Segmented<TimelineMode>
+          label="Timeline mode"
+          value={config.timelineMode}
+          onChange={(timelineMode) => onChange({ timelineMode })}
+          options={[
+            ["date_range", "Date range"],
+            ["commits", "Last N commits"],
+          ]}
+        />
+      </Field>
+
+      {config.timelineMode === "date_range" ? (
+        <>
+          <Field label="Start date" htmlFor="af-start">
+            <Input
+              id="af-start"
+              type="date"
+              value={config.startDate}
+              onChange={(e) => onChange({ startDate: e.target.value })}
+              className="font-mono dark:[color-scheme:dark]"
+            />
+          </Field>
+          <Field label="End date" htmlFor="af-end">
+            <Input
+              id="af-end"
+              type="date"
+              value={config.endDate}
+              onChange={(e) => onChange({ endDate: e.target.value })}
+              className="font-mono dark:[color-scheme:dark]"
+            />
+          </Field>
+        </>
+      ) : (
+        <Field label="Number of commits" htmlFor="af-commits">
+          <Input
+            id="af-commits"
+            type="number"
+            min={1}
+            max={50000}
+            value={config.lastCommits}
+            onChange={(e) => onChange({ lastCommits: Math.max(1, Number(e.target.value) || 1) })}
+            className="font-mono"
+          />
+        </Field>
+      )}
+
+      <div className={cn("flex flex-col gap-3", layout === "grid" && "sm:col-span-2")}>
+        <Button onClick={onRunAnalysis} disabled={analyzing} className="w-fit">
+          {analyzing ? <Loader2 className="animate-spin" /> : <Play />}
+          {analyzing ? "Running…" : "Run analysis"}
+        </Button>
+        {analysisStatus && (
+          <p role="status" className="rounded-lg bg-muted px-3.5 py-2.5 text-xs text-foreground">
+            {analysisStatus}
+          </p>
+        )}
+      </div>
+    </div>
+  )
+}

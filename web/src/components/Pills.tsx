@@ -1,33 +1,19 @@
-import { cn } from "@/lib/utils"
+import { Badge } from "@/components/ui/badge"
 import { dimLabel } from "@/lib/format"
-import type { Dimension, Judgment } from "@/types"
+import { cn } from "@/lib/utils"
+import type { Dimension } from "@/types"
 
-export function Pill({ className, children }: { className?: string; children: React.ReactNode }) {
+export function DimensionPill({ d, className }: { d: Dimension; className?: string }) {
   return (
-    <span className={cn("inline-flex items-center rounded-md px-2 py-0.5 font-mono text-[11px] font-medium uppercase tracking-wide", className)}>
-      {children}
-    </span>
-  )
-}
-
-export function DimensionPill({ d }: { d: Dimension }) {
-  return (
-    <Pill
-      className={
-        d === "coupling"
-          ? "bg-[#022D94]/10 text-[#022D94] dark:bg-[#3B82F6]/20 dark:text-[#93C5FD]"
-          : "bg-[#005EA8]/10 text-[#005EA8] dark:bg-sky-500/15 dark:text-sky-300"
-      }
+    <Badge
+      variant="secondary"
+      className={cn(
+        "font-normal",
+        d === "coupling" ? "bg-accent text-accent-foreground" : "bg-sky-500/10 text-sky-800 dark:bg-sky-500/15 dark:text-sky-300",
+        className,
+      )}
     >
       {dimLabel(d)}
-    </Pill>
-  )
-}
-
-export function TacticPill({ j }: { j: Judgment }) {
-  return j.abstain ? (
-    <Pill className="bg-muted text-muted-foreground">abstained</Pill>
-  ) : (
-    <Pill className="bg-[#022D94]/10 text-[#022D94] dark:bg-[#3B82F6]/20 dark:text-[#93C5FD]">{j.first_cut_refactor.tactic}</Pill>
+    </Badge>
   )
 }

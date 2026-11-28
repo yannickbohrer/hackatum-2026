@@ -1,7 +1,6 @@
 export const fmt = (n: number) => n.toLocaleString("en-US")
 export const pct = (p: number) => `p${(p * 100).toFixed(1)}`
 export const dimLabel = (d: string) => (d === "change_risk" ? "change risk" : d)
-export const short = (id: string) => id.replace(/^m:/, "")
 
 /** Split `code` spans out of LLM text so identifiers render as code. */
 export function codeSpans(text: string): { code: boolean; text: string }[] {

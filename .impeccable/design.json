@@ -1,0 +1,281 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-11-28T16:22:09.104595+00:00",
+  "title": "Design System: The-Quality-Fortress",
+  "extensions": {
+    "colorMeta": {
+      "check24-blue": {
+        "role": "primary",
+        "displayName": "CHECK24 Blue",
+        "canonical": "#022d94",
+        "tonalRamp": [
+          "#010f33",
+          "#011a57",
+          "#022d94",
+          "#1f4fc4",
+          "#4f78de",
+          "#89a6ec",
+          "#c2d2f6",
+          "#e5eefb"
+        ]
+      },
+      "link-blue": {
+        "role": "primary",
+        "displayName": "Link Blue",
+        "canonical": "#005ea8",
+        "tonalRamp": [
+          "#001f38",
+          "#00365f",
+          "#005ea8",
+          "#2a82c9",
+          "#5ea3db",
+          "#93c3ea",
+          "#c6e0f5",
+          "#e8f3fb"
+        ]
+      },
+      "pale-blue": {
+        "role": "primary",
+        "displayName": "Pale Blue",
+        "canonical": "#e5eefb"
+      },
+      "paper": {
+        "role": "neutral",
+        "displayName": "Paper",
+        "canonical": "#f7f9fc"
+      },
+      "sheet": {
+        "role": "neutral",
+        "displayName": "Sheet",
+        "canonical": "#ffffff"
+      },
+      "ink": {
+        "role": "neutral",
+        "displayName": "Ink",
+        "canonical": "#0f1b33",
+        "tonalRamp": [
+          "#0f1b33",
+          "#24324d",
+          "#3a4966",
+          "#4d5e7a",
+          "#71809a",
+          "#9aa6ba",
+          "#c6cedb",
+          "#eef2f8"
+        ]
+      },
+      "graphite": {
+        "role": "neutral",
+        "displayName": "Graphite",
+        "canonical": "#4d5e7a"
+      },
+      "mist": {
+        "role": "neutral",
+        "displayName": "Mist",
+        "canonical": "#eef2f8"
+      },
+      "hairline": {
+        "role": "neutral",
+        "displayName": "Hairline",
+        "canonical": "#d8e1ee"
+      },
+      "alarm-red": {
+        "role": "status",
+        "displayName": "Alarm Red",
+        "canonical": "#d92d20",
+        "tonalRamp": [
+          "#4a0f0b",
+          "#7a1912",
+          "#d92d20",
+          "#e9584d",
+          "#f2847b",
+          "#f7aea8",
+          "#fbd5d2",
+          "#fdeeed"
+        ]
+      },
+      "masthead": {
+        "role": "primary",
+        "displayName": "Masthead",
+        "canonical": "#022d94"
+      }
+    },
+    "typographyMeta": {
+      "display": {
+        "displayName": "Display",
+        "purpose": "Headline numbers on the overview."
+      },
+      "headline": {
+        "displayName": "Headline",
+        "purpose": "Module name on Module Detail."
+      },
+      "title": {
+        "displayName": "Title",
+        "purpose": "Page titles, finding names, module stats."
+      },
+      "subhead": {
+        "displayName": "Subhead",
+        "purpose": "Section headings inside a page, in CHECK24 blue."
+      },
+      "body": {
+        "displayName": "Body",
+        "purpose": "Prose, role briefs, table cells."
+      },
+      "label": {
+        "displayName": "Label",
+        "purpose": "Field labels, stat labels, column headers."
+      },
+      "data": {
+        "displayName": "Data",
+        "purpose": "Counts, scores, SHAs, dates, paths."
+      }
+    },
+    "shadows": [
+      {
+        "name": "xs",
+        "value": "0 1px 2px 0 rgb(0 0 0 / 0.05)",
+        "purpose": "Only shadow in the system; a few data containers."
+      }
+    ],
+    "motion": [
+      {
+        "name": "nav-pill",
+        "value": "spring, bounce 0.15, duration 0.35s",
+        "purpose": "Active nav pill slides between views."
+      },
+      {
+        "name": "state",
+        "value": "150ms ease (Tailwind transition-colors)",
+        "purpose": "Hover and selection colour changes."
+      }
+    ],
+    "breakpoints": [
+      {
+        "name": "sm",
+        "value": "640px"
+      },
+      {
+        "name": "md",
+        "value": "768px"
+      },
+      {
+        "name": "lg",
+        "value": "1024px"
+      },
+      {
+        "name": "xl",
+        "value": "1280px"
+      }
+    ]
+  },
+  "components": [
+    {
+      "name": "Primary Button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "The one main action per view (Run analysis).",
+      "html": "<button class=\"ds-btn-primary\"><svg width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><polygon points=\"6 3 20 12 6 21 6 3\"/></svg>Run analysis</button>",
+      "css": ".ds-btn-primary{display:inline-flex;align-items:center;gap:6px;height:32px;padding:0 10px;border:1px solid transparent;border-radius:8px;background:#022d94;color:#fff;font:500 14px 'Geist Variable',sans-serif;cursor:pointer;transition:background .15s}.ds-btn-primary:hover{background:rgb(2 45 148 / .8)}.ds-btn-primary:focus-visible{outline:none;border-color:#005ea8;box-shadow:0 0 0 3px rgb(0 94 168 / .5)}"
+    },
+    {
+      "name": "Outline Button",
+      "kind": "button",
+      "refersTo": "button-outline",
+      "description": "Secondary actions: Load report.json, Load, pagination.",
+      "html": "<button class=\"ds-btn-outline\">Load report.json</button>",
+      "css": ".ds-btn-outline{height:28px;padding:0 10px;border:1px solid #d8e1ee;border-radius:6.4px;background:#f7f9fc;color:#0f1b33;font:500 12.8px 'Geist Variable',sans-serif;cursor:pointer;transition:background .15s}.ds-btn-outline:hover{background:#eef2f8}.ds-btn-outline:focus-visible{outline:none;border-color:#005ea8;box-shadow:0 0 0 3px rgb(0 94 168 / .5)}"
+    },
+    {
+      "name": "Segmented Toggle",
+      "kind": "custom",
+      "refersTo": "segmented-on",
+      "description": "shadcn ToggleGroup, outline variant; selected segment solid blue.",
+      "html": "<div class=\"ds-seg\"><button class=\"ds-seg-item on\">Back-edges</button><button class=\"ds-seg-item\">Breaks</button><button class=\"ds-seg-item\">All</button></div>",
+      "css": ".ds-seg{display:inline-flex}.ds-seg-item{height:28px;padding:0 10px;border:1px solid #cfd9e8;border-left-width:0;background:transparent;color:#4d5e7a;font:500 12px 'Geist Variable',sans-serif;cursor:pointer}.ds-seg-item:first-child{border-left-width:1px;border-radius:8px 0 0 8px}.ds-seg-item:last-child{border-radius:0 8px 8px 0}.ds-seg-item:hover{background:#eef2f8;color:#0f1b33}.ds-seg-item.on{background:#022d94;border-color:#022d94;color:#fff}.ds-seg-item:focus-visible{outline:none;box-shadow:0 0 0 3px rgb(0 94 168 / .5);position:relative}"
+    },
+    {
+      "name": "Search Input",
+      "kind": "input",
+      "refersTo": "input",
+      "description": "shadcn Input with a leading search icon.",
+      "html": "<label class=\"ds-search\"><svg width=\"14\" height=\"14\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"#4d5e7a\" stroke-width=\"2\"><circle cx=\"11\" cy=\"11\" r=\"8\"/><path d=\"m21 21-4.3-4.3\"/></svg><input placeholder=\"Search modules\u2026\"></label>",
+      "css": ".ds-search{position:relative;display:inline-flex;align-items:center;width:224px}.ds-search svg{position:absolute;left:10px}.ds-search input{width:100%;height:32px;padding:0 10px 0 32px;border:1px solid #cfd9e8;border-radius:8px;background:transparent;color:#0f1b33;font:400 14px 'Geist Variable',sans-serif;transition:border-color .15s,box-shadow .15s}.ds-search input::placeholder{color:#4d5e7a}.ds-search input:focus-visible{outline:none;border-color:#005ea8;box-shadow:0 0 0 3px rgb(0 94 168 / .5)}"
+    },
+    {
+      "name": "Masthead Nav",
+      "kind": "nav",
+      "refersTo": "button-on-masthead",
+      "description": "Blue masthead with the sliding white pill on the active view.",
+      "html": "<nav class=\"ds-mast\"><b>CHECK24</b><span class=\"ds-mast-name\">The-Quality-Fortress</span><a class=\"on\">Graph</a><a>Modules</a><a>Global KPIs</a><a>Config</a></nav>",
+      "css": ".ds-mast{display:flex;align-items:center;gap:4px;height:56px;padding:0 24px;background:#022d94;border-bottom:1px solid #01206b;color:#fff;font:600 12px 'Geist Variable',sans-serif}.ds-mast b{font-style:italic;font-size:18px;margin-right:12px}.ds-mast-name{font-size:14px;margin-right:auto;padding-left:12px;border-left:1px solid rgb(255 255 255 / .25)}.ds-mast a{padding:6px 12px;border-radius:6.4px;color:rgb(255 255 255 / .8);cursor:pointer;transition:background .15s,color .15s}.ds-mast a:hover{background:rgb(255 255 255 / .1);color:#fff}.ds-mast a.on{background:#fff;color:#022d94}"
+    },
+    {
+      "name": "Dimension Chip",
+      "kind": "chip",
+      "refersTo": "chip-dimension",
+      "description": "Finding dimension, sentence case.",
+      "html": "<span class=\"ds-chip\">coupling</span>",
+      "css": ".ds-chip{display:inline-flex;align-items:center;height:20px;padding:0 8px;border-radius:9999px;background:#e5eefb;color:#022d94;font:400 12px 'Geist Variable',sans-serif}"
+    },
+    {
+      "name": "Stat Strip",
+      "kind": "custom",
+      "refersTo": "data-container",
+      "description": "Headline facts on the page, divided by hairlines.",
+      "html": "<dl class=\"ds-stats\"><div><dt>System modules</dt><dd>34</dd><dd class=\"sub\">722,469 LOC</dd></div><div><dt>In largest cycle</dt><dd class=\"danger\">33</dd><dd class=\"sub\">97% of modules</dd></div><div><dt>Boundary breaks</dt><dd class=\"danger\">5,407</dd><dd class=\"sub\">52% of imports</dd></div></dl>",
+      "css": ".ds-stats{display:flex;margin:0;font-family:'Geist Variable',sans-serif}.ds-stats div{flex:1;padding:0 24px;border-left:1px solid #d8e1ee}.ds-stats div:first-child{padding-left:0;border-left:0}.ds-stats dt{font-size:12px;color:#4d5e7a}.ds-stats dd{margin:2px 0 0;font-size:36px;font-weight:600;letter-spacing:-.025em;color:#022d94;font-variant-numeric:tabular-nums}.ds-stats dd.danger{color:#d92d20}.ds-stats dd.sub{font-size:12px;font-weight:400;letter-spacing:0;color:#4d5e7a}"
+    }
+  ],
+  "narrative": {
+    "northStar": "The Survey Report",
+    "overview": "**Creative North Star: \"The Survey Report\"**\n\nThe interface reads like a structural engineer's survey of a building: the measurements come first, laid out plainly on the page, and the problems are marked where they occur. Nothing is decorative. Numbers are large and exact, rules are hairline-thin, and every claim sits next to the evidence it came from. The reader is a senior engineer or manager who has never seen this repository; the page has to brief them without a guide, on a laptop and on a projector.\n\nStructure comes from rules, spacing and alignment, not from boxes. A view is a sheet of paper with a title, a row of headline numbers, and ruled sections beneath. Cards exist only where content is a contained object: a table, the dependency graph, a code excerpt. CHECK24 blue is the ink of the report: headings, the masthead, the primary action, selected states and data bars. Red is reserved for what is wrong.\n\nControls are confident and branded: the primary action and every selected state carry solid CHECK24 blue, so the reader always sees what is chosen and what to press.",
+    "keyCharacteristics": [
+      "Flat, ruled pages; cards only for tables, graphs and code.",
+      "Headline numbers set large in semibold Geist with tabular figures.",
+      "CHECK24 blue masthead and headings; red only for cycles, breaks and danger.",
+      "Monospace only for data: SHAs, counts, scores, paths and code.",
+      "Sentence case everywhere; no eyebrows, no uppercase labels."
+    ],
+    "rules": [
+      {
+        "name": "The Ink Rule",
+        "body": "CHECK24 blue marks brand, headings, the primary action and selection. It is never a background tint for whole sections.",
+        "section": "colors"
+      },
+      {
+        "name": "The Red Means Wrong Rule",
+        "body": "Red and amber appear only on facts that indicate a problem (cycles, back-edges, boundary breaks, failed checks). Never use them for emphasis or decoration.",
+        "section": "colors"
+      },
+      {
+        "name": "The Data Is Mono Rule",
+        "body": "Monospace marks measured or machine values only. Labels, headings and prose are never set in mono, and never in uppercase with letter-spacing.",
+        "section": "typography"
+      },
+      {
+        "name": "The No Eyebrow Rule",
+        "body": "No small label above a heading. The heading names the section on its own.",
+        "section": "typography"
+      },
+      {
+        "name": "The Flat Report Rule",
+        "body": "Sections are not cards. A box appears only around a contained object: a table, the graph canvas, a code excerpt. Never nest a card inside a card.",
+        "section": "elevation"
+      }
+    ],
+    "dos": [
+      "Do lay sections directly on the page, separated by hairline rules and 32px of space.",
+      "Do keep the CHECK24 logo and blue masthead on every view.",
+      "Do show the selected state and the primary action in solid CHECK24 blue.",
+      "Do set every number, SHA and path in tabular monospace.",
+      "Do use the theme tokens (`heading`, `link`, `primary`, `accent`, `node`, `masthead`) rather than hex values in components."
+    ],
+    "donts": [
+      "Don't wrap page sections in cards or nest cards inside cards.",
+      "Don't use eyebrow labels, uppercase tracked labels or monospace for headings.",
+      "Don't add decorative backgrounds, count-up animations or glow effects.",
+      "Don't use red or amber for anything other than a problem.",
+      "Don't write instructional helper sentences under headings (\"click a module to\u2026\"); the page should explain itself through structure."
+    ]
+  }
+}

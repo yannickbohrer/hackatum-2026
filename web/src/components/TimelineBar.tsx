@@ -1,5 +1,7 @@
 import { SlidersHorizontal } from "lucide-react"
 
+import { Button } from "@/components/ui/button"
+import { Slider } from "@/components/ui/slider"
 import { formatTimelineSummary } from "@/lib/config"
 import type { Report, UiConfig } from "@/types"
 
@@ -31,29 +33,31 @@ export function TimelineBar({ report, config, snapshotIndex, onSnapshotChange, o
     <div className="flex flex-wrap items-center gap-4 border-t border-border pt-3 text-xs text-muted-foreground">
       <span className="font-mono">{formatTimelineSummary(config)}</span>
 
-      <input
-        type="range"
-        min={0}
-        max={Math.max(0, snapshots.length - 1)}
-        value={Math.min(snapshotIndex, snapshots.length - 1)}
-        disabled={!isMulti}
-        onChange={(e) => onSnapshotChange(Number(e.target.value))}
-        aria-label="Timeline snapshot"
-        className="h-1 min-w-[160px] flex-1 cursor-pointer appearance-none rounded-full bg-muted accent-[#022D94] dark:accent-[#3B82F6] disabled:cursor-default disabled:opacity-45"
-      />
+      {isMulti ? (
+        <Slider
+          min={0}
+          max={snapshots.length - 1}
+          value={[Math.min(snapshotIndex, snapshots.length - 1)]}
+          onValueChange={([v]) => onSnapshotChange(v)}
+          aria-label="Timeline snapshot"
+          className="min-w-[160px] flex-1"
+        />
+      ) : (
+        <span className="flex-1" />
+      )}
 
-      <span className="font-mono text-foreground">
-        {current.committed_at.slice(0, 10)}
-        {isMulti ? ` (${snapshotIndex + 1}/${snapshots.length})` : ""}
+      <span>
+        {isMulti ? "" : "snapshot "}
+        <span className="font-mono text-foreground">
+          {current.committed_at.slice(0, 10)}
+          {isMulti ? ` (${snapshotIndex + 1}/${snapshots.length})` : ""}
+        </span>
       </span>
 
-      <button
-        onClick={onOpenConfig}
-        className="inline-flex items-center gap-1 text-muted-foreground transition-colors hover:text-foreground"
-      >
-        <SlidersHorizontal className="size-3" />
-        Range
-      </button>
+      <Button variant="ghost" size="xs" onClick={onOpenConfig} className="text-muted-foreground">
+        <SlidersHorizontal />
+        Change range
+      </Button>
     </div>
   )
 }

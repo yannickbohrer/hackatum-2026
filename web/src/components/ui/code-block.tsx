@@ -8,7 +8,7 @@ import atomDark from "react-syntax-highlighter/dist/esm/styles/prism/atom-dark";
 // Faultline only shows Java and TypeScript; register just those to keep the bundle small.
 SyntaxHighlighter.registerLanguage("java", java);
 SyntaxHighlighter.registerLanguage("typescript", typescript);
-import { IconCheck, IconCopy } from "@tabler/icons-react";
+import { Check, Copy } from "lucide-react";
 
 type CodeBlockProps = {
   language: string;
@@ -90,10 +90,12 @@ export const CodeBlock = ({
             <div className="min-w-0 text-xs text-zinc-400 break-all">{filename}</div>
             <div className="flex shrink-0 items-center gap-3">{headerRight}
             <button
+              type="button"
               onClick={copyToClipboard}
-              className="flex items-center gap-1 text-xs text-zinc-400 hover:text-zinc-200 transition-colors font-sans"
+              aria-label={copied ? "Copied" : "Copy code"}
+              className="flex items-center gap-1 rounded-sm text-xs text-zinc-400 hover:text-zinc-200 transition-colors font-sans"
             >
-              {copied ? <IconCheck size={14} /> : <IconCopy size={14} />}
+              {copied ? <Check className="size-3.5" /> : <Copy className="size-3.5" />}
             </button></div>
           </div>
         )}
