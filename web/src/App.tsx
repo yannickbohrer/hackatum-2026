@@ -1,9 +1,8 @@
 import { useEffect, useState } from "react"
-import { motion, useMotionTemplate, useMotionValue, useSpring } from "motion/react"
+import { motion } from "motion/react"
 import { ChevronLeft, Loader2, Moon, Play, Sun } from "lucide-react"
 
 import { DotPattern } from "@/components/ui/dot-pattern"
-import { Spotlight } from "@/components/ui/spotlight-new"
 import { DEFAULT_CONFIG, formatTimelineSummary, isConfigModified } from "@/lib/config"
 import { cn } from "@/lib/utils"
 import type { Report, UiConfig } from "@/types"
@@ -227,39 +226,15 @@ export default function App() {
   const updateConfig = (patch: Partial<UiConfig>) => setConfig((prev) => ({ ...prev, ...patch }))
   const configModified = isConfigModified(config)
 
-  const cursorX = useMotionValue(-600)
-  const cursorY = useMotionValue(-600)
-  const smoothX = useSpring(cursorX, { stiffness: 180, damping: 28, mass: 0.6 })
-  const smoothY = useSpring(cursorY, { stiffness: 180, damping: 28, mass: 0.6 })
-  const cursorGlow = useMotionTemplate`radial-gradient(520px circle at ${smoothX}px ${smoothY}px, rgba(99, 102, 241, 0.08), transparent 75%)`
-
-  useEffect(() => {
-    const onMove = (e: PointerEvent) => {
-      cursorX.set(e.clientX)
-      cursorY.set(e.clientY)
-    }
-    window.addEventListener("pointermove", onMove, { passive: true })
-    return () => window.removeEventListener("pointermove", onMove)
-  }, [cursorX, cursorY])
-
   return (
     <div className="relative min-h-screen overflow-x-clip bg-background text-foreground">
-      {/* Subtle Magic UI ambient background + cursor light */}
       <div aria-hidden="true" className="pointer-events-none fixed inset-0 z-0 overflow-hidden">
-        <Spotlight
-          duration={10}
-          xOffset={80}
-          gradientFirst="radial-gradient(68.54% 68.72% at 55.02% 31.46%, hsla(239, 84%, 67%, .09) 0, hsla(239, 84%, 60%, .025) 50%, transparent 80%)"
-          gradientSecond="radial-gradient(50% 50% at 50% 50%, hsla(262, 83%, 68%, .06) 0, hsla(262, 83%, 58%, .015) 80%, transparent 100%)"
-          gradientThird="radial-gradient(50% 50% at 50% 50%, hsla(210, 100%, 70%, .04) 0, transparent 80%)"
-        />
         <DotPattern
           width={24}
           height={24}
           cr={1}
-          className="opacity-25 [mask-image:radial-gradient(65%_55%_at_50%_0%,black,transparent)] dark:opacity-20"
+          className="opacity-20 [mask-image:radial-gradient(60%_45%_at_50%_0%,black,transparent)] dark:opacity-15"
         />
-        <motion.div className="absolute inset-0" style={{ background: cursorGlow }} />
       </div>
 
       <header className="sticky top-0 z-40 border-b border-border bg-background/85 backdrop-blur-md">
