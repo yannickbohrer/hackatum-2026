@@ -1,0 +1,811 @@
+<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
+<title>Faultline Hackathon Plan</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@400;500;600&display=swap">
+<style>
+/* Layout: single reading column (max 1120px), sections in build order; mocks sit in framed "app windows". */
+:root {
+  --bg: #f5f7fa; --surface: #ffffff; --surface-2: #edf0f5; --fg: #131923; --muted: #5a6474; --line: #dbe1e9;
+  --accent: #2b59e6; --accent-soft: #e3eafd; --llm: #7c46d1; --llm-soft: #f0e8fb;
+  --crit: #d0433b; --crit-soft: #fbe5e3; --warn: #c97b10; --warn-soft: #fbf0dc; --ok: #24895b; --ok-soft: #e0f3ea;
+  --code-bg: #f1f3f7; --ink: #0f1626; --ink-fg: #c9d4ea; --ink-hi: #ffffff; --ink-dim: #7f8ba3; --ink-amber: #f2b73f;
+  --font-body: "Geist", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: "Geist Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0d1117; --surface: #141a22; --surface-2: #1b232e; --fg: #e5e9ef; --muted: #98a2b2; --line: #2a3340;
+    --accent: #7393ff; --accent-soft: #1c2747; --llm: #b28cf5; --llm-soft: #2a2140;
+    --crit: #ff6d63; --crit-soft: #3a1d1c; --warn: #f0a742; --warn-soft: #3a2b14; --ok: #4cc38a; --ok-soft: #15301f;
+    --code-bg: #10151c; --ink: #070b14; --ink-fg: #c9d4ea; --ink-hi: #ffffff; --ink-dim: #7f8ba3; --ink-amber: #f2b73f;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0d1117; --surface: #141a22; --surface-2: #1b232e; --fg: #e5e9ef; --muted: #98a2b2; --line: #2a3340;
+  --accent: #7393ff; --accent-soft: #1c2747; --llm: #b28cf5; --llm-soft: #2a2140;
+  --crit: #ff6d63; --crit-soft: #3a1d1c; --warn: #f0a742; --warn-soft: #3a2b14; --ok: #4cc38a; --ok-soft: #15301f;
+  --code-bg: #10151c; --ink: #070b14; --ink-fg: #c9d4ea; --ink-hi: #ffffff; --ink-dim: #7f8ba3; --ink-amber: #f2b73f;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; }
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+body { background: var(--bg); color: var(--fg); font-family: var(--font-body); font-size: 15px; line-height: 1.55; }
+.wrap { max-width: 1120px; margin: 0 auto; padding-block: 40px 80px; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); display: flex; flex-direction: column; gap: 64px; }
+h1, h2, h3 { text-wrap: balance; margin: 0; line-height: 1.2; }
+h1 { font-size: clamp(2.2rem, 5vw, 3.2rem); font-weight: 700; letter-spacing: -0.03em; }
+h2 { font-size: 1.55rem; font-weight: 650; letter-spacing: -0.02em; }
+h3 { font-size: 1.05rem; font-weight: 600; }
+p { margin: 0; max-width: 70ch; }
+code { font-family: var(--font-mono); font-size: 0.86em; }
+.muted { color: var(--muted); }
+.small { font-size: 0.88rem; }
+.eyebrow { font-family: var(--font-mono); font-size: 0.74rem; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+a { color: var(--accent); }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+header { display: flex; flex-direction: column; gap: 18px; }
+header .lede { font-size: 1.12rem; color: var(--muted); max-width: 64ch; }
+header .lede strong { color: var(--fg); font-weight: 600; }
+.facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 1px; background: var(--line); border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+.facts > div { background: var(--surface); padding: 14px 16px; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.facts b { font-size: 1.3rem; font-weight: 650; font-variant-numeric: tabular-nums; letter-spacing: -0.01em; }
+.facts span { color: var(--muted); font-size: 0.88rem; }
+.toc { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 0.88rem; }
+.toc a { color: var(--muted); text-decoration: none; border-bottom: 1px solid var(--line); }
+.toc a:hover, .toc a:focus-visible { color: var(--accent); border-color: var(--accent); }
+
+section { display: flex; flex-direction: column; gap: 20px; scroll-margin-top: 16px; }
+.sec-head { display: flex; flex-direction: column; gap: 6px; }
+.sec-head .eyebrow { color: var(--accent); }
+
+.quotes { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 16px; }
+.quote { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.quote blockquote { margin: 0; background: var(--ink); color: var(--ink-hi); border-radius: 10px; padding: 14px 16px; font-weight: 600; font-size: 0.98rem; line-height: 1.4; }
+.quote blockquote span { display: block; font-family: var(--font-mono); font-size: 0.68rem; letter-spacing: 0.08em; text-transform: uppercase; color: var(--ink-amber); margin-bottom: 6px; font-weight: 500; }
+.quote p { font-size: 0.9rem; color: var(--muted); }
+.quote p b { color: var(--fg); font-weight: 600; }
+
+.tbl-wrap { overflow-x: auto; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
+table { border-collapse: collapse; width: 100%; font-size: 0.9rem; }
+th, td { text-align: left; vertical-align: top; padding: 10px 14px; border-bottom: 1px solid var(--line); }
+th { font-weight: 600; font-size: 0.76rem; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); background: var(--surface-2); white-space: nowrap; }
+tr:last-child td { border-bottom: 0; }
+td:first-child { font-weight: 600; }
+.tbl-plan { min-width: 760px; }
+
+.two { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 20px; align-items: start; }
+@media (max-width: 820px) { .two { grid-template-columns: 1fr; } }
+.panel { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 16px; display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.panel ul, .panel ol { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 6px; font-size: 0.9rem; }
+.panel.dim { border-top: 3px solid var(--accent); }
+.panel.dim2 { border-top: 3px solid var(--warn); }
+.panel .tag { font-family: var(--font-mono); font-size: 0.72rem; color: var(--muted); }
+pre.code { margin: 0; background: var(--code-bg); border: 1px solid var(--line); border-radius: 8px; padding: 14px; overflow-x: auto; font-family: var(--font-mono); font-size: 0.78rem; line-height: 1.55; }
+.k { color: var(--accent); } .s { color: var(--ok); } .c { color: var(--muted); } .l { color: var(--llm); }
+.formula { font-family: var(--font-mono); font-size: 0.84rem; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 16px; overflow-x: auto; line-height: 1.8; white-space: pre; }
+.note { border-left: 3px solid var(--accent); background: var(--surface); padding: 12px 14px; border-radius: 0 8px 8px 0; font-size: 0.9rem; display: flex; flex-direction: column; gap: 6px; }
+
+.flow { display: flex; flex-wrap: wrap; align-items: stretch; gap: 8px; }
+.flow .step { flex: 1 1 150px; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 12px; display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.flow .step.gate { border-color: var(--ok); background: var(--ok-soft); }
+.flow .step b { font-size: 0.9rem; }
+.flow .step span { font-size: 0.8rem; color: var(--muted); }
+.flow .arrow { align-self: center; color: var(--muted); font-family: var(--font-mono); }
+@media (max-width: 700px) { .flow .arrow { display: none; } }
+
+.stages { display: grid; grid-template-columns: 5fr 3fr 2fr; gap: 12px; }
+@media (max-width: 900px) { .stages { grid-template-columns: 1fr; } }
+.stage { border-radius: 10px; border: 1px solid var(--line); background: var(--surface); padding: 14px; display: flex; flex-direction: column; gap: 10px; min-width: 0; border-top: 4px solid var(--accent); }
+.stage.llm { border-top-color: var(--llm); background: var(--llm-soft); }
+.stage.web { border-top-color: var(--ok); }
+.stage .hd { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+.stage .hd b { font-family: var(--font-mono); font-size: 1rem; }
+.stage .hd span { font-size: 0.74rem; color: var(--muted); }
+.stage ol { margin: 0; padding-left: 18px; font-size: 0.84rem; display: flex; flex-direction: column; gap: 4px; }
+.stage .outs { display: flex; gap: 6px; flex-wrap: wrap; margin-top: auto; }
+.stage .out { font-family: var(--font-mono); font-size: 0.74rem; background: var(--accent-soft); color: var(--accent); padding: 3px 8px; border-radius: 4px; }
+.stage.llm .out { background: var(--surface); color: var(--llm); }
+.stage.web .out { background: var(--ok-soft); color: var(--ok); }
+.bands { display: grid; grid-template-columns: 5fr 5fr; gap: 12px; font-size: 0.8rem; font-weight: 600; }
+.bands div { border-top: 3px solid var(--accent); padding-top: 6px; color: var(--accent); }
+.bands div + div { border-color: var(--llm); color: var(--llm); }
+@media (max-width: 900px) { .bands { display: none; } }
+
+.pill { display: inline-flex; align-items: center; font-family: var(--font-mono); font-size: 0.68rem; font-weight: 600; letter-spacing: 0.04em; padding: 2px 6px; border-radius: 4px; white-space: nowrap; }
+.p-crit { background: var(--crit-soft); color: var(--crit); }
+.p-high { background: var(--warn-soft); color: var(--warn); }
+.p-med { background: var(--accent-soft); color: var(--accent); }
+.p-ok { background: var(--ok-soft); color: var(--ok); }
+.p-llm { background: var(--llm-soft); color: var(--llm); }
+.p-cut { background: var(--surface-2); color: var(--muted); border: 1px solid var(--line); }
+
+.harness { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px; }
+.harness .panel h3 { display: flex; gap: 8px; align-items: center; }
+.slide-line { background: var(--ink); color: var(--ink-hi); border-radius: 10px; padding: 14px 18px; font-family: var(--font-mono); font-size: 0.92rem; overflow-x: auto; white-space: nowrap; }
+.slide-line b { color: var(--ink-amber); font-weight: 600; }
+
+.mock-note { display: flex; gap: 10px; align-items: baseline; font-size: 0.88rem; color: var(--muted); border-left: 3px solid var(--warn); padding: 4px 0 4px 12px; }
+.mock { display: flex; flex-direction: column; gap: 8px; }
+.window { border: 1px solid var(--line); border-radius: 12px; background: var(--surface); overflow: hidden; box-shadow: 0 1px 2px rgba(0,0,0,.04), 0 8px 24px -12px rgba(20,30,60,.18); }
+.titlebar { display: flex; align-items: center; gap: 10px; padding: 9px 14px; border-bottom: 1px solid var(--line); background: var(--surface-2); font-size: 0.8rem; flex-wrap: wrap; }
+.dots { display: flex; gap: 5px; }
+.dots i { width: 9px; height: 9px; border-radius: 50%; background: var(--line); display: block; }
+.titlebar .crumb { font-family: var(--font-mono); color: var(--muted); min-width: 0; overflow-wrap: anywhere; }
+.titlebar .crumb b { color: var(--fg); font-weight: 600; }
+.titlebar .tabs { margin-left: auto; display: flex; gap: 4px; flex-wrap: wrap; }
+.titlebar .tabs span { padding: 2px 8px; border-radius: 4px; color: var(--muted); }
+.titlebar .tabs span.on { background: var(--surface); color: var(--fg); border: 1px solid var(--line); }
+.receipt { display: flex; flex-wrap: wrap; gap: 4px 18px; padding: 8px 14px; border-bottom: 1px solid var(--line); font-family: var(--font-mono); font-size: 0.74rem; color: var(--muted); font-variant-numeric: tabular-nums; }
+.receipt b { color: var(--fg); font-weight: 600; }
+.receipt .v { color: var(--ok); }
+.mock-caption { font-size: 0.86rem; color: var(--muted); }
+
+.landing { display: grid; grid-template-columns: 330px minmax(0, 1fr); }
+@media (max-width: 960px) { .landing { grid-template-columns: 1fr; } }
+.landing > * { min-width: 0; }
+.side { border-right: 1px solid var(--line); display: flex; flex-direction: column; }
+@media (max-width: 960px) { .side { border-right: 0; border-bottom: 1px solid var(--line); } }
+.overview { padding: 14px; display: flex; flex-direction: column; gap: 6px; border-bottom: 1px solid var(--line); font-size: 0.82rem; }
+.overview .row { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.chips { display: flex; gap: 6px; flex-wrap: wrap; font-size: 0.76rem; }
+.chips span { border: 1px solid var(--line); border-radius: 999px; padding: 3px 10px; color: var(--muted); }
+.chips span.on { border-color: var(--crit); color: var(--crit); background: var(--crit-soft); font-weight: 600; }
+.side .chips { padding: 10px 14px; border-bottom: 1px solid var(--line); }
+.fc { padding: 10px 14px; border-bottom: 1px solid var(--line); display: flex; flex-direction: column; gap: 5px; font-size: 0.82rem; }
+.fc:last-child { border-bottom: 0; }
+.fc.on { background: var(--accent-soft); box-shadow: inset 3px 0 0 var(--accent); }
+.fc .top { display: flex; gap: 8px; align-items: baseline; justify-content: space-between; }
+.fc .top b { font-weight: 600; line-height: 1.3; overflow-wrap: anywhere; }
+.fc .top span { font-family: var(--font-mono); font-size: 0.74rem; color: var(--muted); font-variant-numeric: tabular-nums; }
+.fc .meta { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; color: var(--muted); font-size: 0.74rem; }
+.mapwrap { padding: 12px; display: flex; flex-direction: column; gap: 8px; }
+.mapwrap svg { width: 100%; height: auto; display: block; }
+.legend { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 0.74rem; color: var(--muted); }
+.legend i { display: inline-block; width: 18px; height: 3px; vertical-align: middle; margin-right: 5px; border-radius: 2px; }
+
+.card2 { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+@media (max-width: 900px) { .card2 { grid-template-columns: 1fr; } }
+.card2 > div { padding: 16px; display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.card2 > div + div { border-left: 1px solid var(--line); }
+@media (max-width: 900px) { .card2 > div + div { border-left: 0; border-top: 1px solid var(--line); } }
+.factblock { background: var(--ink); color: var(--ink-fg); border-radius: 10px; padding: 14px 16px; font-family: var(--font-mono); font-size: 0.78rem; line-height: 1.7; overflow-x: auto; }
+.factblock .t { color: var(--ink-hi); font-weight: 600; }
+.factblock .f { display: block; white-space: nowrap; }
+.factblock .f::before { content: "→ "; color: var(--ink-dim); }
+.factblock .f u { text-decoration-color: var(--ink-dim); text-underline-offset: 3px; }
+.factblock .m { color: var(--ink-dim); }
+.judg { border: 2px solid var(--accent); border-radius: 10px; padding: 14px 16px; display: flex; flex-direction: column; gap: 10px; font-size: 0.86rem; }
+.judg .h { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+.judg dl { margin: 0; display: flex; flex-direction: column; gap: 8px; }
+.judg dt { font-family: var(--font-mono); font-size: 0.7rem; letter-spacing: 0.05em; text-transform: uppercase; color: var(--muted); }
+.judg dd { margin: 0; }
+.cite { font-family: var(--font-mono); font-size: 0.76rem; color: var(--accent); background: var(--accent-soft); padding: 1px 5px; border-radius: 4px; white-space: nowrap; }
+.srcpath { font-family: var(--font-mono); font-size: 0.72rem; color: var(--muted); overflow-wrap: anywhere; display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.src { font-family: var(--font-mono); font-size: 0.72rem; line-height: 1.6; background: var(--code-bg); border-radius: 6px; border: 1px solid var(--line); overflow-x: auto; }
+.src div { display: grid; grid-template-columns: 38px max-content; white-space: pre; }
+.src div span:first-child { color: var(--muted); text-align: right; padding-right: 10px; user-select: none; }
+.src div.hl { background: var(--accent-soft); box-shadow: inset 2px 0 0 var(--accent); }
+
+.dsm { border-collapse: collapse; font-family: var(--font-mono); font-size: 0.74rem; width: auto; font-variant-numeric: tabular-nums; }
+.dsm th, .dsm td { border: 1px solid var(--line); padding: 0; width: 40px; height: 30px; text-align: center; vertical-align: middle; background: var(--surface); text-transform: none; letter-spacing: 0; color: var(--fg); font-weight: 400; }
+.dsm th.rh { text-align: right; padding: 0 10px; width: auto; white-space: nowrap; color: var(--muted); }
+.dsm th.ch { height: 92px; vertical-align: bottom; padding-bottom: 6px; color: var(--muted); }
+.dsm th.ch span { writing-mode: vertical-rl; transform: rotate(180deg); display: inline-block; }
+.dsm td.d { background: var(--surface-2); }
+.dsm td.n { background: var(--accent-soft); color: var(--accent); }
+.dsm td.v { background: var(--crit-soft); color: var(--crit); font-weight: 600; }
+.dsm td.sel { box-shadow: inset 0 0 0 2px var(--crit); }
+.dsm-body { padding: 16px; display: flex; gap: 24px; flex-wrap: wrap; align-items: flex-start; }
+.dsm-body .scroller { overflow-x: auto; max-width: 100%; }
+.dsm-body .aside { flex: 1 1 240px; display: flex; flex-direction: column; gap: 10px; font-size: 0.86rem; min-width: 0; }
+
+.tl-scroll { overflow-x: auto; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
+.tl { display: grid; grid-template-columns: 170px repeat(5, minmax(140px, 1fr)); min-width: 900px; }
+.tl > div { padding: 8px; border-bottom: 1px solid var(--line); font-size: 0.8rem; min-width: 0; }
+.tl .th { font-weight: 600; font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); background: var(--surface-2); }
+.tl .lane { font-weight: 600; border-right: 1px solid var(--line); display: flex; flex-direction: column; gap: 2px; }
+.tl .lane small { font-weight: 400; color: var(--muted); font-size: 0.74rem; }
+.tl .blk { padding: 6px; }
+.tl .blk span { display: block; background: var(--accent-soft); border-left: 3px solid var(--accent); padding: 5px 7px; border-radius: 4px; line-height: 1.35; height: 100%; }
+.tl .blk.l span { background: var(--llm-soft); border-left-color: var(--llm); }
+.tl .blk.b span { background: var(--warn-soft); border-left-color: var(--warn); }
+.tl .blk.w span { background: var(--ok-soft); border-left-color: var(--ok); }
+.tl .ms { border-bottom: 0; }
+.tl .ms span { display: inline-flex; gap: 6px; align-items: baseline; font-family: var(--font-mono); font-size: 0.72rem; }
+.tl .ms span::before { content: "◆"; color: var(--crit); }
+
+ol.pitch { margin: 0; padding: 0; list-style: none; counter-reset: p; display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 10px; }
+ol.pitch li { counter-increment: p; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px; display: grid; grid-template-columns: auto 1fr; gap: 2px 10px; font-size: 0.88rem; }
+ol.pitch li::before { content: counter(p); font-family: var(--font-mono); font-weight: 600; color: var(--accent); grid-row: span 2; }
+ol.pitch li span { color: var(--muted); font-size: 0.84rem; }
+ol.pitch li em { font-style: normal; font-family: var(--font-mono); font-size: 0.74rem; color: var(--muted); }
+footer { color: var(--muted); font-size: 0.82rem; border-top: 1px solid var(--line); padding-top: 16px; }
+</style>
+
+<div class="wrap">
+
+<header>
+  <div class="eyebrow">hackaTUM 2026 · CHECK24 challenge “Visualise and judge a codebase” · Plan · 2026-11-28</div>
+  <h1>Faultline</h1>
+  <p class="lede">Deterministic facts about a codebase, <strong>fused per entity</strong> and ranked by a fixed formula. An LLM explains only the top findings, as a <strong>root-cause diagnosis pinned to verified line ranges</strong>. Two judge dimensions, three stages, three Java/TypeScript repos, and a mutation harness that tests the analyzer itself.</p>
+  <div class="facts">
+    <div><b>3 repos</b><span>ls1intum/Artemis · spring-projects/spring-framework · microsoft/vscode</span></div>
+    <div><b>2 dimensions</b><span>Structural coupling &amp; boundaries · Change risk</span></div>
+    <div><b>3 stages</b><span><code>analyze</code> (deterministic) → <code>explain</code> (LLM) → <code>web</code></span></div>
+    <div><b>Bonus</b><span>Pre vs. post March 2025, compared as commit cohorts</span></div>
+  </div>
+  <nav class="toc" aria-label="Sections">
+    <a href="#brief">Brief</a><a href="#dimensions">Dimensions</a><a href="#pipeline">Pipeline</a><a href="#llm">LLM layer</a><a href="#schemas">Schemas</a><a href="#ui">UI</a><a href="#harness">Mutation harness</a><a href="#bonus">Bonus</a><a href="#repos">Repos</a><a href="#spike">Spike</a><a href="#build">Build plan</a><a href="#scope">Scope &amp; risks</a><a href="#lecture">Lecture</a><a href="#pitch">Pitch</a>
+  </nav>
+</header>
+
+<section id="brief">
+  <div class="sec-head"><span class="eyebrow">Mirroring the brief</span><h2>Three lines from the CHECK24 slides we build around</h2></div>
+  <div class="quotes">
+    <div class="quote"><blockquote><span>Slide 11</span>“Stages 1 to 5 are deterministic engineering. The LLM sits on top of facts, not instead of them.”</blockquote>
+      <p><b>How we mirror it:</b> <code>analyze</code> produces every fact, score and rank with no LLM involved. <code>explain</code> only adds prose to findings that already exist and can't change a rank.</p></div>
+    <div class="quote"><blockquote><span>Slide 12</span>“What a good judgment looks like”: several facts from static analysis, one judgment from the LLM built on them.</blockquote>
+      <p><b>How we mirror it:</b> each finding is one entity with 2–4 converging facts. The LLM diagnoses the root cause and cites exact, verified line ranges. The UI card copies the slide: facts block on top, judgment below.</p></div>
+    <div class="quote"><blockquote><span>Slide 13</span>“Quality over quantity. Two judge dimensions with real evidence beat nine with vague LLM text.”</blockquote>
+      <p><b>How we mirror it:</b> exactly two dimensions, each defined by a handful of measured facts. Raw violations roll up into a few campaigns instead of a list.</p></div>
+  </div>
+  <div class="tbl-wrap">
+    <table class="tbl-plan">
+      <thead><tr><th>Criterion</th><th>Our answer</th><th>Proof in the demo</th></tr></thead>
+      <tbody>
+        <tr><td>Actionability</td><td>Findings ranked by converging evidence, each ending in a first-cut refactor with a named tactic. Thousands of rule breaks become 3–5 campaigns. A what-if simulation shows what a cut would achieve</td><td>Report opens on the top 5 cards</td></tr>
+        <tr><td>Traceability</td><td>Every fact links to graph nodes and edges. Every citation is verified and opens embedded code plus a GitHub permalink. Every finding has a deep link</td><td>Click a fact → map highlights. Click a citation → lines</td></tr>
+        <tr><td>Understandability</td><td>Layered module map as landing view, one-sentence role per module, one-paragraph overview, five-step guided tour</td><td>60-second newcomer tour of Artemis</td></tr>
+        <tr><td>Robustness</td><td>Deterministic facts, scores and ranks. Mutation harness with flaw mutants and noise decoys. Stability badge per finding</td><td>Same hash twice · 6/6 mutants · 3/3 decoys</td></tr>
+        <tr><td>Efficiency</td><td>LLM only for diagnosis and module briefs, with an efficiency receipt in the header</td><td>LOC · runtime · LLM calls · € · verified citations</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section id="dimensions">
+  <div class="sec-head"><span class="eyebrow">Judge dimensions</span><h2>Two dimensions, facts fused per entity</h2>
+    <p class="muted">Detectors emit <b>facts</b> attached to an entity (module, class or file), not findings. An entity becomes a finding only when at least two independent facts converge on it. A single big number, like the fan-in of <code>User.java</code> or the size of a large Angular component, isn't enough on its own.</p></div>
+  <div class="flow">
+    <div class="step"><b>Fact producers</b><span>Graph, rules, git, complexity. Each emits (entity, fact, value, evidence)</span></div><span class="arrow">→</span>
+    <div class="step"><b>Normalise</b><span>Rank percentile per repo, so a 400k and a 2M LOC repo compare fairly</span></div><span class="arrow">→</span>
+    <div class="step"><b>Fuse per entity</b><span>Count facts at or above the 90th percentile. Fewer than 2 → watch list only</span></div><span class="arrow">→</span>
+    <div class="step gate"><b>Rank</b><span>Fixed formula, quantized to 4 decimals, ties broken by stable ID</span></div>
+  </div>
+  <div class="two">
+    <div class="panel dim">
+      <span class="tag">Dimension 1</span><h3>Structural coupling &amp; boundaries</h3>
+      <ul>
+        <li><b>Cross-module fan-in:</b> how many other modules import this entity</li>
+        <li><b>Cycle-breaking leverage:</b> when nearly everything is in one cycle (33 of 34 Artemis modules), cycle membership means nothing. A greedy feedback-arc-set heuristic (Eades–Lin–Smyth) on the module graph picks the few back-edges whose removal breaks the most cycles. An entity scores if its imports form those back-edges</li>
+        <li><b>Boundary breaks:</b> <i>illegal</i> imports. Repo-native rules first (Artemis ArchUnit api/domain/dto, VS Code <code>code-layering</code> / <code>code-import-patterns</code>), fallback: imports into another module's <code>internal</code>, <code>impl</code> or deep subpackages</li>
+        <li><b>Exposure</b> (lecture: minimum exposure): surface width, the share of a module's classes referenced by any other module, legal or not. Orthogonal to boundary breaks and works without rules</li>
+        <li><b>Fan-out / instability</b> as a supporting fact</li>
+      </ul>
+      <p class="muted small"><b>Campaigns:</b> breaks roll up by target module. Spike example: 5,405 breaks become “put <code>exercise</code> behind its <code>api</code> package (456 imports)” and a few similar campaigns.</p>
+      <p class="muted small"><b>What-if:</b> remove the top 1–3 feedback-arc edges, recompute the cycles, and show the result on the card.</p>
+    </div>
+    <div class="panel dim2">
+      <span class="tag">Dimension 2</span><h3>Change risk</h3>
+      <ul>
+        <li><b>Filtered churn:</b> squash-aware weighting, each commit counts <code>min(1, 20 / files_touched)</code> per file. Drop only commits over 500 files or rename-only. Ignore whitespace-only changes (<code>git log --numstat -w</code>). Weight fix/revert commits ×1.5. Use <code>log1p(churn)</code></li>
+        <li><b>Complexity:</b> total and worst-function cyclomatic complexity (lizard)</li>
+        <li><b>14-day rework:</b> share of a file's changed lines changed again within 14 days (file-level approximation)</li>
+        <li><b>Cross-module co-change:</b> file pairs in different modules changed together often, with no static edge between them</li>
+        <li><b>Untested:</b> no test file references the entity (supporting fact)</li>
+      </ul>
+      <p class="muted small"><b>DTO / entity rule:</b> pure DTOs, records and JPA entities are downweighted as change propagators unless they also have high fan-out or boundary breaks. Being imported a lot is their job.</p>
+      <p class="muted small"><b>Excluded everywhere:</b> generated and vendored files (<code>.gitattributes</code>, <code>@generated</code> headers, lockfiles).</p>
+    </div>
+  </div>
+  <div class="formula">fact_pct    = rank percentile of the fact value within the repo          (0..1)
+convergence = number of facts with fact_pct ≥ 0.90 on the entity        (needs ≥ 2)
+score       = round( mean(top-3 fact_pct) × (0.5 + 0.25 × min(convergence, 3)) × dimension_weight , 4 )
+order       = score desc, then stable entity id asc
+<span class="c">Weights live in weights.yaml. Stability badge: re-rank with window ±1 month and weights ±10 %, show how often the finding stays in the top 10.</span></div>
+</section>
+
+<section id="pipeline">
+  <div class="sec-head"><span class="eyebrow">Architecture</span><h2>Three stages, pipes and filters</h2>
+    <p class="muted">The seven questions from the slides are all answered, inside three processes with one output each. A full static run of Artemis took 16 seconds in the spike, so only LLM responses are cached.</p></div>
+  <div class="stages">
+    <div class="stage"><div class="hd"><b>faultline analyze</b><span>slides 1–5 · deterministic</span></div>
+      <ol>
+        <li><b>Repository:</b> bare clone in <code>~/.cache/faultline</code>, worktrees for S1 and S0, SHAs pinned in the committed <code>repos.lock.json</code>, windows anchored to the pinned commit's timestamp</li>
+        <li><b>Parse:</b> tree-sitter for Java and TypeScript (imports, annotations, classes, method ranges), <code>tsconfig</code> path aliases, lizard, filtered numstat</li>
+        <li><b>Model:</b> module → file → class graph, stable IDs, REST endpoints and test links as attributes, nodes and edges sorted before any algorithm</li>
+        <li><b>Visualize data:</b> layered module order, DSM order and blocks</li>
+        <li><b>Analyze:</b> facts → fusion → ranking → campaigns → what-if → snippets (≤ 150 lines) for the top findings</li>
+      </ol>
+      <div class="outs"><span class="out">analysis.json</span></div></div>
+    <div class="stage llm"><div class="hd"><b>faultline explain</b><span>slides 6–7 · LLM on top</span></div>
+      <ol>
+        <li><b>Judge:</b> <code>judge_finding</code> on the top N, facts + snippets only</li>
+        <li><b>Brief:</b> one sentence per module, one overview paragraph</li>
+        <li><b>Validate:</b> citations, names, tactic rules, numbers</li>
+        <li><b>Explain:</b> merge prose, write the quality report</li>
+      </ol>
+      <div class="outs"><span class="out">report.json</span><span class="out">quality-report.html</span></div></div>
+    <div class="stage web"><div class="hd"><b>web</b><span>static site</span></div>
+      <ol>
+        <li>Module map (landing)</li>
+        <li>DSM tab, shared selection</li>
+        <li>Facts → judgment cards</li>
+        <li>Code panel from embedded snippets</li>
+      </ol>
+      <div class="outs"><span class="out">reads report.json</span></div></div>
+  </div>
+  <div class="bands"><div>analyze · same input, byte-identical output</div><div>explain · cached by content hash, verified</div></div>
+  <div class="two">
+    <div class="panel"><h3>Robustness rules</h3><ul>
+      <li>Git windows come from the pinned commit's timestamp, never from <code>now()</code></li>
+      <li>Nodes and edges sorted lexicographically before SCC, feedback-arc-set, layout or clustering</li>
+      <li>Scores rounded to 4 decimals before sorting, ties broken by stable ID</li>
+      <li>No timestamps or run IDs inside <code>analysis.json</code>, only in a separate run log</li>
+      <li>The demo prints the SHA-256 of <code>analysis.json</code> for two runs side by side</li>
+    </ul></div>
+    <div class="panel"><h3>What we claim about the LLM</h3>
+      <p class="small">Facts, scores and ranks are deterministic. LLM prose is <b>not</b> claimed to be: temperature 0 doesn't guarantee identical output. It is cached by content hash, so repeat runs reuse the same text, and every citation is verified. A cache miss can change wording, never a fact or a rank.</p>
+      <p class="small muted">Parse coverage (files parsed without errors, imports resolved) is shown in the receipt, so our precision is stated openly.</p>
+    </div>
+  </div>
+</section>
+
+<section id="llm">
+  <div class="sec-head"><span class="eyebrow">explain</span><h2>The LLM layer: small, bounded, checked</h2></div>
+  <div class="tbl-wrap">
+    <table class="tbl-plan">
+      <thead><tr><th>Task</th><th>Runs on</th><th>Sent</th><th>Returns</th><th>Check</th></tr></thead>
+      <tbody>
+        <tr><td>judge_finding</td><td>Top 5 per repo in the PoC, top 15–25 later</td><td>The facts and ≤ 150 lines of snippets, nothing else</td><td>Symptom, root cause, first-cut refactor with a tactic, or an explicit abstain</td><td>Citations inside the snippets. Named methods and fields exist. Numbers match the facts. Tactic rules hold</td></tr>
+        <tr><td>module_brief</td><td>Every top-level module (~30 per repo)</td><td>Package names, top public classes by fan-in, REST endpoints, README or package docs</td><td>One sentence: the module's domain role</td><td>Every named class exists in that module</td></tr>
+        <tr><td>system_overview</td><td>Once per repo</td><td>The module briefs + layered module order</td><td>One paragraph for newcomers</td><td>Only existing modules named</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="tbl-wrap">
+    <table class="tbl-plan">
+      <thead><tr><th>Tactic (closed list)</th><th>Rule in the prompt</th><th>Validator check</th></tr></thead>
+      <tbody>
+        <tr><td><code>move_class</code></td><td>Most of the class's dependencies and dependents live in another module</td><td>Target module named and it exists</td></tr>
+        <tr><td><code>extract_api_facade</code></td><td>Many outside classes reach into this module's internals</td><td>Boundary-break or exposure fact present</td></tr>
+        <tr><td><code>invert_dependency</code></td><td>A lower-layer module imports a higher one. Put an interface in the lower layer, implement it above</td><td>Finding involves a back-edge</td></tr>
+        <tr><td><code>replace_call_with_event</code></td><td>Only for fire-and-forget side effects (notifications, auditing). Never for calls whose result is used</td><td>Cited call's return value is unused</td></tr>
+        <tr><td><code>split_class</code></td><td>The cited lines show at least two unrelated responsibilities</td><td>At least two method groups named, all present in the snippet</td></tr>
+        <tr><td><code>accept_as_intentional</code></td><td>Must give a reason: core domain entity, shared kernel, framework entry point or generated code</td><td>Reason from that list plus a citation, otherwise dropped</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="note"><b>Budget:</b> roughly 25 + 30 + 1 calls per repo, under 200 for all three. A second run with unchanged inputs makes zero calls. Abstentions (“insufficient evidence”) are counted in the receipt instead of padded with vague text.</div>
+</section>
+
+<section id="schemas">
+  <div class="sec-head"><span class="eyebrow">Contracts</span><h2><code>analysis.json</code> and <code>report.json</code></h2>
+    <p class="muted">The finding follows slide 12: one entity, its facts with evidence, and in the report one judgment built on them. Values are shortened examples.</p></div>
+  <div class="two">
+    <div class="panel"><h3><code>analysis.json</code> · written by analyze</h3>
+<pre class="code">{
+  <span class="k">"schema"</span>: <span class="s">"faultline.analysis/2"</span>,
+  <span class="k">"repo"</span>: { <span class="k">"name"</span>: <span class="s">"artemis"</span>, <span class="k">"sha"</span>: <span class="s">"d8fc451…"</span>,
+            <span class="k">"committed_at"</span>: <span class="s">"2026-11-27T14:07:06+01:00"</span> },
+  <span class="k">"window"</span>: { <span class="k">"from"</span>: <span class="s">"2025-11-27"</span>, <span class="k">"to"</span>: <span class="s">"2026-11-27"</span> },
+  <span class="k">"parse_coverage"</span>: { <span class="k">"files_ok"</span>: 0.998, <span class="k">"imports_resolved"</span>: 0.97 },
+  <span class="k">"rules"</span>: { <span class="k">"source"</span>: <span class="s">"archunit"</span>, <span class="k">"enforced"</span>: [<span class="s">"exam"</span>, …] },
+  <span class="k">"modules"</span>: [ { <span class="k">"id"</span>: <span class="s">"m:exercise"</span>, <span class="k">"layer"</span>: 2, <span class="k">"loc"</span>: 29342,
+      <span class="k">"exposure"</span>: 0.41, <span class="k">"has_rule_test"</span>: false } ],
+  <span class="k">"module_edges"</span>: [ [<span class="s">"m:exercise"</span>, <span class="s">"m:programming"</span>, 133,
+                    { <span class="k">"back_edge"</span>: true } ] ],
+  <span class="k">"dsm"</span>: { <span class="k">"order"</span>: […], <span class="k">"blocks"</span>: [[…]] },
+  <span class="k">"campaigns"</span>: [ { <span class="k">"id"</span>: <span class="s">"camp:api:exercise"</span>,
+      <span class="k">"title"</span>: <span class="s">"Put exercise behind its api package"</span>,
+      <span class="k">"violations"</span>: 456, <span class="k">"top_sources"</span>: […] } ],
+  <span class="k">"findings"</span>: [ {
+    <span class="k">"id"</span>: <span class="s">"f:3a91…"</span>,  <span class="c">// sha1(dimension + entity id)</span>
+    <span class="k">"rank"</span>: 1, <span class="k">"dimension"</span>: <span class="s">"coupling"</span>, <span class="k">"stability"</span>: 1.0,
+    <span class="k">"entity"</span>: { <span class="k">"id"</span>: <span class="s">"c:…account.repository.UserRepository"</span>,
+                <span class="k">"kind"</span>: <span class="s">"class"</span>, <span class="k">"file"</span>: <span class="s">"src/main/…/UserRepository.java"</span> },
+    <span class="k">"facts"</span>: [
+      { <span class="k">"id"</span>: <span class="s">"fan_in_modules"</span>, <span class="k">"value"</span>: 26, <span class="k">"pct"</span>: 0.998,
+        <span class="k">"label"</span>: <span class="s">"imported by 284 classes in 26 modules"</span>,
+        <span class="k">"graph"</span>: { <span class="k">"nodes"</span>: […], <span class="k">"edges"</span>: […] } },
+      { <span class="k">"id"</span>: <span class="s">"boundary_breaks_in"</span>, … ,
+        <span class="k">"evidence"</span>: [ { <span class="k">"file"</span>: …, <span class="k">"lines"</span>: [12, 12] } ] }
+    ],
+    <span class="k">"convergence"</span>: 3, <span class="k">"score"</span>: 0.9871,
+    <span class="k">"what_if"</span>: { <span class="k">"cut_edges"</span>: […], <span class="k">"largest_scc_before"</span>: 33, <span class="k">"after"</span>: … },
+    <span class="k">"snippets"</span>: [ { <span class="k">"id"</span>: <span class="s">"s1"</span>, <span class="k">"file"</span>: …, <span class="k">"start"</span>: 400, <span class="k">"end"</span>: 470,
+                    <span class="k">"permalink"</span>: <span class="s">"https://github.com/…#L400-L470"</span>,
+                    <span class="k">"code"</span>: <span class="s">"…"</span> } ]
+  } ]
+}</pre></div>
+    <div class="panel"><h3><code>report.json</code> · written by explain</h3>
+<pre class="code">{
+  <span class="k">"schema"</span>: <span class="s">"faultline.report/2"</span>,
+  <span class="k">"analysis"</span>: { <span class="k">"sha256"</span>: <span class="s">"7be0…"</span> },  <span class="c">// the exact facts used</span>
+  <span class="k">"receipt"</span>: { <span class="k">"loc"</span>: 722469, <span class="k">"static_runtime_s"</span>: 16,
+               <span class="k">"llm_calls"</span>: 41, <span class="k">"cache_hits"</span>: 0, <span class="k">"cost_eur"</span>: …,
+               <span class="k">"citations_verified"</span>: <span class="s">"58/58"</span>, <span class="k">"abstained"</span>: 2 },
+  <span class="l">"overview"</span>: { <span class="l">"text"</span>: <span class="s">"…one paragraph…"</span> },
+  <span class="l">"module_roles"</span>: { <span class="s">"m:exercise"</span>: <span class="s">"…one sentence…"</span> },
+  <span class="k">"findings"</span>: [ {
+    <span class="k">"id"</span>: <span class="s">"f:3a91…"</span>,  <span class="c">// everything from analysis.json, plus:</span>
+    <span class="l">"judgment"</span>: {
+      <span class="l">"symptom_summary"</span>: <span class="s">"…restates the facts only…"</span>,
+      <span class="l">"root_cause_diagnosis"</span>: {
+        <span class="l">"text"</span>: <span class="s">"…which concerns are mixed…"</span>,
+        <span class="l">"citations"</span>: [ { <span class="l">"snippet"</span>: <span class="s">"s1"</span>, <span class="l">"start"</span>: 412,
+                         <span class="l">"end"</span>: 440, <span class="l">"verified"</span>: true } ] },
+      <span class="l">"first_cut_refactor"</span>: {
+        <span class="l">"tactic"</span>: <span class="s">"extract_api_facade"</span>,  <span class="c">// closed list</span>
+        <span class="l">"text"</span>: <span class="s">"…seam, imports or methods to move first…"</span>,
+        <span class="l">"intentional_reason"</span>: null, <span class="l">"citations"</span>: […] },
+      <span class="l">"model"</span>: <span class="s">"…"</span>, <span class="l">"prompt_version"</span>: <span class="s">"judge/3"</span>,
+      <span class="l">"cache_key"</span>: <span class="s">"sha256:9f2c…"</span>
+    }
+  } ],
+  <span class="k">"drift"</span>: { … }  <span class="c">// bonus cohorts</span>
+}</pre></div>
+  </div>
+</section>
+
+<section id="ui">
+  <div class="sec-head"><span class="eyebrow">UI</span><h2>Understand in minutes, trace every claim</h2></div>
+  <div class="mock-note"><span class="pill p-high">MOCK</span><span>Layout mock-ups. Module names, edge weights, the DSM numbers and UserRepository's fan-in and size are measured in the spike. Module roles, the overview text, scores, line numbers and the judgment text are placeholders.</span></div>
+
+  <div class="mock">
+    <h3>A · Landing: layered module map</h3>
+    <div class="window">
+      <div class="titlebar"><span class="dots"><i></i><i></i><i></i></span><span class="crumb"><b>ls1intum/Artemis</b> @ d8fc451</span>
+        <span class="tabs"><span class="on">Module map</span><span>DSM</span><span>Findings</span><span>Before / after</span><span>Tour ▸</span></span></div>
+      <div class="receipt"><span><b>722k</b> LOC</span><span>parsed <b>99.8 %</b></span><span>static <b>16 s</b></span><span>LLM <b>41</b> calls · <b>0</b> cached</span><span>€ <b>—</b></span><span class="v">✓ 58/58 citations verified</span></div>
+      <div class="landing">
+        <div class="side">
+          <div class="overview"><div class="row"><span class="pill p-llm">OVERVIEW</span><span class="muted" style="font-size:.74rem">from module briefs</span></div>
+            <span>An interactive learning platform. Courses hold exercises of five types; a shared exercise and assessment core handles submissions and grading, with local CI and version control for programming tasks…</span></div>
+          <div class="chips"><span>invert_dependency (4)</span><span>extract_api_facade (3)</span><span>split_class (2)</span><span>accept_as_intentional (1)</span></div>
+          <div class="fc on"><div class="top"><b>UserRepository</b><span>0.987</span></div><div class="meta"><span class="pill p-med">COUPLING</span>3 converging facts · account</div></div>
+          <div class="fc"><div class="top"><b>exercise → programming back-edge</b><span>0.962</span></div><div class="meta"><span class="pill p-med">COUPLING</span>133 imports · invert_dependency</div></div>
+          <div class="fc"><div class="top"><b>programming-exercise-update.component.ts</b><span>0.944</span></div><div class="meta"><span class="pill p-high">CHANGE RISK</span>50 commits · CCN 456 · rework</div></div>
+          <div class="fc"><div class="top"><b>Campaign: exercise behind its api</b><span>456</span></div><div class="meta"><span class="pill p-crit">CAMPAIGN</span>boundary breaks · no rule test</div></div>
+        </div>
+        <div class="mapwrap">
+          <div class="chips"><span class="on">Cycle &amp; boundary violations only</span><span>All dependencies</span><span>Group small modules</span></div>
+          <svg viewBox="0 0 640 380" role="img" aria-label="Layered module map of Artemis with upward back-edges highlighted">
+            <g font-family="Geist Mono, ui-monospace, monospace" font-size="9.5" fill="var(--muted)">
+              <text x="6" y="30">FEATURES</text><text x="6" y="128">EXERCISE TYPES</text><text x="6" y="226">SHARED DOMAIN</text><text x="6" y="318">PLATFORM &amp; INFRA</text>
+            </g>
+            <g stroke="var(--line)" stroke-width="1"><line x1="0" y1="96" x2="640" y2="96"/><line x1="0" y1="194" x2="640" y2="194"/><line x1="0" y1="286" x2="640" y2="286"/></g>
+            <g stroke="var(--muted)" stroke-opacity=".35" stroke-width="1.5" fill="none">
+              <line x1="150" y1="63" x2="200" y2="232"/><line x1="150" y1="63" x2="400" y2="232"/><line x1="380" y1="63" x2="380" y2="317"/>
+              <line x1="110" y1="153" x2="200" y2="232"/><line x1="250" y1="153" x2="200" y2="232"/><line x1="370" y1="153" x2="200" y2="232"/><line x1="490" y1="153" x2="400" y2="232"/>
+              <line x1="200" y1="258" x2="120" y2="317"/><line x1="400" y1="258" x2="120" y2="317"/><line x1="110" y1="166" x2="500" y2="317"/>
+            </g>
+            <g stroke="var(--crit)" stroke-width="3" fill="none" stroke-linecap="round">
+              <line x1="190" y1="219" x2="120" y2="166"/><line x1="215" y1="219" x2="250" y2="166"/><line x1="395" y1="219" x2="130" y2="166"/>
+              <line x1="490" y1="304" x2="125" y2="166"/><line x1="166" y1="336" x2="204" y2="336"/>
+            </g>
+            <g font-family="Geist Mono, ui-monospace, monospace" font-size="10" font-weight="600" fill="var(--crit)" stroke="var(--surface)" stroke-width="3" paint-order="stroke">
+              <text x="140" y="200">133</text><text x="238" y="200">50</text><text x="268" y="185">38</text><text x="300" y="240">185</text><text x="176" y="330">64</text>
+            </g>
+            <g stroke="var(--line)" stroke-width="1.5" fill="var(--surface-2)">
+              <rect x="104" y="50" width="92" height="26" rx="6"/><rect x="214" y="50" width="92" height="26" rx="6"/><rect x="334" y="50" width="92" height="26" rx="6"/><rect x="444" y="50" width="92" height="26" rx="6"/><rect x="544" y="50" width="88" height="26" rx="6"/>
+              <rect x="314" y="140" width="112" height="26" rx="6"/><rect x="444" y="140" width="92" height="26" rx="6"/>
+              <rect x="74" y="304" width="92" height="26" rx="6"/><rect x="204" y="304" width="92" height="26" rx="6"/><rect x="334" y="304" width="92" height="26" rx="6"/><rect x="544" y="304" width="88" height="26" rx="6"/>
+            </g>
+            <g stroke="var(--crit)" stroke-width="2" fill="var(--crit-soft)">
+              <rect x="64" y="140" width="112" height="26" rx="6"/><rect x="204" y="140" width="92" height="26" rx="6"/>
+              <rect x="154" y="232" width="92" height="26" rx="6"/><rect x="354" y="232" width="92" height="26" rx="6"/>
+              <rect x="454" y="304" width="92" height="26" rx="6"/>
+            </g>
+            <g stroke="var(--accent)" stroke-width="2.5" fill="none"><rect x="70" y="300" width="230" height="34" rx="8" stroke-dasharray="5 4"/></g>
+            <g font-family="Geist, ui-sans-serif, system-ui, sans-serif" font-size="11.5" font-weight="600" fill="var(--fg)" text-anchor="middle">
+              <text x="150" y="67">exam</text><text x="260" y="67">lecture</text><text x="380" y="67">communication</text><text x="490" y="67">iris</text><text x="588" y="67">hyperion</text>
+              <text x="120" y="157">programming</text><text x="250" y="157">quiz</text><text x="370" y="157">text · modeling</text><text x="490" y="157">fileupload</text>
+              <text x="200" y="249">exercise</text><text x="400" y="249">assessment</text>
+              <text x="120" y="321">core</text><text x="250" y="321">account</text><text x="380" y="321">course</text><text x="500" y="321">localci</text><text x="588" y="321">localvc</text>
+            </g>
+            <g font-family="Geist, ui-sans-serif, system-ui, sans-serif" font-size="10.5">
+              <rect x="420" y="200" width="214" height="60" rx="6" fill="var(--surface)" stroke="var(--llm)"/>
+              <text x="430" y="218" fill="var(--llm)" font-weight="600">exercise · LLM role</text>
+              <text x="430" y="234" fill="var(--fg)">Shared base for all exercise types:</text>
+              <text x="430" y="249" fill="var(--fg)">participations, submissions, results.</text>
+            </g>
+          </svg>
+          <div class="legend"><span><i style="background:var(--crit)"></i>upward back-edge, label = class-level imports (measured)</span><span><i style="background:var(--accent)"></i>selected finding's module</span><span>Layers from rules + topological order</span></div>
+        </div>
+      </div>
+    </div>
+    <p class="mock-caption">Opens at module level, grouped into layers. The default toggle shows only back-edges and boundary breaks. Hovering a module shows its LLM role. Tactic pills filter the findings. “Tour” walks through overview → layers → biggest back-edge → finding #1 → top campaign.</p>
+  </div>
+
+  <div class="mock">
+    <h3>B · Finding card, mirroring slide 12</h3>
+    <div class="window">
+      <div class="titlebar"><span class="crumb"><b>Finding #1</b> · coupling · score 0.987 · 3 converging facts · stable 10/10</span></div>
+      <div class="card2">
+        <div>
+          <div class="factblock"><span class="t">UserRepository</span><span class="m">  · account/repository</span>
+            <span class="f"><u>imported by 284 classes in 26 modules</u></span>
+            <span class="f"><u>1,725 lines, 99.9th percentile by size</u></span>
+            <span class="f"><u>account has no module-access test; 317 imports into it bypass api/domain/dto</u></span>
+            <span class="f m">(churn below 90th pct, not a converging fact)</span>
+          </div>
+          <div class="judg">
+            <div class="h"><span class="pill p-llm">LLM JUDGMENT</span><span class="pill p-ok">✓ 3/3 citations verified</span><span class="pill p-med">extract_api_facade</span></div>
+            <dl>
+              <dt>Symptom</dt><dd>Most modules depend on this one repository class, and it is not behind the account module's api boundary.</dd>
+              <dt>Root cause</dt><dd>It mixes user lookup for authentication <span class="cite">L412–440</span> with course-membership queries <span class="cite">L601–655</span> that belong to the course domain.</dd>
+              <dt>First cut</dt><dd>Expose the authentication lookups through an <code>account.api</code> facade and move the course-membership queries to <code>course</code> <span class="cite">L601–655</span>.</dd>
+            </dl>
+          </div>
+        </div>
+        <div>
+          <div class="srcpath"><span>account/repository/UserRepository.java · L412–440</span><a href="#ui" style="font-size:.72rem">GitHub permalink ↗</a></div>
+          <div class="src">
+            <div><span>410</span><span>    }</span></div>
+            <div><span>411</span><span></span></div>
+            <div class="hl"><span>412</span><span>    @Query("""</span></div>
+            <div class="hl"><span>413</span><span>        SELECT u FROM User u</span></div>
+            <div class="hl"><span>414</span><span>        LEFT JOIN FETCH u.groups</span></div>
+            <div class="hl"><span>415</span><span>        WHERE u.login = :login</span></div>
+            <div class="hl"><span>416</span><span>        """)</span></div>
+            <div class="hl"><span>417</span><span>    Optional&lt;User&gt; findOneWithGroupsByLogin(…);</span></div>
+            <div><span>…</span><span></span></div>
+          </div>
+          <p class="mock-caption">Each fact highlights its nodes and edges in the map. Each citation opens the embedded snippet here. Snippets live in <code>report.json</code>, so the demo never calls GitHub live.</p>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="mock">
+    <h3>C · DSM tab (measured)</h3>
+    <div class="window">
+      <div class="titlebar"><span class="crumb"><b>DSM</b> · 8 of 34 Artemis modules, layer order low → high · class-level imports, row depends on column</span></div>
+      <div class="dsm-body">
+        <div class="scroller">
+          <table class="dsm" aria-label="Measured dependency structure matrix for 8 Artemis modules">
+            <thead><tr><th></th><th class="ch"><span>core</span></th><th class="ch"><span>account</span></th><th class="ch"><span>course</span></th><th class="ch"><span>localci</span></th><th class="ch"><span>exercise</span></th><th class="ch"><span>assessment</span></th><th class="ch"><span>programming</span></th><th class="ch"><span>quiz</span></th></tr></thead>
+            <tbody>
+              <tr><th class="rh">core</th><td class="d"></td><td class="v sel">64</td><td class="v">13</td><td class="v">8</td><td class="v">22</td><td class="v">4</td><td class="v">25</td><td class="v">6</td></tr>
+              <tr><th class="rh">account</th><td class="n">259</td><td class="d"></td><td class="v">7</td><td></td><td class="v">4</td><td class="v">1</td><td class="v">2</td><td class="v">1</td></tr>
+              <tr><th class="rh">course</th><td class="n">202</td><td class="n">51</td><td class="d"></td><td class="v">1</td><td class="v">79</td><td class="v">33</td><td class="v">20</td><td class="v">11</td></tr>
+              <tr><th class="rh">localci</th><td class="n">88</td><td class="n">2</td><td class="n">2</td><td class="d"></td><td class="v">12</td><td class="v">15</td><td class="v">185</td><td></td></tr>
+              <tr><th class="rh">exercise</th><td class="n">290</td><td class="n">65</td><td class="n">32</td><td class="n">3</td><td class="d"></td><td class="v">128</td><td class="v">133</td><td class="v">50</td></tr>
+              <tr><th class="rh">assessment</th><td class="n">284</td><td class="n">53</td><td class="n">32</td><td class="n">1</td><td class="n">164</td><td class="d"></td><td class="v">38</td><td class="v">3</td></tr>
+              <tr><th class="rh">programming</th><td class="n">465</td><td class="n">79</td><td class="n">44</td><td class="n">34</td><td class="n">212</td><td class="n">156</td><td class="d"></td><td></td></tr>
+              <tr><th class="rh">quiz</th><td class="n">190</td><td class="n">26</td><td class="n">14</td><td></td><td class="n">82</td><td class="n">25</td><td></td><td class="d"></td></tr>
+            </tbody>
+          </table>
+        </div>
+        <div class="aside">
+          <p>Blue cells below the diagonal point down the layers, as expected. <span style="color:var(--crit);font-weight:600">Red cells above it point upward</span> and are the cycle-breaking candidates.</p>
+          <p>The feedback-arc-set ranks the red cells by how many cycles each breaks. <code>localci → programming</code> (185) and <code>exercise → programming</code> (133) stand out.</p>
+          <p class="muted">Selection is shared with the map. A row of small DSMs (all three repos, S0 and S1) gives the architecture fingerprint at a glance.</p>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="harness">
+  <div class="sec-head"><span class="eyebrow">Validation · lecture: mutation testing</span><h2>We test the analyzer by planting flaws</h2>
+    <p class="muted">PITest's “kill the mutant” idea, applied to Faultline. A fixture repo of under 30 files, running in under a second, gets deliberate flaws that must reach the top N, and noise that must stay out. It's built in hour one of the PoC and grows with every detector.</p></div>
+  <div class="harness">
+    <div class="panel"><h3><span class="pill p-crit">MUTANTS</span>must be found and ranked</h3><ul>
+      <li>An upward import (lower layer → higher)</li>
+      <li>A new cycle between two modules</li>
+      <li>A boundary break past an api package</li>
+      <li>A module with a wide surface</li>
+      <li>A complex file that changes often</li>
+      <li>A hidden cross-module co-change</li>
+    </ul></div>
+    <div class="panel"><h3><span class="pill p-ok">DECOYS</span>must stay out of the top N</h3><ul>
+      <li>A whitespace-only reformat of every file</li>
+      <li>A clean DTO imported by 20 classes, no fan-out</li>
+      <li>A large but stable file</li>
+    </ul></div>
+  </div>
+  <div class="slide-line"><b>6/6</b> mutants killed · <b>3/3</b> decoys rejected · <b>0</b> rank drift over 5 reruns</div>
+</section>
+
+<section id="bonus">
+  <div class="sec-head"><span class="eyebrow">Bonus · tiebreaker</span><h2>Better or worse after AI: cohorts, not trailers</h2>
+    <p class="muted">Co-author trailers undercount AI use, and Artemis' lower relative entanglement is confounded by its modularization program. So we compare AI-sensitive signals across time cohorts, and show trailer commits only as a labeled sub-cohort.</p></div>
+  <div class="tbl-wrap">
+    <table class="tbl-plan">
+      <thead><tr><th>Signal</th><th>Pre (12 months before 2025-03-01)</th><th>Post (2025-03-01 → S1)</th><th>Post, confirmed AI-assisted</th><th>Why it's AI-sensitive</th></tr></thead>
+      <tbody>
+        <tr><td>14-day rework rate</td><td>measure</td><td>measure</td><td>measure</td><td>Generated code rewritten soon after</td></tr>
+        <tr><td>Commit size distribution</td><td>median, p90</td><td>median, p90</td><td>median, p90</td><td>Agents produce larger single changes</td></tr>
+        <tr><td>Complexity of new files</td><td>CCN per 100 lines</td><td>CCN per 100 lines</td><td>CCN per 100 lines</td><td>Quality of new code, not legacy</td></tr>
+        <tr><td>Boundary-break rate in new files</td><td>breaks per new file</td><td>breaks per new file</td><td>breaks per new file</td><td>Does new code respect the architecture?</td></tr>
+        <tr><td>Token duplication (90 min timebox)</td><td>CPD %</td><td>CPD %</td><td>CPD %</td><td>Copy-paste generation</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="two">
+    <div class="panel"><h3>Sub-cohort from the spike</h3><p class="small">0 trailer commits in the 1,611 commits before S0, 92 in the 3,202 after. The repo added <code>AGENTS.md</code> (2025-12-12), <code>CLAUDE.md</code> (2026-02-11) and <code>skills/</code> (2026-09-05). These are timeline events, not proof.</p></div>
+    <div class="panel"><h3>Confounders named on the slide</h3><ul>
+      <li>Artemis' modularization and ArchUnit rollout (2 → 12 enforced modules)</li>
+      <li>Code growth of 2.4×, which shifts every per-file baseline</li>
+      <li>Framework migrations and team changes in the same period</li>
+      <li>Trailer commits are a biased sample of AI use</li>
+    </ul></div>
+  </div>
+</section>
+
+<section id="repos">
+  <div class="sec-head"><span class="eyebrow">Repositories</span><h2>Java and TypeScript only, one clean contrast</h2>
+    <p class="muted">Age and language sizes from the GitHub API on 2026-11-28. Byte-based estimates; confirm with <code>scc</code> after cloning. Repos live in a cache folder, never inside our repo.</p></div>
+  <div class="tbl-wrap">
+    <table class="tbl-plan">
+      <thead><tr><th>Repo</th><th>Since</th><th>Size</th><th>Why this one</th><th>Rule source</th></tr></thead>
+      <tbody>
+        <tr><td>ls1intum/Artemis</td><td>required</td><td>Java 437k + TS 285k LOC (spike, main code)</td><td>Required. Tangled domain modules, partially enforced rules</td><td>ArchUnit module-access tests</td></tr>
+        <tr><td>spring-projects/spring-framework</td><td>2010-12</td><td>Java ~48 MB</td><td>The clean contrast: long-lived, strictly modularized. Shows Faultline doesn't flag everything</td><td>Fallback rule + Gradle module dependencies</td></tr>
+        <tr><td>microsoft/vscode</td><td>2015-09</td><td>TypeScript ~248 MB</td><td>Large TS codebase with machine-readable layering. Analyse <code>src/vs</code> only</td><td>ESLint <code>local/code-layering</code>, <code>local/code-import-patterns</code></td></tr>
+      </tbody>
+    </table>
+  </div>
+  <p class="muted small">Backup if VS Code is too large: keycloak/keycloak (since 2013-07, Java ~54 MB + TS), structurally similar to Artemis.</p>
+</section>
+
+<section id="spike">
+  <div class="sec-head"><span class="eyebrow">Spike · 2026-11-28 · measured</span><h2>What the first Artemis run showed</h2>
+    <p class="muted">Regex imports, networkx and lizard on S1 = <code>d8fc451</code> (develop, 2026-11-27) and S0 = <code>93eba08</code> (last commit before 2025-03-01). Explicit imports only, so counts are lower bounds.</p></div>
+  <div class="tbl-wrap">
+    <table class="tbl-plan">
+      <thead><tr><th>Measured</th><th>Result</th><th>Consequence for the plan</th></tr></thead>
+      <tbody>
+        <tr><td>Setup</td><td>Bare clone since 2024-03-01: 2 min, 393 MB, 4,813 commits. Full static analysis: 16 s</td><td>No incremental extraction cache</td></tr>
+        <tr><td>Module cycles</td><td>33 of 34 modules in one strongly connected component. 150 mutual module pairs. Largest class cycle: 566 classes</td><td>Cycle-breaking leverage, not cycle membership</td></tr>
+        <tr><td>Module rules</td><td>41 ArchUnit files. 5,405 of 10,359 cross-module imports bypass api/domain/dto, concentrated in unenforced modules</td><td>Repo-native rules first, rolled up into campaigns</td></tr>
+        <tr><td>Generic layer rule</td><td>174 REST resources import repositories, which Artemis allows</td><td>Generic rules only as fallback</td></tr>
+        <tr><td>Hubs</td><td><code>User</code> 491 importers, <code>Course</code> 371, <code>Exercise</code> 285, <code>UserRepository</code> 284 (1,725 LOC)</td><td>Fusion and the DTO / entity rule</td></tr>
+        <tr><td>Hotspots</td><td>Top three are Angular files. Top Java: <code>ExamService.java</code></td><td>TypeScript is in change risk from day one</td></tr>
+        <tr><td>Mass commits</td><td>291 of 2,189 commits touch &gt; 50 files because PRs are squash-merged; only one is truly mechanical (1,092 files). No bot-authored commits</td><td>Squash-aware churn weighting, no hard file cut-off</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section id="build">
+  <div class="sec-head"><span class="eyebrow">Build plan</span><h2>8-hour PoC, then 36 hours with 4 people</h2>
+    <p class="muted">PoC done means: open the page, read the module map, click the top finding, see facts, verified judgment and code. <code>analyze</code> twice gives the same hash, and the harness reports its first mutants killed.</p></div>
+  <div class="tbl-wrap">
+    <table class="tbl-plan">
+      <thead><tr><th>Hours</th><th>Build</th><th>Done when</th></tr></thead>
+      <tbody>
+        <tr><td>0 – 0.5</td><td><code>uv</code> project, CLI <code>analyze / explain / web</code>, <code>repos.yaml</code>, fixture repo with the first mutants and decoys</td><td>Harness runs in &lt; 1 s</td></tr>
+        <tr><td>0.5 – 1</td><td>Fetch and pin into the cache folder, anchored windows</td><td><code>repos.lock.json</code> written, re-run is a no-op</td></tr>
+        <tr><td>1 – 2.5</td><td>tree-sitter Java + TS imports, <code>tsconfig</code> paths, lizard, filtered numstat</td><td>Counts within 2 % of the spike</td></tr>
+        <tr><td>2.5 – 4</td><td>Facts for both dimensions, fusion, ranking, campaigns, snippets</td><td><code>analysis.json</code> hash identical across two runs</td></tr>
+        <tr><td>4 – 5.5</td><td><code>judge_finding</code> for the top 5, <code>module_brief</code>, validators, cache, receipt</td><td>All citations verified, second run makes 0 calls</td></tr>
+        <tr><td>5.5 – 7.5</td><td>Static page: module map, finding cards, code panel</td><td>Click a fact → map highlight. Click a citation → lines</td></tr>
+        <tr><td>7.5 – 8</td><td>Buffer, then show it to the team</td><td>Agreed list of fixes</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="tl-scroll">
+    <div class="tl">
+      <div class="th">Person</div><div class="th">0–8 h · PoC</div><div class="th">8–16 h</div><div class="th">16–24 h</div><div class="th">24–30 h</div><div class="th">30–36 h</div>
+
+      <div class="lane">A · Structure<small>parse, model, dimension 1</small></div>
+      <div class="blk"><span>tree-sitter Java/TS, graph, feedback-arc-set, ArchUnit rules, fixture</span></div>
+      <div class="blk"><span>Exposure, campaigns, what-if cut, VS Code rules, fallback rule, generated-file filter</span></div>
+      <div class="blk"><span>Spring + VS Code runs, parse coverage</span></div>
+      <div class="blk"><span>Full mutation harness, 5 reruns</span></div>
+      <div class="blk"><span>Bug fixes only</span></div>
+
+      <div class="lane">B · History<small>git, dimension 2, bonus</small></div>
+      <div class="blk"><span>Filtered churn, lizard, hotspots</span></div>
+      <div class="blk"><span>14-day rework, co-change, DTO rule, test links</span></div>
+      <div class="blk b"><span>Bonus cohorts: pre / post / AI sub-cohort</span></div>
+      <div class="blk b"><span>Cohorts for all 3 repos, stability badge, CPD (90 min)</span></div>
+      <div class="blk"><span>Bug fixes only</span></div>
+
+      <div class="lane">C · Web<small>map, DSM, cards</small></div>
+      <div class="blk w"><span>Static page on mock JSON: map, cards, code</span></div>
+      <div class="blk w"><span>Layered layout, violations toggle, shared selection, deep links</span></div>
+      <div class="blk w"><span>DSM tab, fingerprint row, before/after tab</span></div>
+      <div class="blk w"><span>Receipt, tactic pills, guided tour, polish</span></div>
+      <div class="blk w"><span>Demo path rehearsal</span></div>
+
+      <div class="lane">D · Explain &amp; story<small>LLM, report, pitch</small></div>
+      <div class="blk l"><span>Gateway client, judge_finding, validators, cache</span></div>
+      <div class="blk l"><span>module_brief, overview, tactic rules, abstain</span></div>
+      <div class="blk l"><span>Explain all 3 repos, quality report per repo</span></div>
+      <div class="blk l"><span>Pitch slides</span></div>
+      <div class="blk l"><span>Rehearse twice, freeze</span></div>
+
+      <div class="ms lane" style="border-bottom:0">Milestones</div>
+      <div class="ms"><span>M1 PoC on Artemis</span></div>
+      <div class="ms"><span>M2 both dimensions solid</span></div>
+      <div class="ms"><span>M3 all 3 repos + bonus</span></div>
+      <div class="ms"><span>M4 feature freeze</span></div>
+      <div class="ms"><span>M5 pitch</span></div>
+    </div>
+  </div>
+  <p class="muted small">Everyone builds against the two schemas. Mock JSON goes in during hour one, so the web and LLM lanes never wait for analysis.</p>
+</section>
+
+<section id="scope">
+  <div class="sec-head"><span class="eyebrow">Scope &amp; risks</span><h2>What we cut, what waits, what could break</h2></div>
+  <div class="two">
+    <div class="panel"><h3><span class="pill p-cut">CUT</span></h3><ul>
+      <li>PMD (we compute the metrics we need ourselves)</li>
+      <li>Incremental extraction cache, DuckDB, 7 separate stages</li>
+      <li>Python repos and every other language</li>
+      <li>Sonar, Teamscale, DVC, MLflow, the DeepEval SDK</li>
+      <li>Trailer counts as evidence of AI impact</li>
+    </ul></div>
+    <div class="panel"><h3><span class="pill p-med">IF TIME</span> after M3</h3><ul>
+      <li>dependency-cruiser for exact TS resolution</li>
+      <li>Cross-stack edges (Angular HTTP calls ↔ Spring routes)</li>
+      <li>Ownership concentration as a change-risk fact</li>
+      <li>Impact vs. effort view for campaigns</li>
+      <li>IntelliJ DSM cross-check on one module</li>
+    </ul></div>
+  </div>
+  <div class="tbl-wrap">
+    <table>
+      <thead><tr><th>Risk</th><th>Mitigation</th></tr></thead>
+      <tbody>
+        <tr><td>VS Code too big to parse or draw</td><td>Restrict to <code>src/vs</code>, map at layer level (base, platform, editor, workbench). Keycloak as backup</td></tr>
+        <tr><td>Feedback-arc-set unstable or slow</td><td>Greedy heuristic on the module graph only (≤ 40 nodes), sorted inputs, covered by the harness</td></tr>
+        <tr><td>Spring looks empty in dimension 1</td><td>That's the intended contrast. Show “clean” as a result, backed by exposure and the fallback rule</td></tr>
+        <tr><td>LLM diagnosis is generic</td><td>Evidence-based snippets, required citations and names, closed tactic list, abstain allowed</td></tr>
+        <tr><td>Rework metric noisy at file level</td><td>Only ever one fact among several</td></tr>
+        <tr><td>Gateway API format unknown</td><td>One <code>complete(prompt, schema)</code> function, adapted once access works</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section id="lecture">
+  <div class="sec-head"><span class="eyebrow">Lecture toolbox</span><h2>Course methods we use, and only these</h2>
+    <p class="muted">Admission rule: a lecture method gets in only if it becomes a fact inside one of the two dimensions, constrains the LLM, or tests our own tool. None adds a dimension or a screen.</p></div>
+  <div class="tbl-wrap">
+    <table class="tbl-plan">
+      <thead><tr><th>From the lecture</th><th>Where it shows up</th></tr></thead>
+      <tbody>
+        <tr><td>Dependency structure matrix</td><td>DSM tab: layer order, cycle blocks, upward cells as back-edge candidates</td></tr>
+        <tr><td>DSM anti-patterns</td><td>Cyclic dependencies → cycle-breaking leverage. Change propagators → change risk with the DTO rule</td></tr>
+        <tr><td>Minimum exposure</td><td>The exposure fact in dimension 1</td></tr>
+        <tr><td>Architectural tactics (Palladio / PerOpteryx)</td><td>Closed tactic list for the first-cut refactor</td></tr>
+        <tr><td>Mutation testing (PITest)</td><td>The harness: flaw mutants and noise decoys on a fixture repo</td></tr>
+        <tr><td>Pipes and filters (Alan compiler)</td><td>The pipeline: three filters, JSON files as pipes</td></tr>
+        <tr><td>CPD, Rabin-Karp, clone types 1 and 2</td><td>Bonus duplication signal, 60–90 minute timebox</td></tr>
+        <tr><td>Teamscale baseline / delta</td><td>Bonus cohorts, “new since S0”</td></tr>
+        <tr><td>Agentic grep search vs. vector RAG</td><td>Deterministic context from evidence ranges, no embeddings</td></tr>
+        <tr><td>DeepEval faithfulness</td><td>The concept only: citation, name and number checks, no SDK and no extra calls</td></tr>
+        <tr><td>Git</td><td>All history facts and both snapshots</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <p class="muted small">Left out on purpose: coverage and mutation scores of the analysed repos (JaCoCo and PITest need their test suites to run), bytecode analysis (SpotBugs), performance modeling (Palladio itself). Each would be a new dimension.</p>
+</section>
+
+<section id="pitch">
+  <div class="sec-head"><span class="eyebrow">Demo</span><h2>Pitch running order</h2></div>
+  <ol class="pitch">
+    <li><b>The brief, quoted</b><span>“The LLM sits on top of facts.” That is our architecture</span></li>
+    <li><b>Artemis in 60 seconds</b><span>Guided tour: map, roles, overview <em>understandability</em></span></li>
+    <li><b>Finding #1</b><span>Facts → judgment → cited lines <em>traceability</em></span></li>
+    <li><b>Campaigns and what-if</b><span>5,405 breaks become a few fixes, with the effect of a cut <em>actionability</em></span></li>
+    <li><b>Run it again, attack it</b><span>Same hash, 0 LLM calls, 6/6 mutants, 3/3 decoys <em>robustness</em></span></li>
+    <li><b>The receipt</b><span>LOC, runtime, calls, €, verified citations <em>efficiency</em></span></li>
+    <li><b>Spring vs. VS Code</b><span>Fingerprint row: clean contrast and native rules</span></li>
+    <li><b>Before vs. after AI</b><span>Cohorts and named confounders <em>bonus</em></span></li>
+  </ol>
+</section>
+
+<footer>Faultline plan for the CHECK24 challenge at hackaTUM 2026, as of 2026-11-28. Spike numbers are measured on pinned commits; values marked as mock are placeholders.</footer>
+</div>
+
+</body></html>
