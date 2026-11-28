@@ -27,7 +27,8 @@ def analyze_snapshot(cfg: dict, weights: dict, worktree: Path, git_dir: Path, sh
     deployables = deploy.discover(cfg, worktree, m["files"], classes)
     product_files = [f for f in m["files"] if not deploy.non_product(f, deployables["non_product_globs"])]
     unit_view = units.build(cfg, deployables, m, worktree, frameworks.detect(worktree, product_files))
-    comp_view = components.build(cfg, m, unit_view, worktree)   # system components inside artifacts (ADR 0011)
+    shared = components.shared_kinds(m, worktree)
+    comp_view = components.build(cfg, m, unit_view, worktree, shared=shared)   # clustering lens (ADR 0018)
     ts_files, tedges = m["ts_files"], m["ts_edges"]
     allowed = set(cfg.get("rules", {}).get("allowed", []))
     github = cfg.get("github")
@@ -40,7 +41,7 @@ def analyze_snapshot(cfg: dict, weights: dict, worktree: Path, git_dir: Path, sh
                            worktree)
     fx["lcom4_ts"] = ts_cohesion.build(m, worktree)   # drill-down evidence only (ADR 0015)
     comp_view["client_server_pairs"] = components.client_server_pairs(comp_view, fx["rest"], m)
-    comp_view["graph"] = components.component_graph(comp_view, m, unit_view, cfg)   # foundation for all views
+    mmap = components.module_map(m, unit_view, cfg, fx["rest"], shared)   # the map: declared modules (ADR 0018)
     back_set = set(back)
     layer = graphalgo.layers(mods, mweights, back)
 
@@ -246,6 +247,7 @@ def analyze_snapshot(cfg: dict, weights: dict, worktree: Path, git_dir: Path, sh
         "deployables": deployables,
         "units": unit_view,
         "components": comp_view,
+        "module_map": mmap,
         "facts_extra": fx,
         "rules": {"source": cfg.get("rules", {}).get("kind"), "allowed": sorted(allowed), "enforced": m["enforced"]},
         "modules": modules_out,

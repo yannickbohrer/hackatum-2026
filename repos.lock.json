@@ -19,5 +19,47 @@
       }
     },
     "url": "https://github.com/ls1intum/Artemis.git"
+  },
+  "nextcloud": {
+    "branch": "master",
+    "shallow_since": "2024-03-01",
+    "snapshots": {
+      "S0": {
+        "committed_at": "2025-02-28T17:36:21+01:00",
+        "sha": "6051d116d25ccf3db3ed53bb89dd0fc37e744a7e",
+        "spec": {
+          "before": "2025-03-01T00:00:00Z"
+        }
+      },
+      "S1": {
+        "committed_at": "2026-11-28T17:56:39Z",
+        "sha": "1781f3ed51120e3f1f088cd3def79f0a617369a3",
+        "spec": {
+          "ref": "master"
+        }
+      }
+    },
+    "url": "https://github.com/nextcloud/server.git"
+  },
+  "osm": {
+    "branch": "master",
+    "shallow_since": "2024-03-01",
+    "snapshots": {
+      "S0": {
+        "committed_at": "2025-02-28T17:14:09Z",
+        "sha": "b3443b7553bbabf881db3165edda23f1aaf750ee",
+        "spec": {
+          "before": "2025-03-01T00:00:00Z"
+        }
+      },
+      "S1": {
+        "committed_at": "2026-11-27T17:02:07Z",
+        "sha": "dd9cbca4fafaac3217912c65647e5e4ee64ff3da",
+        "spec": {
+          "ref": "master"
+        }
+      }
+    },
+    "url": "https://github.com/openstreetmap/openstreetmap-website.git"
   }
 }

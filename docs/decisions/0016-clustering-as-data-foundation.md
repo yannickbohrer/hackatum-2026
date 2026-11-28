@@ -1,6 +1,6 @@
 # 0016 · The clustering is the data foundation of every view
 
-**Status:** Accepted · 2026-11-28 · Builds on [0010](0010-top-down-components.md), [0011](0011-component-identification.md); affects [0012](0012-ui-overview-and-navigation.md), [0014](0014-graph-visualization-and-schema-scope.md)
+**Status:** Superseded by [0018](0018-declared-map-clustering-lens.md) · 2026-11-28 · Builds on [0010](0010-top-down-components.md), [0011](0011-component-identification.md); affects [0012](0012-ui-overview-and-navigation.md), [0014](0014-graph-visualization-and-schema-scope.md)
 
 ## Context
 

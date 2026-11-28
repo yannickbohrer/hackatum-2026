@@ -280,9 +280,8 @@ def _cluster_artifact(art: dict, ents: dict[str, dict], edges: dict[tuple[str, s
 
 # ---- entry point ----------------------------------------------------------------------------------
 
-def build(cfg: dict, m: dict, unit_view: dict, worktree: Path, resolution: float = RESOLUTION,
-          max_listed: int = MAX_LISTED) -> dict:
-    arts = [a for a in unit_view["artifacts"] if a["type"] == "executable"]
+def shared_kinds(m: dict, worktree: Path) -> dict[str, str]:
+    """Shared-code rule (ADR 0013 / 0015): entity id → "data_only" | "utility" for shared code."""
     classes, ts_files = m["classes"], m["ts_files"]
     shared: dict[str, str] = {}
     for cid in sorted(classes):
@@ -295,6 +294,14 @@ def build(cfg: dict, m: dict, unit_view: dict, worktree: Path, resolution: float
     for fid in sorted(ts_files):
         if units.ts_data_only(ts_files[fid]):
             shared[fid] = "data_only"
+    return shared
+
+
+def build(cfg: dict, m: dict, unit_view: dict, worktree: Path, resolution: float = RESOLUTION,
+          max_listed: int = MAX_LISTED, shared: dict[str, str] | None = None) -> dict:
+    arts = [a for a in unit_view["artifacts"] if a["type"] == "executable"]
+    classes, ts_files = m["classes"], m["ts_files"]
+    shared = shared_kinds(m, worktree) if shared is None else shared
     per_art = defaultdict(dict)
     for cid in sorted(classes):
         c = classes[cid]
@@ -342,35 +349,69 @@ def client_server_pairs(comp_view: dict, rest: dict, m: dict) -> list[list]:
     return [[a, b, n] for (a, b), n in sorted(pairs.items(), key=lambda t: (-t[1], t[0]))]
 
 
-# ---- component graph: the shared data foundation for all views (ADR 0016) ---------------------------------
+# ---- module map: graph facts over a partition of entities (ADR 0018) -----------------------------------
 
-def component_graph(comp_view: dict, m: dict, unit_view: dict, cfg: dict) -> dict:
-    """Component-level graph facts, the same kind the PoC computed for declared packages:
-    nodes (size, fan-in/out, exposure, boundary breaks, cycle membership, layer, top classes),
-    import edges aggregated from the clustering (+ client→server REST edges as kind "rest"),
-    SCCs and feedback arc set on import edges, layers on imports + REST, boundary-break campaigns,
-    and the entity → component map. Deterministic, facts only."""
+ROOT_MODULE = "(root)"
+
+
+def declared_groups(m: dict, unit_view: dict) -> dict[str, dict]:
+    """The declared partition (ADR 0018): every Java class / TS file belongs to its declared module. Web (TS)
+    modules carry the tier suffix ` (web)`, because server and client share folder names (`exam`, `exam (web)`).
+    Returns node id → {members, artifact, files, loc, folders}."""
+    arts = unit_view.get("artifacts", [])
+    groups: dict[str, dict] = {}
+    for ents, web in ((m["classes"], False), (m["ts_files"], True)):
+        for eid in sorted(ents):
+            e = ents[eid]
+            nid = "m:" + e["module"] + (" (web)" if web else "")
+            g = groups.setdefault(nid, {"members": [], "owners": Counter(), "files": set(), "loc": 0,
+                                        "module": e["module"], "lang": e["lang"]})
+            g["members"].append(eid)
+            g["owners"][_owner(e["file"], arts) or ""] += 1
+            g["files"].add(e["file"])
+            g["loc"] += e["loc"]
+    out = {}
+    for nid in sorted(groups):
+        g = groups[nid]
+        owner = sorted(g["owners"].items(), key=lambda t: (-t[1], t[0]))[0][0]
+        out[nid] = {"members": g["members"], "artifact": owner or None, "files": len(g["files"]), "loc": g["loc"],
+                    "folders": [[g["module"], len(g["members"])]], "module": g["module"], "lang": g["lang"]}
+    return out
+
+
+def rest_pairs(entity_node: dict[str, str], rest: dict) -> dict[tuple[str, str], int]:
+    """REST links (client file → server endpoint class) lifted to node level: {(client, server): calls}."""
+    pairs: dict[tuple[str, str], int] = defaultdict(int)
+    for link in rest.get("links", []):
+        a, b = entity_node.get(f"f:{link['client_file']}"), entity_node.get(link.get("server_class", ""))
+        if a and b:
+            pairs[(a, b)] += 1
+    return dict(sorted(pairs.items()))
+
+
+def partition_graph(groups: dict[str, dict], m: dict, cfg: dict, rest: dict[tuple[str, str], int]) -> dict:
+    """Node-level graph facts for a partition of entities (node id → group with members): size, fan-in/out,
+    exposure, boundary breaks, cycle membership, layer, top classes; import edges aggregated with data-only /
+    utility / behaviour counts (shared-code kinds), plus client→server REST edges (kind "rest"); SCCs and the
+    feedback arc set on import edges, layers on imports + REST, boundary-break campaigns, and the entity → node map.
+    Deterministic, facts only."""
     from . import graphalgo
 
-    runtime = {a["id"]: a["runtime"] for a in unit_view.get("artifacts", [])}
-    node_of, comp_rec, comp_art = {}, {}, {}
-    for art in comp_view["per_artifact"]:
-        web = runtime.get(art["artifact"]) == "browser"
-        for c in art["components"]:
-            nid = "m:" + c["name"] + (" (web)" if web else "")
-            comp_rec[nid], comp_art[nid] = c, art["artifact"]
-            node_of[c["id"]] = nid
-    entity_comp = {e: node_of[c["id"]] for art in comp_view["per_artifact"] for c in art["components"]
-                   for e in c["members"]}
-    nodes = sorted(comp_rec)
-
-    imports: dict[tuple[str, str], dict] = {}
-    for art in comp_view["per_artifact"]:
-        for a, b, w, kinds in art["component_edges"]:
-            imports[(node_of[a], node_of[b])] = {"weight": w, **kinds}
+    classes, ts_files = m["classes"], m["ts_files"]
+    entity_node = {e: nid for nid in sorted(groups) for e in groups[nid]["members"]}
+    nodes = sorted(groups)
+    shared = m.get("_shared_kinds", {})
+    imports: dict[tuple[str, str], dict] = defaultdict(lambda: {"weight": 0, "data_only": 0, "utility": 0,
+                                                                 "behaviour": 0})
+    for edges in (m["class_edges"], m["ts_edges"]):
+        for (a, b) in sorted(edges):
+            ca, cb = entity_node.get(a), entity_node.get(b)
+            if ca and cb and ca != cb:
+                rec = imports[(ca, cb)]
+                rec["weight"] += 1
+                rec[shared.get(b, "behaviour")] += 1
     weights = {k: v["weight"] for k, v in sorted(imports.items())}
-    rest = {(node_of.get(a), node_of.get(b)): n for a, b, n in comp_view.get("client_server_pairs", [])
-            if node_of.get(a) and node_of.get(b)}
+    rest = {k: n for k, n in rest.items() if k[0] in groups and k[1] in groups}
     sccs = graphalgo.sccs(nodes, weights)
     _, back = graphalgo.feedback_arc_set(nodes, weights)
     back_set = set(back)
@@ -378,70 +419,81 @@ def component_graph(comp_view: dict, m: dict, unit_view: dict, cfg: dict) -> dic
     for k, n in rest.items():
         union[k] = union.get(k, 0) + n
     layer = graphalgo.layers(nodes, union, back)
-    largest = set(sccs[0]) if sccs and len(sccs[0]) > 1 else set()
+    # cycles are reported per artifact (import edges never cross tiers, so every SCC lies inside one artifact);
+    # `in_largest_scc` = in the largest cycle of the node's own artifact, `scc` = index into `sccs`
+    cyc = [s for s in sccs if len(s) > 1]
+    scc_of = {n: i for i, s in enumerate(cyc) for n in s}
+    largest_by_art: dict[str, int] = {}
+    for i, s in enumerate(cyc):
+        art = groups[s[0]]["artifact"] or ""
+        if art not in largest_by_art or len(s) > len(cyc[largest_by_art[art]]):
+            largest_by_art[art] = i
+    largest = {n for i in largest_by_art.values() for n in cyc[i]}
 
-    # boundary breaks: a class import across components into a non-api/domain/dto subpackage (repo rule)
+    # boundary breaks: a Java class import across nodes into a non-allowed subpackage (repo rule), sources in the
+    # root package excluded (they are the application shell)
     rules = cfg.get("rules", {}) or {}
     allowed = set(rules.get("allowed", []))
-    classes = m["classes"]
     breaks = defaultdict(list)
     referenced = set()
+    cross = 0
     fan_in, fan_out = defaultdict(set), defaultdict(set)
     for edges in (m["class_edges"], m["ts_edges"]):
-        for (a, b) in sorted(edges):
-            ca, cb = entity_comp.get(a), entity_comp.get(b)
+        for (a, b), line in sorted(edges.items()):
+            ca, cb = entity_node.get(a), entity_node.get(b)
             if not ca or not cb or ca == cb:
                 continue
-            referenced.add(b)
             fan_in[cb].add(ca)
             fan_out[ca].add(cb)
-            if allowed and b in classes and classes[b]["subpackage"] not in allowed:
-                breaks[cb].append((a, b))
+            if a in classes and classes[a]["module"] == ROOT_MODULE:
+                continue   # the Java root package is the application shell: not a cross-module use (as analyze)
+            cross += 1
+            referenced.add(b)
+            if allowed and b in classes and a in classes and classes[b]["subpackage"] not in allowed:
+                breaks[cb].append((a, b, line))
     enforced = set(m.get("enforced", []))
+    name_of = {**{k: v["name"] for k, v in classes.items()}, **{k: v["name"] for k, v in ts_files.items()}}
+    src_nodes = defaultdict(set)
+    for edges in (m["class_edges"], m["ts_edges"]):
+        for (a, b) in edges:
+            ca, cb = entity_node.get(a), entity_node.get(b)
+            if ca and cb and ca != cb:
+                src_nodes[b].add(ca)
 
     out_nodes = []
     for nid in nodes:
-        c = comp_rec[nid]
-        mem = c["members"]
+        g = groups[nid]
+        mem = g["members"]
         out_nodes.append({
-            "id": nid, "name": nid[2:], "artifact": comp_art[nid], "layer": layer[nid],
-            "classes": len(mem), "loc": c["loc"], "files": c["files"], "folders": c["folders"],
+            "id": nid, "name": nid[2:], "artifact": g["artifact"], "layer": layer[nid],
+            "classes": len(mem), "loc": g["loc"], "files": g["files"], "folders": g["folders"],
             "exposure": round(sum(1 for e in mem if e in referenced) / len(mem), 4) if mem else 0.0,
             "fan_in_modules": len(fan_in[nid]), "fan_out_modules": len(fan_out[nid]),
-            "boundary_breaks_in": len(breaks[nid]), "in_largest_scc": nid in largest,
-            "has_rule_test": bool(c["folders"]) and comp_art[nid].startswith("art:gradle") and
-                             all(f in enforced for f, _ in c["folders"]),
+            "boundary_breaks_in": len(breaks[nid]), "in_largest_scc": nid in largest, "scc": scc_of.get(nid),
+            "has_rule_test": g.get("lang") == "java" and bool(g["folders"]) and
+                             all(f in enforced for f, _ in g["folders"]),
             "back_edge_weight": sum(w for (a, b), w in weights.items() if a == nid and (a, b) in back_set),
+            "top_classes": [name_of.get(e, e) for e in sorted(mem, key=lambda e: (-len(src_nodes[e]), e))[:8]],
+            "evidence": _node_evidence(nid, breaks[nid], fan_in[nid], fan_out[nid], imports, classes, ts_files),
         })
-    # top classes per component: members imported from the most other components
-    src_comps = defaultdict(set)
-    for edges in (m["class_edges"], m["ts_edges"]):
-        for (a, b) in edges:
-            ca, cb = entity_comp.get(a), entity_comp.get(b)
-            if ca and cb and ca != cb:
-                src_comps[b].add(ca)
-    name_of = {**{k: v["name"] for k, v in classes.items()}, **{k: v["name"] for k, v in m["ts_files"].items()}}
-    for n in out_nodes:
-        mem = comp_rec[n["id"]]["members"]
-        n["top_classes"] = [name_of.get(e, e) for e in sorted(mem, key=lambda e: (-len(src_comps[e]), e))[:8]]
 
-    breaks_by_edge = Counter((entity_comp[a], entity_comp[b]) for nid in breaks for a, b in breaks[nid])
+    breaks_by_edge = Counter((entity_node[a], entity_node[b]) for nid in breaks for a, b, _ in breaks[nid])
     edges_out = [[a, b, w, {"back_edge": (a, b) in back_set, "breaks": breaks_by_edge.get((a, b), 0),
                             "kind": "imports", **{k: v for k, v in imports[(a, b)].items() if k != "weight"}}]
                  for (a, b), w in sorted(weights.items())]
     edges_out += [[a, b, n, {"back_edge": False, "breaks": 0, "kind": "rest"}] for (a, b), n in sorted(rest.items())]
 
+    by_id = {n["id"]: n for n in out_nodes}
     campaigns = []
     for nid in sorted(breaks):
         items = breaks[nid]
-        src = Counter(entity_comp[a][2:] for a, _ in items)
-        tgt = Counter(classes[b]["name"] for _, b in items)
-        sub = Counter(classes[b]["subpackage"] or "(module root)" for _, b in items)
+        src = Counter(entity_node[a][2:] for a, _, _ in items)
+        tgt = Counter(classes[b]["name"] for _, b, _ in items)
+        sub = Counter(classes[b]["subpackage"] or "(module root)" for _, b, _ in items)
         campaigns.append({
             "id": f"camp:api:{nid[2:]}", "target_module": nid[2:],
             "title": f"Put {nid[2:]} behind its api package", "violations": len(items),
-            "enforced": next(n["has_rule_test"] for n in out_nodes if n["id"] == nid),
-            "source_modules": len(src),
+            "enforced": by_id[nid]["has_rule_test"], "source_modules": len(src),
             "top_sources": [[k, v] for k, v in sorted(src.items(), key=lambda t: (-t[1], t[0]))[:5]],
             "top_targets": [[k, v] for k, v in sorted(tgt.items(), key=lambda t: (-t[1], t[0]))[:5]],
             "target_subpackages": [[k, v] for k, v in sorted(sub.items(), key=lambda t: (-t[1], t[0]))[:5]],
@@ -449,12 +501,37 @@ def component_graph(comp_view: dict, m: dict, unit_view: dict, cfg: dict) -> dic
     campaigns.sort(key=lambda c: (-c["violations"], c["id"]))
     return {
         "nodes": out_nodes, "edges": edges_out,
-        "sccs": [s for s in sccs if len(s) > 1],
+        "sccs": cyc,
         "feedback_arc_set": [[a, b, weights[(a, b)]] for a, b in back],
         "campaigns": campaigns,
-        "entity_component": dict(sorted(entity_comp.items())),
-        "counts": {"components": len(nodes), "import_edges": len(weights), "rest_edges": len(rest),
-                   "largest_scc": len(largest), "back_edges": len(back),
-                   "cross_component_imports": sum(weights.values()),
+        "entity_node": dict(sorted(entity_node.items())),
+        "counts": {"modules": len(nodes), "import_edges": len(weights), "rest_edges": len(rest),
+                   "largest_scc": max((len(s) for s in cyc), default=0),
+                   "largest_scc_by_artifact": {a: len(cyc[i]) for a, i in sorted(largest_by_art.items())},
+                   "back_edges": len(back), "cross_module_imports": cross,
                    "boundary_breaks": sum(len(v) for v in breaks.values())},
     }
+
+
+def _node_evidence(nid, brk, fin, fout, imports, classes, ts_files) -> dict:
+    """Traceable evidence for a node's facts: breaking import lines, and the heaviest neighbours."""
+    file_of = lambda e: (classes.get(e) or ts_files.get(e) or {}).get("file")
+    ev = {}
+    if brk:
+        ev["boundary_breaks_in"] = [{"entity": a, "file": file_of(a), "line": line, "target": b}
+                                    for a, b, line in sorted(brk, key=lambda t: (t[1], t[0]))[:5]] + \
+                                   [{"note": f"evidence lines are in the importing files; {len(brk)} total"}]
+    if fin:
+        ev["fan_in_modules"] = [{"module": x, "imports": imports[(x, nid)]["weight"]}
+                                for x in sorted(fin, key=lambda x: (-imports[(x, nid)]["weight"], x))[:8]]
+    if fout:
+        ev["fan_out_modules"] = [{"module": x, "imports": imports[(nid, x)]["weight"]}
+                                 for x in sorted(fout, key=lambda x: (-imports[(nid, x)]["weight"], x))[:8]]
+    return ev
+
+
+def module_map(m: dict, unit_view: dict, cfg: dict, rest: dict, shared: dict[str, str]) -> dict:
+    """The map (ADR 0018): graph facts over the declared modules of every language, with REST edges."""
+    groups = declared_groups(m, unit_view)
+    entity_node = {e: nid for nid, g in groups.items() for e in g["members"]}
+    return partition_graph(groups, {**m, "_shared_kinds": shared}, cfg, rest_pairs(entity_node, rest))

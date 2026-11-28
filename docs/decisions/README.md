@@ -19,5 +19,6 @@ Short ADRs: context, decision, consequences. Add a new numbered file instead of 
 | [0013](0013-runtime-role-evidence.md) | Runtime roles from generic signals (deployment files, entry points, message-only boundaries); framework readers only verify; dev tools marked | Accepted |
 | [0014](0014-graph-visualization-and-schema-scope.md) | Graph visualization (React Flow + ELKjs, breadcrumb drill-down, Focus+Context), `IMPORTS`-only edges, no DSM/co-change/worker | Accepted |
 | [0015](0015-architecture-metrics-and-false-positive-filters.md) | Architecture-level metrics (Propagation Cost, Modularity Q, Instability I + SDP), false-positive filters, excluded code-level metrics | Proposed |
-| [0016](0016-clustering-as-data-foundation.md) | The clustering is the data foundation of every view (Graph, Modules, KPIs, Components) | Accepted |
+| [0016](0016-clustering-as-data-foundation.md) | The clustering is the data foundation of every view (Graph, Modules, KPIs, Components) | Superseded by 0018 |
 | [0017](0017-llm-judge-rubric-and-verification.md) | Grounded LLM-as-a-Judge rubric, verification, and Stage 5→6 contract | Accepted |
+| [0018](0018-declared-map-clustering-lens.md) | Declared structure is the map (roles → cross-tier features → modules); clustering is a lens (fused / split / misplaced with support); 3 repos | Accepted |

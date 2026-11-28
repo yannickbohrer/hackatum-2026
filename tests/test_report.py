@@ -36,7 +36,7 @@ def test_report_contract(tmp_path):
     assert set(r["receipt"]["parse_coverage"]) == {"files", "files_ok"}
     assert all(MODULE <= set(m) for m in r["modules"])
     assert set(r["module_roles"]) == {m["id"] for m in r["modules"]}
-    assert all(isinstance(e, list) and len(e) == 4 and set(e[3]) == {"back_edge", "breaks"} for e in r["module_edges"])
+    assert all(isinstance(e, list) and len(e) == 4 and {"back_edge", "breaks"} <= set(e[3]) for e in r["module_edges"])
     assert r["findings"], "the planted flaws must produce findings"
     for f in r["findings"]:
         assert FINDING <= set(f) and f["dimension"] in ("coupling", "change_risk")
@@ -62,7 +62,9 @@ def test_report_is_deterministic(tmp_path):
     assert strip(r1) == strip(r2)
 
 
-def test_foundation_falls_back_without_components(tmp_path):
+def test_foundation_is_declared_modules(tmp_path):
     a, r = _report(tmp_path)
-    assert r["foundation"] == "declared_modules"       # the fixture has no build files, hence no artifacts
-    assert {m["name"] for m in r["modules"]} == {m["name"] for m in a["modules"]}
+    assert r["foundation"] == "declared_modules"       # ADR 0018: the map is the declared structure
+    java = {m["name"] for m in a["modules"]}
+    assert java <= {m["name"] for m in r["modules"]}   # every declared Java module is a map node
+    assert r["counts"]["boundary_breaks"] == a["counts"]["boundary_breaks"]   # nothing absorbed

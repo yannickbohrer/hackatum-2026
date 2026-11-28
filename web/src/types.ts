@@ -90,7 +90,7 @@ export interface Campaign {
   top_targets: [string, number][]
 }
 
-export type ModuleEdge = [string, string, number, { back_edge: boolean; breaks: number }]
+export type ModuleEdge = [string, string, number, { back_edge: boolean; breaks: number; kind?: "imports" | "rest" }]
 
 export interface Snapshot {
   id: string

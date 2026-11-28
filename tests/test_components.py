@@ -96,3 +96,43 @@ def test_adjusted_rand_index():
     assert components.adjusted_rand_index(same, {"a": 1, "b": 1, "c": 2}) == 1.0
     assert components.adjusted_rand_index({"a": "x", "b": "x", "c": "y", "d": "y"},
                                           {"a": 1, "b": 2, "c": 1, "d": 2}) < 0.01
+
+
+# ---- module map (ADR 0018): declared partition, facts aligned with analyze, cycles per artifact ----------
+
+def test_module_map_matches_declared_java_facts(tmp_path):
+    from faultline import repos
+    from faultline.analyze import analyze_snapshot
+    from fixture import CONFIG, make_fixture
+    fx = make_fixture(tmp_path / "repo", ("boundary_break", "new_cycle"))
+    a = analyze_snapshot(CONFIG, repos.load_weights(), fx["worktree"], fx["git_dir"], fx["sha"], fx["committed_at"])
+    nodes = {n["id"]: n for n in a["module_map"]["nodes"]}
+    for mod in a["modules"]:
+        n = nodes[mod["id"]]
+        for k in ("classes", "loc", "exposure", "fan_in_modules", "fan_out_modules", "boundary_breaks_in",
+                  "in_largest_scc"):
+            assert n[k] == mod[k], (mod["id"], k, n[k], mod[k])
+    assert a["module_map"]["counts"]["boundary_breaks"] == a["counts"]["boundary_breaks"]
+    assert a["module_map"]["counts"]["cross_module_imports"] == a["counts"]["cross_module_imports"]
+
+
+def test_every_cycle_is_flagged_per_artifact():
+    def cls(cid, mod):
+        return {"id": cid, "name": cid[2:], "file": f"s/{cid[2:]}.java", "module": mod, "lang": "java",
+                "subpackage": "", "loc": 1}
+    def ts(fid, mod):
+        return {"id": fid, "name": fid[2:], "file": f"w/{fid[2:]}.ts", "module": mod, "lang": "ts", "loc": 1}
+    classes = {c: cls(c, mod) for c, mod in [("c:a1", "a"), ("c:b1", "b"), ("c:c1", "c"), ("c:d1", "d")]}
+    tsf = {f: ts(f, mod) for f, mod in [("f:x", "x"), ("f:y", "y"), ("f:z", "z")]}
+    m = {"classes": classes, "ts_files": tsf, "enforced": [],
+         "class_edges": {("c:a1", "c:b1"): 1, ("c:b1", "c:a1"): 2, ("c:c1", "c:d1"): 3},
+         "ts_edges": {("f:x", "f:y"): 1, ("f:y", "f:z"): 1, ("f:z", "f:x"): 1}}
+    uv = {"artifacts": [{"id": "art:srv", "source_roots": ["s"]}, {"id": "art:web", "source_roots": ["w"]}]}
+    g = components.partition_graph(components.declared_groups(m, uv), m, {}, {})
+    nodes = {n["id"]: n for n in g["nodes"]}
+    assert sorted(map(len, g["sccs"])) == [2, 3]
+    assert nodes["m:a"]["in_largest_scc"] and nodes["m:b"]["in_largest_scc"]          # server cycle flagged
+    assert all(nodes[f"m:{x} (web)"]["in_largest_scc"] for x in "xyz")               # web cycle flagged too
+    assert not nodes["m:c"]["in_largest_scc"] and nodes["m:c"]["scc"] is None
+    assert g["counts"]["largest_scc_by_artifact"] == {"art:srv": 2, "art:web": 3}
+    assert nodes["m:b"]["evidence"]["fan_in_modules"] == [{"module": "m:a", "imports": 1}]

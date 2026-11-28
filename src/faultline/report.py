@@ -13,7 +13,8 @@ Optional keys beyond web/src/types.ts (forward-compatible; the frontend may igno
   ranking      the mock marker above
   units        analysis.json › units passed through (artifacts, deployment_roles, candidates, variants,
                external_services, data_only_stats, frameworks)
-  components   hook for system-component clustering (analysis.json › components when present, else null)
+  components   the clustering lens (analysis.json › components: per-artifact clusters and their disagreements
+               with the declared modules; ADR 0018). The map itself is analysis.json › module_map.
   findings[].mock, findings[].facts[].evidence
 """
 
@@ -57,25 +58,26 @@ def _label(e: dict, k: str, v, modules_by_name: dict[str, dict]) -> str:
 
 
 def graph_of(analysis: dict) -> dict:
-    """The component graph if the clustering produced components; {} means: fall back to declared packages."""
-    g = (analysis.get("components") or {}).get("graph") or {}
+    """The module map (ADR 0018): declared modules of every language with REST edges; {} for an older analysis
+    without it (then the Java-only declared packages are used)."""
+    g = analysis.get("module_map") or {}
     return g if g.get("nodes") else {}
 
 
 def component_entities(analysis: dict) -> dict:
-    """Entities on the clustering foundation (ADR 0016): classes/files keep their facts but belong to their
-    component; declared-package entities are replaced by component entities with component-level facts."""
+    """Entities on the module map (ADR 0018): classes/files keep their facts and belong to their declared module
+    node (web modules carry ` (web)`); module entities get the map's node-level facts (all languages)."""
     g = graph_of(analysis)
     if not g:
         return analysis["entities"]
-    comp = g["entity_component"]
+    comp = g["entity_node"]
     out = {}
     for eid, e in analysis["entities"].items():
         if e["kind"] == "module":
             continue
         c = comp.get(eid)
         if c is None:
-            continue   # not part of a clustered artifact (e.g. a library)
+            continue
         out[eid] = {**e, "module": c[2:], "modules": [c[2:]]}
     back = defaultdict(list)
     for a, b, w in g["feedback_arc_set"]:
@@ -85,9 +87,11 @@ def component_entities(analysis: dict) -> dict:
                                    "exposure") if n[k]}
         if not facts:
             continue
+        ev = {k: v for k, v in n.get("evidence", {}).items() if k in facts}
+        if back[n["id"]]:
+            ev["back_edge_weight"] = back[n["id"]]
         out[n["id"]] = {"kind": "module", "name": n["name"], "module": n["name"], "file": None,
-                        "modules": [n["name"]], "facts": facts,
-                        "evidence": {"back_edge_weight": back[n["id"]]} if back[n["id"]] else {}}
+                        "modules": [n["name"]], "facts": facts, "evidence": ev}
     return out
 
 
@@ -142,18 +146,19 @@ def _permalink(github, sha, path, a, b):
 def snippet_ranges(f: dict, analysis: dict) -> list[tuple[str, int, int, str]]:
     ents = analysis["entities"]
     eid = f["entity"]["id"]
-    if eid not in ents:   # a component (ADR 0016): show the most-imported member and imports breaking into it
+    if eid not in ents or (ents[eid]["kind"] == "module" and graph_of(analysis)):
+        # a module-map node: show the most-imported member and imports breaking into it
         g = graph_of(analysis)
-        comp = g.get("entity_component", {})
+        comp = g.get("entity_node", {})
         members = [x for x, c in comp.items() if c == eid and x in ents]
         hot = sorted(members, key=lambda x: (-ents[x]["facts"].get("boundary_breaks_in", 0), x))
         ranges = []
         if hot and ents[hot[0]].get("decl"):
             t = ents[hot[0]]
-            ranges.append((t["file"], t["decl"][0], min(t["decl"][1], t["decl"][0] + 39), "most imported member"))
+            ranges.append((t["file"], t["decl"][0], min(t["decl"][1], t["decl"][0] + 39), "member most imported past the module's api"))
             for ev in (t["evidence"].get("boundary_breaks_in") or [])[:4]:
                 if "line" in ev and ev.get("file") and comp.get(ev.get("entity")) != eid:
-                    ranges.append((ev["file"], max(1, ev["line"] - 2), ev["line"] + 2, "import from another component"))
+                    ranges.append((ev["file"], max(1, ev["line"] - 2), ev["line"] + 2, "import from another module"))
         return ranges
     e = ents[eid]
     ranges = []
@@ -218,20 +223,20 @@ def build_report(analysis: dict, analysis_sha256: str, run_meta: dict, worktree:
             f["snippets"] = snippets(snippet_ranges(f, analysis), worktree, analysis["repo"]["sha"],
                                      analysis["repo"]["github"], max_lines)
     g = graph_of(analysis)
-    if g:   # the clustering is the data foundation of every view (ADR 0016)
+    if g:   # the module map: declared modules of every language (ADR 0018)
         modules = [{k: n[k] for k in ("id", "name", "layer", "classes", "loc", "exposure", "fan_in_modules",
                                       "fan_out_modules", "boundary_breaks_in", "has_rule_test", "in_largest_scc",
-                                      "top_classes")} | {"deployable_unit": n["artifact"]} for n in g["nodes"]]
+                                      "top_classes")} | {"deployable_unit": n["artifact"], "scc": n["scc"]}
+                   for n in g["nodes"]]
         module_edges = g["edges"]
-        roles = {n["id"]: f"{n['classes']} {'classes' if n['artifact'].startswith('art:gradle') else 'files'} · "
-                          f"{n['loc']} LOC · from " + ", ".join(f"{f} {k}" for f, k in n["folders"][:4]) +
-                          (" …" if len(n["folders"]) > 4 else "")
+        roles = {n["id"]: f"{n['classes']} {'files' if n['name'].endswith(' (web)') else 'classes'} · "
+                          f"{n['loc']} LOC" + (f" · in cycle {n['scc'] + 1}" if n.get("scc") is not None else "")
                  for n in g["nodes"]}
         dsm = {"order": [n["id"] for n in sorted(g["nodes"], key=lambda n: (n["layer"], n["name"]))]}
         campaigns = g["campaigns"]
         gc = g["counts"]
-        graph_counts = {"modules": gc["components"], "module_edges": gc["import_edges"],
-                        "largest_scc": gc["largest_scc"], "cross_module_imports": gc["cross_component_imports"],
+        graph_counts = {"modules": gc["modules"], "module_edges": gc["import_edges"],
+                        "largest_scc": gc["largest_scc"], "cross_module_imports": gc["cross_module_imports"],
                         "boundary_breaks": gc["boundary_breaks"], "back_edges": gc["back_edges"]}
     else:   # older analysis without clustering: declared packages
         modules = [{k: m[k] for k in ("id", "name", "layer", "classes", "loc", "exposure", "fan_in_modules",
@@ -246,7 +251,9 @@ def build_report(analysis: dict, analysis_sha256: str, run_meta: dict, worktree:
     return {
         "schema": SCHEMA,
         "repo": analysis["repo"], "window": analysis["window"], "analysis": {"sha256": analysis_sha256},
-        "counts": {k: c[k] for k in ("java_main_files", "java_loc", "ts_files", "ts_loc", "class_edges")}
+        # class_edges counts the import edges of every language (Java + TS), like the map's module facts
+        "counts": {k: c[k] for k in ("java_main_files", "java_loc", "ts_files", "ts_loc")}
+                  | {"class_edges": c["class_edges"] + c.get("ts_edges", 0)}
                   | graph_counts | {"findings": len(findings)},
         "receipt": {"loc": c["java_loc"] + c["ts_loc"], "static_runtime_s": run_meta.get("static_runtime_s"),
                     "llm_backend": "none", "model": "none", "llm_calls": 0, "cache_hits": 0, "cost_eur": 0.0,
@@ -257,13 +264,13 @@ def build_report(analysis: dict, analysis_sha256: str, run_meta: dict, worktree:
         "module_roles": roles,
         "dsm": dsm,
         "campaigns": campaigns,
-        "foundation": "components" if g else "declared_modules",
-        "declared_modules": {"modules": analysis["modules"], "module_edges": analysis["module_edges"]},
+        "foundation": "declared_modules",
+        "sccs": g.get("sccs", analysis.get("sccs", [])),
+        "largest_scc_by_artifact": g.get("counts", {}).get("largest_scc_by_artifact", {}),
         "findings": findings,
         "ranking": {"mock": True, "note": MOCK_NOTE},
         "units": analysis.get("units"),
-        "components": {k: v for k, v in (analysis.get("components") or {}).items() if k != "graph"}
-                      | ({"graph": {k: v for k, v in g.items() if k != "entity_component"}} if g else {}) or None,
+        "components": analysis.get("components"),
     }
 
 

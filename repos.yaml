@@ -68,3 +68,47 @@ artemis:
     - "src/main/resources/templates/swift/*"
     - "src/main/resources/templates/typescript/*"
     - "src/main/resources/templates/vhdl/*"
+
+nextcloud:
+  url: https://github.com/nextcloud/server.git
+  github: nextcloud/server
+  branch: master
+  shallow_since: "2024-03-01"
+  snapshots:
+    S1: {ref: master}
+    S0: {before: "2025-03-01T00:00:00Z"}
+  window_days: 365
+  # Declared modules (ADR 0018), filled in Phase 4: apps/<id> (appinfo/info.xml), core, lib/private/<Sub> (OC\<Sub>),
+  # lib/public (OCP). Rule: apps must use OCP, not OC\ (private).
+  non_product:
+    - "tests/*"
+    - "apps/*/tests/*"
+    - "3rdparty/*"
+    - "vendor/*"
+    - "vendor-bin/*"
+    - "build/*"
+    - "cypress/*"
+    - "apps/*/l10n/*"
+    - "core/l10n/*"
+    - "dist/*"
+    - "apps/*/js/*"            # compiled bundles; sources live in apps/*/src
+
+osm:
+  url: https://github.com/openstreetmap/openstreetmap-website.git
+  github: openstreetmap/openstreetmap-website
+  branch: master
+  shallow_since: "2024-03-01"
+  snapshots:
+    S1: {ref: master}
+    S0: {before: "2025-03-01T00:00:00Z"}
+  window_days: 365
+  # Declared modules (ADR 0018), filled in Phase 5: Rails resources (model + controllers + views + helpers grouped by
+  # name), namespaces (api/), lib/. Rule: Rails layers (models must not reference controllers/helpers).
+  non_product:
+    - "test/*"
+    - "spec/*"
+    - "vendor/*"
+    - "script/*"
+    - "db/migrate/*"
+    - "config/locales/*"
+    - "docker/*"
