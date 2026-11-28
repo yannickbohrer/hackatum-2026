@@ -6,8 +6,8 @@ import math
 from collections import Counter, defaultdict
 from pathlib import Path
 
-from . import (components, deploy, features, facts_extra, frameworks, gitlog, graphalgo, model, model_ruby, rules,
-               ts_cohesion, units)
+from . import (components, deploy, discover, features, facts_extra, frameworks, gitlog, graphalgo, model, model_ruby,
+               rules, ts_cohesion, units)
 
 SCHEMA = "faultline.analysis/3"   # /3: facts only, no findings/percentiles/scores (ADR 0009)
 
@@ -23,6 +23,12 @@ def r4(x: float) -> float:
 
 
 def analyze_snapshot(cfg: dict, weights: dict, worktree: Path, git_dir: Path, sha: str, committed_at: str) -> dict:
+    if not any(cfg.get(k) for k in ("java", "ts", "php", "js", "ruby")):
+        files = model.list_files(git_dir, sha)
+        pre_dep = deploy.discover(cfg, worktree, files)
+        pre_prod = [f for f in files if not deploy.non_product(f, pre_dep["non_product_globs"])]
+        pre_arts, _, _ = units.artifacts(pre_dep, pre_prod, worktree)
+        cfg = {**cfg, **discover.discover_config(worktree, files, pre_arts, pre_dep["non_product_globs"])}
     m = model.build(cfg, worktree, git_dir, sha)
     classes, cedges = m["classes"], m["class_edges"]
     deployables = deploy.discover(cfg, worktree, m["files"], classes)
