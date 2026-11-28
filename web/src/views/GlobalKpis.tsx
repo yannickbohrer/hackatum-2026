@@ -1,4 +1,6 @@
 import { DimensionPill } from "@/components/Pills"
+import { MagicCard } from "@/components/ui/magic-card"
+import { NumberTicker } from "@/components/ui/number-ticker"
 import { fmt } from "@/lib/format"
 import { cn } from "@/lib/utils"
 import type { Report, UiConfig } from "@/types"
@@ -19,23 +21,33 @@ export function GlobalKpis({ report, config, onSelectModule }: Props) {
   const breakShare = c.cross_module_imports > 0 ? Math.round((c.boundary_breaks / c.cross_module_imports) * 100) : 0
 
   const kpis = [
-    { label: "System modules", value: fmt(c.modules), sub: `${fmt(report.receipt.loc)} LOC` },
-    { label: "In largest cycle", value: fmt(c.largest_scc), sub: `${Math.round((c.largest_scc / Math.max(1, c.modules)) * 100)}% of modules`, danger: true },
-    { label: "Boundary breaks", value: fmt(c.boundary_breaks), sub: `${breakShare}% of ${fmt(c.cross_module_imports)} imports`, danger: true },
-    { label: "Upward back-edges", value: fmt(c.back_edges), sub: "Cycle-breaking candidates" },
+    { label: "System modules", value: c.modules, sub: `${fmt(report.receipt.loc)} LOC` },
+    { label: "In largest cycle", value: c.largest_scc, sub: `${Math.round((c.largest_scc / Math.max(1, c.modules)) * 100)}% of modules`, danger: true },
+    { label: "Boundary breaks", value: c.boundary_breaks, sub: `${breakShare}% of ${fmt(c.cross_module_imports)} imports`, danger: true },
+    { label: "Upward back-edges", value: c.back_edges, sub: "Cycle-breaking candidates" },
   ]
 
   return (
     <div className="flex flex-col gap-8">
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         {kpis.map((k) => (
-          <div key={k.label} className="rounded-xl border border-border bg-card p-5">
-            <p className="text-xs text-muted-foreground">{k.label}</p>
-            <p className={cn("mt-2 font-mono text-3xl font-semibold tracking-tight", k.danger ? "text-rose-600 dark:text-rose-400" : "text-foreground")}>
-              {k.value}
-            </p>
-            <p className="mt-1 text-xs text-muted-foreground">{k.sub}</p>
-          </div>
+          <MagicCard
+            key={k.label}
+            className="rounded-xl"
+            gradientSize={220}
+            gradientFrom={k.danger ? "#f43f5e" : "#6366f1"}
+            gradientTo={k.danger ? "#fb923c" : "#8b5cf6"}
+            gradientColor={k.danger ? "rgba(244, 63, 94, 0.06)" : "rgba(99, 102, 241, 0.06)"}
+            gradientOpacity={1}
+          >
+            <div className="p-5">
+              <p className="text-xs text-muted-foreground">{k.label}</p>
+              <p className={cn("mt-2 font-mono text-3xl font-semibold tracking-tight", k.danger ? "text-rose-600 dark:text-rose-400" : "text-foreground")}>
+                <NumberTicker value={k.value} />
+              </p>
+              <p className="mt-1 text-xs text-muted-foreground">{k.sub}</p>
+            </div>
+          </MagicCard>
         ))}
       </div>
 

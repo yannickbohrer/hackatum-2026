@@ -2,6 +2,8 @@ import { useRef } from "react"
 import { ArrowRight, History, Loader2, Play, Upload } from "lucide-react"
 
 import type { PastRun } from "@/App"
+import { BorderBeam } from "@/components/ui/border-beam"
+import { MagicCard } from "@/components/ui/magic-card"
 import { REPOS } from "@/lib/config"
 import { cn } from "@/lib/utils"
 import type { TimelineMode, UiConfig } from "@/types"
@@ -34,7 +36,16 @@ export function StartView({
   return (
     <div className="mx-auto flex max-w-2xl flex-col gap-6 pt-8">
       {/* Past Runs */}
-      <section className="rounded-xl border border-border bg-card p-6">
+      <MagicCard
+        className="rounded-xl shadow-xs"
+        gradientSize={260}
+        gradientFrom="#6366f1"
+        gradientTo="#8b5cf6"
+        gradientColor="rgba(99, 102, 241, 0.06)"
+        gradientOpacity={1}
+      >
+        <section className="relative rounded-xl p-6">
+          <BorderBeam size={140} duration={14} colorFrom="#6366f1" colorTo="#8b5cf6" borderWidth={1} />
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2">
             <History className="size-4 text-muted-foreground" />
@@ -95,10 +106,19 @@ export function StartView({
             ))}
           </ul>
         )}
-      </section>
+        </section>
+      </MagicCard>
 
       {/* New Analysis */}
-      <section className="rounded-xl border border-border bg-card p-6">
+      <MagicCard
+        className="rounded-xl shadow-xs"
+        gradientSize={260}
+        gradientFrom="#6366f1"
+        gradientTo="#8b5cf6"
+        gradientColor="rgba(99, 102, 241, 0.06)"
+        gradientOpacity={1}
+      >
+        <section className="rounded-xl p-6">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <h2 className="text-sm font-medium text-foreground">New Analysis</h2>
           <button
@@ -195,7 +215,8 @@ export function StartView({
             {analysisStatus}
           </p>
         )}
-      </section>
+        </section>
+      </MagicCard>
     </div>
   )
 }
