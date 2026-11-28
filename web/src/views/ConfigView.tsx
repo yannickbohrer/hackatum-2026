@@ -226,7 +226,7 @@ export function ConfigView({
               max={100}
               value={config.minEdgeWeight}
               onChange={(e) => onChange({ minEdgeWeight: Number(e.target.value) })}
-              className="w-full accent-indigo-500 dark:accent-indigo-400"
+              className="w-full accent-zinc-900 dark:accent-zinc-100"
             />
           </Field>
 
@@ -248,7 +248,7 @@ export function ConfigView({
                 type="checkbox"
                 checked={config.cycleOnly}
                 onChange={(e) => onChange({ cycleOnly: e.target.checked })}
-                className="accent-indigo-500 dark:accent-indigo-400"
+                className="accent-zinc-900 dark:accent-zinc-100"
               />
               <span>Cycle members only</span>
             </label>
@@ -257,7 +257,7 @@ export function ConfigView({
                 type="checkbox"
                 checked={config.hideIsolated}
                 onChange={(e) => onChange({ hideIsolated: e.target.checked })}
-                className="accent-indigo-500 dark:accent-indigo-400"
+                className="accent-zinc-900 dark:accent-zinc-100"
               />
               <span>Hide isolated modules</span>
             </label>
@@ -275,7 +275,7 @@ export function ConfigView({
               step={5}
               value={config.highBreaksThreshold}
               onChange={(e) => onChange({ highBreaksThreshold: Number(e.target.value) })}
-              className="w-full accent-amber-500 dark:accent-amber-400"
+              className="w-full accent-zinc-900 dark:accent-zinc-100"
             />
           </Field>
 
@@ -287,7 +287,7 @@ export function ConfigView({
               step={5}
               value={config.highExposureThreshold}
               onChange={(e) => onChange({ highExposureThreshold: Number(e.target.value) })}
-              className="w-full accent-amber-500 dark:accent-amber-400"
+              className="w-full accent-zinc-900 dark:accent-zinc-100"
             />
           </Field>
 
@@ -299,7 +299,7 @@ export function ConfigView({
               step={1}
               value={config.highFanInThreshold}
               onChange={(e) => onChange({ highFanInThreshold: Number(e.target.value) })}
-              className="w-full accent-amber-500 dark:accent-amber-400"
+              className="w-full accent-zinc-900 dark:accent-zinc-100"
             />
           </Field>
 
