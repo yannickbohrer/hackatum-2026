@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react"
+import { useState } from "react"
 import {
   BadgeCheck,
   CheckCircle2,
@@ -9,6 +9,7 @@ import {
   Loader2,
   Network,
   ShieldCheck,
+  Sparkles,
   XCircle,
 } from "lucide-react"
 
@@ -66,44 +67,32 @@ export function FindingDetail({
   const [openSnippets, setOpenSnippets] = useState<Record<string, boolean>>({})
   const [judging, setJudging] = useState(false)
   const [judgeError, setJudgeError] = useState<string | null>(null)
-  const [retryTick, setRetryTick] = useState(0)
 
   const rubric = f.rubric
   const j = f.judgment
   const snippets = f.snippets ?? []
 
-  // Lazy on-demand evaluation:
-  // - If upfront rubric checks exist but recommended_action is empty, lazily fetch ONLY recommended_action.
-  // - If no rubric exists at all (outside upfront top-N), evaluate full rubric + recommended_action on demand.
-  const needsActionOnly = Boolean(rubric && !rubric.recommended_action)
-  const needsFullJudge = Boolean(!rubric && !j)
+  const canEvaluate = Boolean(f.entity.file && repoName && repoSha && onRubricLoaded)
 
-  useEffect(() => {
-    if ((!needsActionOnly && !needsFullJudge) || !f.entity.file || !repoName || !repoSha || !onRubricLoaded) return
-    let cancelled = false
+  const runOnDemandJudge = async () => {
+    if (!canEvaluate || judging) return
     setJudging(true)
     setJudgeError(null)
-    fetch("/api/judge", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ repo: repoName, sha: repoSha, finding_id: f.id }),
-    })
-      .then(async (res) => {
-        const data = await res.json().catch(() => null)
-        if (!res.ok || !data?.rubric) throw new Error(data?.error || `HTTP ${res.status}`)
-        if (!cancelled) onRubricLoaded(f.id, f.entity.file, data.rubric as RubricJudgment, (data.snippets ?? []) as Snippet[])
+    try {
+      const res = await fetch("/api/judge", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ repo: repoName, sha: repoSha, finding_id: f.id }),
       })
-      .catch((err) => {
-        if (!cancelled) setJudgeError(err instanceof Error ? err.message : String(err))
-      })
-      .finally(() => {
-        if (!cancelled) setJudging(false)
-      })
-    return () => {
-      cancelled = true
+      const data = await res.json().catch(() => null)
+      if (!res.ok || !data?.rubric) throw new Error(data?.error || `HTTP ${res.status}`)
+      onRubricLoaded!(f.id, f.entity.file, data.rubric as RubricJudgment, (data.snippets ?? []) as Snippet[])
+    } catch (err) {
+      setJudgeError(err instanceof Error ? err.message : String(err))
+    } finally {
+      setJudging(false)
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [f.id, needsActionOnly, needsFullJudge, retryTick])
+  }
 
   const legacyCites: Citation[] =
     j && !j.abstain ? [...j.root_cause_diagnosis.citations, ...j.first_cut_refactor.citations] : []
@@ -187,23 +176,24 @@ export function FindingDetail({
           rubric={rubric}
           loadingAction={judging && !rubric.recommended_action}
           actionError={judgeError}
-          onRetryAction={() => setRetryTick((n) => n + 1)}
+          onGenerateAction={canEvaluate ? runOnDemandJudge : undefined}
           onCiteLines={jumpToLines}
         />
-      ) : judging ? (
-        <div className="flex items-center gap-2.5 rounded-lg border border-border bg-muted/40 px-4 py-3 text-sm text-muted-foreground">
-          <Loader2 className="size-4 shrink-0 animate-spin text-primary" />
-          Evaluating against 6-check architectural rubric…
-        </div>
-      ) : judgeError ? (
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-dashed border-border px-4 py-3 text-xs text-muted-foreground">
-          <span>Could not evaluate on demand ({judgeError}).</span>
-          <Button variant="outline" size="xs" onClick={() => setRetryTick((n) => n + 1)}>
-            Retry
-          </Button>
-        </div>
-      ) : (
+      ) : j ? (
         <LegacyJudgment f={f} judgedTop={judgedTop} onCite={jumpToSnippet} />
+      ) : (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-muted/30 px-4 py-3 text-sm text-muted-foreground">
+          <div className="min-w-0">
+            <p>Not evaluated yet{judgedTop > 0 ? ` — only the top ${judgedTop} candidates are judged upfront.` : "."}</p>
+            {judgeError && <p className="mt-1 text-xs text-destructive">{judgeError}</p>}
+          </div>
+          {canEvaluate && (
+            <Button variant="outline" size="sm" onClick={runOnDemandJudge} disabled={judging} className="shrink-0">
+              {judging ? <Loader2 className="animate-spin" /> : <Sparkles />}
+              {judging ? "Evaluating…" : "Evaluate with LLM"}
+            </Button>
+          )}
+        </div>
       )}
 
       {/* Compact Key Metrics + Visual Cycle Mini-Graph + Collapsible Callers/Violations */}
@@ -324,13 +314,13 @@ function RubricSection({
   rubric,
   loadingAction,
   actionError,
-  onRetryAction,
+  onGenerateAction,
   onCiteLines,
 }: {
   rubric: NonNullable<Finding["rubric"]>
   loadingAction?: boolean
   actionError?: string | null
-  onRetryAction?: () => void
+  onGenerateAction?: () => void
   onCiteLines: (start: number, end: number) => void
 }) {
   const [showClean, setShowClean] = useState(false)
@@ -342,7 +332,7 @@ function RubricSection({
 
   return (
     <section className="flex min-w-0 flex-col gap-4">
-      {/* Highlighted Hero Action — loaded lazily on demand if not yet generated */}
+      {/* Highlighted Hero Action — generated on demand via button click */}
       {rubric.recommended_action ? (
         <div
           className={cn(
@@ -370,19 +360,20 @@ function RubricSection({
           </div>
           <p className="text-sm font-medium leading-relaxed text-foreground">{rubric.recommended_action}</p>
         </div>
-      ) : loadingAction ? (
-        <div className="flex items-center gap-2.5 rounded-lg border border-border bg-muted/40 px-4 py-3 text-sm text-muted-foreground">
-          <Loader2 className="size-4 shrink-0 animate-spin text-primary" />
-          Generating recommended action…
-        </div>
-      ) : actionError ? (
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-dashed border-border px-4 py-3 text-xs text-muted-foreground">
-          <span>Could not generate recommended action ({actionError}).</span>
-          {onRetryAction && (
-            <Button variant="outline" size="xs" onClick={onRetryAction}>
-              Retry
-            </Button>
-          )}
+      ) : onGenerateAction ? (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-muted/30 px-4 py-3 text-sm text-muted-foreground">
+          <div className="min-w-0">
+            <p className="text-xs font-medium text-foreground">Recommended refactoring action</p>
+            {actionError ? (
+              <p className="mt-0.5 text-xs text-destructive">{actionError}</p>
+            ) : (
+              <p className="mt-0.5 text-xs text-muted-foreground">Generate a concrete, line-cited refactoring recommendation on demand.</p>
+            )}
+          </div>
+          <Button variant="outline" size="sm" onClick={onGenerateAction} disabled={loadingAction} className="shrink-0">
+            {loadingAction ? <Loader2 className="animate-spin" /> : <Sparkles />}
+            {loadingAction ? "Generating…" : "Generate action"}
+          </Button>
         </div>
       ) : null}
 
