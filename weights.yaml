@@ -1,0 +1,14 @@
+# Fusion and scoring weights. Changing these changes ranks, so they are part of the analysis input.
+convergence_pct: 0.90
+min_convergence: 2
+dimension_weight:
+  coupling: 1.0
+  change_risk: 1.0
+dto_factor: 0.5          # pure DTOs / records / JPA entities without fan-out or outgoing breaks
+churn:
+  squash_files: 20       # each commit counts min(1, squash_files / files_touched) per file
+  max_files: 500         # commits touching more files are dropped
+  fix_factor: 1.5
+snippets:
+  top_findings: 10
+  max_lines: 150

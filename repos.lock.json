@@ -1,0 +1,23 @@
+{
+  "artemis": {
+    "branch": "develop",
+    "shallow_since": "2024-03-01",
+    "snapshots": {
+      "S0": {
+        "committed_at": "2025-02-28T14:58:56+01:00",
+        "sha": "93eba08f0530257383bf23c00d3a258b9a2b4e52",
+        "spec": {
+          "before": "2025-03-01T00:00:00Z"
+        }
+      },
+      "S1": {
+        "committed_at": "2026-11-27T14:07:06+01:00",
+        "sha": "d8fc4519563de28366e80edd77d2020a2c7a5157",
+        "spec": {
+          "ref": "develop"
+        }
+      }
+    },
+    "url": "https://github.com/ls1intum/Artemis.git"
+  }
+}

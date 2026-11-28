@@ -1,0 +1,74 @@
+"""CLI: faultline fetch | analyze | explain | web."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import time
+
+from . import jsonio, repos
+
+OUT = repos.PROJECT_ROOT / "out"
+
+
+def out_dir(name: str, sha: str):
+    return OUT / name / sha
+
+
+def cmd_fetch(a):
+    print(json.dumps(repos.fetch(a.repo, update=a.update), indent=2))
+
+
+def cmd_analyze(a):
+    from .analyze import analyze_snapshot
+
+    cfg, weights = repos.load_config(a.repo), repos.load_weights()
+    snap = repos.snapshot(a.repo, a.snapshot)
+    t0 = time.perf_counter()
+    result = analyze_snapshot(cfg, weights, snap["worktree"], snap["git_dir"], snap["sha"], snap["committed_at"])
+    runtime = time.perf_counter() - t0
+    d = out_dir(a.repo, snap["sha"])
+    digest = jsonio.write(d / "analysis.json", result)
+    # run metadata (timings) lives outside analysis.json so the analysis stays byte-identical
+    (d / "run.json").write_text(json.dumps({"static_runtime_s": round(runtime, 2), "snapshot": a.snapshot}, indent=1) + "\n")
+    c = result["counts"]
+    print(f"{a.repo}@{snap['sha'][:10]} ({a.snapshot}) analysed in {runtime:.1f}s")
+    print(f"  java files {c['java_main_files']}, class edges {c['class_edges']}, modules {c['modules']}, "
+          f"largest SCC {c['largest_scc']}, breaks {c['boundary_breaks']}/{c['cross_module_imports']}, "
+          f"ts files {c['ts_files']}, findings {c['findings']}")
+    print(f"  {d / 'analysis.json'}")
+    print(f"  sha256 {digest}")
+
+
+def cmd_explain(a):
+    from .explain import explain
+
+    snap = repos.snapshot(a.repo, a.snapshot)
+    explain(out_dir(a.repo, snap["sha"]), top=a.top)
+
+
+def cmd_web(a):
+    from .web import build_site
+
+    snap = repos.snapshot(a.repo, a.snapshot)
+    build_site(out_dir(a.repo, snap["sha"]), serve=a.serve, port=a.port)
+
+
+def main(argv=None):
+    p = argparse.ArgumentParser(prog="faultline")
+    sub = p.add_subparsers(dest="cmd", required=True)
+    f = sub.add_parser("fetch", help="clone into ~/.cache/faultline and pin SHAs in repos.lock.json")
+    f.add_argument("repo"); f.add_argument("--update", action="store_true")
+    f.set_defaults(fn=cmd_fetch)
+    for name, fn, helptext in (("analyze", cmd_analyze, "deterministic facts → analysis.json"),
+                               ("explain", cmd_explain, "LLM judgments → report.json"),
+                               ("web", cmd_web, "static page reading report.json")):
+        s = sub.add_parser(name, help=helptext)
+        s.add_argument("repo"); s.add_argument("--snapshot", default="S1")
+        if name == "explain":
+            s.add_argument("--top", type=int, default=5)
+        if name == "web":
+            s.add_argument("--serve", action="store_true"); s.add_argument("--port", type=int, default=8724)
+        s.set_defaults(fn=fn)
+    a = p.parse_args(argv)
+    a.fn(a)

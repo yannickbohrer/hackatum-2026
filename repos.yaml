@@ -1,0 +1,21 @@
+# Repositories Faultline analyses. Clones live in ~/.cache/faultline, never in this repo.
+artemis:
+  url: https://github.com/ls1intum/Artemis.git
+  github: ls1intum/Artemis
+  branch: develop
+  shallow_since: "2024-03-01"
+  snapshots:
+    S1: {ref: develop}
+    S0: {before: "2025-03-01T00:00:00Z"}
+  java:
+    main_root: src/main/java
+    test_root: src/test/java
+    root_package: de.tum.cit.aet.artemis
+  ts:
+    root: src/main/webapp/app
+    tsconfig: tsconfig.json
+  rules:
+    kind: allowed_subpackages        # Artemis ArchUnit module-access rule
+    allowed: [api, domain, dto]
+    rule_test_marker: AbstractModuleAccessArchitectureTest
+  window_days: 365
