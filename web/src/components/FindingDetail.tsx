@@ -20,8 +20,8 @@ export function FindingDetail({ finding: f, judgedTop, onSelectModule }: Props) 
   const jump = (sid: string) => document.getElementById(`snip-${sid}`)?.scrollIntoView({ behavior: "smooth", block: "start" })
 
   return (
-    <article className="flex flex-col gap-5">
-      <header>
+    <article className="flex min-w-0 flex-col gap-5">
+      <header className="min-w-0">
         <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
           {f.rank !== undefined && <span className="font-mono">#{f.rank}</span>}
           <DimensionPill d={f.dimension} />
@@ -29,7 +29,7 @@ export function FindingDetail({ finding: f, judgedTop, onSelectModule }: Props) 
             <span className="font-mono text-muted-foreground">score {f.score.toFixed(4)}</span>
           )}
         </div>
-        <h3 className="mt-1.5 text-xl font-semibold tracking-tight">{f.entity.name}</h3>
+        <h3 className="mt-1.5 break-words text-xl font-semibold tracking-tight">{f.entity.name}</h3>
         <div className="mt-1 flex flex-wrap items-center gap-2 font-mono text-xs text-muted-foreground">
           <span className="break-all">{f.entity.file ?? `module ${f.entity.module}`}</span>
           {onSelectModule && f.entity.module && (
@@ -43,9 +43,9 @@ export function FindingDetail({ finding: f, judgedTop, onSelectModule }: Props) 
         </div>
       </header>
 
-      <div className="grid gap-5 2xl:grid-cols-2">
-        <div className="flex flex-col gap-5">
-          <section className="rounded-xl border border-border bg-card p-5">
+      <div className="grid min-w-0 gap-5 2xl:grid-cols-2">
+        <div className="flex min-w-0 flex-col gap-5">
+          <section className="min-w-0 rounded-xl border border-border bg-card p-5">
             <h4 className="mb-3 text-[11px] font-medium uppercase tracking-wider text-muted-foreground">Measured facts</h4>
             <ul className="flex flex-col gap-3">
               {f.facts.map((x) => (
@@ -73,9 +73,9 @@ export function FindingDetail({ finding: f, judgedTop, onSelectModule }: Props) 
           <JudgmentCard f={f} judgedTop={judgedTop} onCite={jump} />
         </div>
 
-        <section className="flex flex-col gap-4">
+        <section className="flex min-w-0 flex-col gap-4">
           {(f.snippets ?? []).map((s) => (
-            <div key={s.id} id={`snip-${s.id}`} className="scroll-mt-24">
+            <div key={s.id} id={`snip-${s.id}`} className="min-w-0 scroll-mt-24">
               <p className="mb-1.5 text-xs text-muted-foreground">
                 <span className="font-mono text-foreground">{s.id}</span> · L{s.start}–{s.end} · {s.why}
               </p>

@@ -113,8 +113,8 @@ export function ModuleDetail({
             No findings touching {mod.name}.
           </p>
         ) : (
-          <div className="grid gap-5 lg:grid-cols-[290px_1fr]">
-            <ul className="flex max-h-[640px] flex-col gap-1 overflow-y-auto pr-1">
+          <div className="grid min-w-0 gap-5 lg:grid-cols-[290px_minmax(0,1fr)]">
+            <ul className="flex max-h-[640px] min-w-0 flex-col gap-1 overflow-y-auto pr-1">
               {moduleFindings.map((f) => (
                 <li key={f.id}>
                   <button
