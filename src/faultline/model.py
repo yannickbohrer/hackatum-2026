@@ -180,13 +180,17 @@ def build(cfg: dict, worktree: Path, git_dir: Path, sha: str) -> dict:
                 if tid != fid and (fid, tid) not in edges_ts:
                     edges_ts[(fid, tid)] = imp["line"]
 
-    return {
+    out = {
         "classes": classes, "class_edges": class_edges, "ts_files": ts_files, "ts_edges": edges_ts,
         "enforced": sorted(enforced), "java_imports": {"internal": internal_imports, "resolved": resolved},
         "ts_imports": ts_stats, "extracted_counts": {"java": len(java_files), "ts": len(ts_files)},
         "parse_errors": sum(1 for e in extracted if e["errors"]), "files_parsed": len(extracted),
         "files": files,
     }
+    if cfg.get("ruby"):   # Rails repo (Phase 5): Ruby classes + Sprockets JS, declared modules = resources
+        from . import model_ruby
+        model_ruby.merge(out, cfg, worktree, np_globs)
+    return out
 
 
 def ts_root_specs(tcfg: dict | None) -> list[dict]:

@@ -34,8 +34,8 @@ def lcom4(classes: dict[str, dict]) -> dict[str, dict]:
     out = {}
     for cid in sorted(classes):
         c = classes[cid]
-        if c["kind"] not in ("class", "enum"):
-            continue
+        if c["kind"] not in ("class", "enum") or c.get("lang", "java") != "java":
+            continue   # the method/field-use graph is extracted for Java only
         primary = next((t for t in c["types"] if t["name"] == c["name"]), None)
         if primary is None:
             continue

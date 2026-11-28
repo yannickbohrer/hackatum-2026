@@ -11,8 +11,10 @@ Rule kinds (repos.yaml › rules.kind):
                         fully qualified name starts with one of `forbidden` (e.g. `OC\\`, the private server code),
                         except targets starting with one of `except`.
   layers                Rails: each entity gets a layer from its file (`layers`: {name: [fnmatch globs]}); `forbidden`
-                        lists [source layer, target layer] pairs; targets whose name is in `except` are exempt
-                        (e.g. ApplicationController as the base class of every controller).
+                        lists [source layer, target layer] pairs; targets whose name or fqn is in `except` are
+                        exempt (e.g. ApplicationController as the base class of every controller), and so is a
+                        target that is the source's own superclass (`except_inheritance`, default true: inheriting
+                        from a base controller is how Rails shares controller code).
 
 A repo without rules has no boundary breaks. Facts only: a rule decides "break or not", never a severity.
 """
@@ -67,23 +69,28 @@ class ForbiddenNamespace(Rule):
 class Layers(Rule):
     kind = "layers"
 
-    def __init__(self, layers: dict[str, list[str]], forbidden: list[list[str]], except_: list[str]):
+    def __init__(self, layers: dict[str, list[str]], forbidden: list[list[str]], except_: list[str],
+                 except_inheritance: bool = True):
         self.layers = {k: list(v) for k, v in sorted(layers.items())}
         self.forbidden = {tuple(p) for p in forbidden}
         self.except_ = set(except_)
+        self.except_inheritance = except_inheritance
 
     def layer_of(self, ent: dict) -> str | None:
         f = ent.get("file", "")
         return next((name for name, globs in self.layers.items() if any(fnmatch(f, g) for g in globs)), None)
 
     def violates(self, src: dict, tgt: dict) -> bool:
-        if tgt.get("name") in self.except_:
+        if tgt.get("name") in self.except_ or tgt.get("fqn") in self.except_:
+            return False
+        sup = src.get("superclass") or ""
+        if self.except_inheritance and sup and sup.lstrip(":").split("::")[-1] == tgt.get("name"):
             return False
         return (self.layer_of(src), self.layer_of(tgt)) in self.forbidden
 
     def describe(self) -> dict:
         return {"kind": self.kind, "layers": self.layers, "forbidden": sorted(list(p) for p in self.forbidden),
-                "except": sorted(self.except_)}
+                "except": sorted(self.except_), "except_inheritance": self.except_inheritance}
 
 
 def compile(cfg: dict) -> Rule:
@@ -94,7 +101,8 @@ def compile(cfg: dict) -> Rule:
     if kind == "forbidden_namespace":
         return ForbiddenNamespace(r.get("sources", ["*"]), r.get("forbidden", []), r.get("except", []))
     if kind == "layers":
-        return Layers(r.get("layers", {}), r.get("forbidden", []), r.get("except", []))
+        return Layers(r.get("layers", {}), r.get("forbidden", []), r.get("except", []),
+                      r.get("except_inheritance", True))
     if kind is None:
         return Rule()
     raise SystemExit(f"unknown rules.kind {kind!r}")
