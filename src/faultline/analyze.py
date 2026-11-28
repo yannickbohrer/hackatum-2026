@@ -254,6 +254,10 @@ def analyze_snapshot(cfg: dict, weights: dict, worktree: Path, git_dir: Path, sh
             "entities": len(entities),
             **({"php_classes": sum(1 for c in classes.values() if c["lang"] == "php"),
                 "php_loc": sum(c["loc"] for c in classes.values() if c["lang"] == "php")} if "php_imports" in m else {}),
+            # every language: product files/classes and LOC (Java, PHP, Ruby classes; TS/JS/Vue files)
+            "languages": {lg: {"entities": sum(1 for e in (*classes.values(), *ts_files.values()) if e["lang"] == lg),
+                               "loc": sum(e["loc"] for e in (*classes.values(), *ts_files.values()) if e["lang"] == lg)}
+                          for lg in sorted({e["lang"] for e in (*classes.values(), *ts_files.values())})},
         },
         "churn": churn_stats,
         "deployables": deployables,

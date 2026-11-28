@@ -30,7 +30,7 @@ def _report(tmp_path, mutants=("boundary_break", "new_cycle")):
 def test_report_contract(tmp_path):
     a, r = _report(tmp_path)
     assert REPORT_KEYS <= set(r) and r["schema"] == SCHEMA
-    assert set(r["counts"]) == COUNTS and r["counts"]["findings"] == len(r["findings"])
+    assert COUNTS <= set(r["counts"]) <= COUNTS | {"languages", "php_classes", "php_loc"} and r["counts"]["findings"] == len(r["findings"])
     assert RECEIPT <= set(r["receipt"]) and r["receipt"]["llm_backend"] == "none"
     assert isinstance(r["receipt"]["citations_verified"], str)
     assert set(r["receipt"]["parse_coverage"]) == {"files", "files_ok"}

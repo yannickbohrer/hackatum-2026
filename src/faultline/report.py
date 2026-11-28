@@ -252,11 +252,12 @@ def build_report(analysis: dict, analysis_sha256: str, run_meta: dict, worktree:
         "schema": SCHEMA,
         "repo": analysis["repo"], "window": analysis["window"], "analysis": {"sha256": analysis_sha256},
         # class_edges counts the import edges of every language (Java + TS), like the map's module facts
-        "counts": {k: c[k] for k in ("java_main_files", "java_loc", "ts_files", "ts_loc", "php_classes", "php_loc")
+        "counts": {k: c[k] for k in ("java_main_files", "java_loc", "ts_files", "ts_loc", "php_classes", "php_loc", "languages")
                    if k in c}
                   | {"class_edges": c["class_edges"] + c.get("ts_edges", 0)}
                   | graph_counts | {"findings": len(findings)},
-        "receipt": {"loc": c["java_loc"] + c.get("php_loc", 0) + c["ts_loc"], "static_runtime_s": run_meta.get("static_runtime_s"),
+        "receipt": {"loc": sum(v["loc"] for v in c["languages"].values()) if "languages" in c
+                            else c["java_loc"] + c.get("php_loc", 0) + c["ts_loc"], "static_runtime_s": run_meta.get("static_runtime_s"),
                     "llm_backend": "none", "model": "none", "llm_calls": 0, "cache_hits": 0, "cost_eur": 0.0,
                     "citations_verified": "0/0", "judged": 0, "abstained": 0, "dropped": 0,
                     "parse_coverage": {"files": pc["files"], "files_ok": pc["files_ok"]}},

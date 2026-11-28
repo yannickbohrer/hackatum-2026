@@ -33,7 +33,8 @@ def cmd_analyze(a):
     (d / "run.json").write_text(json.dumps({"static_runtime_s": round(runtime, 2), "snapshot": a.snapshot}, indent=1) + "\n")
     c = result["counts"]
     print(f"{a.repo}@{snap['sha'][:10]} ({a.snapshot}) analysed in {runtime:.1f}s")
-    print(f"  java files {c['java_main_files']}, php classes {c.get('php_classes', 0)}, class edges {c['class_edges']}, modules {c['modules']}, "
+    langs = ", ".join(f"{lg} {v['entities']}" for lg, v in c.get("languages", {}).items())
+    print(f"  {langs}, class edges {c['class_edges']}, modules {c['modules']}, "
           f"largest SCC {c['largest_scc']}, breaks {c['boundary_breaks']}/{c['cross_module_imports']}, "
           f"ts files {c['ts_files']}, entities with facts {c['entities']}")
     print(f"  {d / 'analysis.json'}")
