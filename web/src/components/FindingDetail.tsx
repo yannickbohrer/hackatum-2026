@@ -224,7 +224,7 @@ function JudgmentCard({ f, judgedTop, onCite }: { f: Finding; judgedTop: number;
   const fc = j.first_cut_refactor
   const n = j.root_cause_diagnosis.citations.length + fc.citations.length
   return (
-    <Card className="border-t-2 border-t-[#022D94] bg-card shadow-xs dark:border-t-[#3B82F6]">
+    <Card className="border-border bg-card shadow-xs">
       <CardContent>
         <JudgmentHeader j={j} n={n} />
         <dl className="mt-3.5 flex flex-col gap-3.5 text-sm leading-relaxed">

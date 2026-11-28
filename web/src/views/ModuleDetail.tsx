@@ -105,7 +105,7 @@ export function ModuleDetail({
   return (
     <div className="flex flex-col gap-8">
       {/* Tier 1: Module Overview Hero */}
-      <section className="rounded-xl border border-border border-l-4 border-l-[#022D94] bg-card p-6 shadow-xs dark:border-l-[#3B82F6]">
+      <section className="rounded-xl border border-border bg-card p-6 shadow-xs">
         <div className="flex flex-col gap-3">
           <Button variant="ghost" size="sm" onClick={onBack} className="-ml-2.5 -mt-1 w-fit text-muted-foreground">
             <ArrowLeft className="size-3.5" />
