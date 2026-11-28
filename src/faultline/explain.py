@@ -174,7 +174,7 @@ def validate_judgment(j: dict, payload: dict, modules: list[str]) -> tuple[list[
         errs.append("root cause without citation")
     texts = [j["symptom_summary"], j["root_cause_diagnosis"]["text"], j["first_cut_refactor"]["text"]]
     # names: every backticked identifier must exist in the snippets, facts or module list
-    known_words = set(re.findall(r"[A-Za-z_$][\w$]*", code)) | set(modules) | {payload["finding"]["entity"]["name"]}
+    known_words = set(re.findall(r"[A-Za-z_$][\w$]*", code)) | set(modules) | {payload["finding"]["entity"]["name"]} | set(snips)
     for t in texts:
         for ident in TICK_RE.findall(t):
             for part in re.findall(r"[A-Za-z_$][\w$]*", ident):
