@@ -61,20 +61,20 @@ export function SystemModules({ report, config, onSelectModule }: Props) {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-lg font-semibold tracking-tight">System Modules ({rows.length})</h1>
         <div className="flex flex-wrap items-center gap-2">
-          <label className="flex items-center gap-2 rounded-lg border border-white/[0.08] bg-zinc-900/50 px-3 py-1.5 text-sm">
-            <Search className="size-3.5 text-zinc-500" />
+          <label className="flex items-center gap-2 rounded-lg border border-border bg-card px-3 py-1.5 text-sm">
+            <Search className="size-3.5 text-muted-foreground" />
             <input
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder="Search modules…"
-              className="w-44 bg-transparent text-xs outline-none placeholder:text-zinc-600"
+              className="w-44 bg-transparent text-xs outline-none placeholder:text-muted-foreground"
             />
           </label>
           <select
             value={sortBy}
             onChange={(e) => setSortBy(e.target.value as SortKey)}
             aria-label="Sort modules"
-            className="rounded-lg border border-white/[0.08] bg-zinc-900/80 px-2.5 py-1.5 text-xs text-zinc-300 outline-none"
+            className="rounded-lg border border-border bg-card px-2.5 py-1.5 text-xs text-foreground outline-none"
           >
             <option value="breaks">Sort: Breaks</option>
             <option value="loc">Sort: LOC</option>
@@ -87,10 +87,10 @@ export function SystemModules({ report, config, onSelectModule }: Props) {
         </div>
       </div>
 
-      <div className="overflow-x-auto rounded-xl border border-white/[0.08] bg-zinc-900/20">
+      <div className="overflow-x-auto rounded-xl border border-border bg-card">
         <table className="w-full border-collapse text-left text-sm">
           <thead>
-            <tr className="border-b border-white/[0.08] font-mono text-[11px] uppercase tracking-wider text-zinc-500">
+            <tr className="border-b border-border font-mono text-[11px] uppercase tracking-wider text-muted-foreground">
               <th className="px-4 py-3">Module</th>
               <th className="px-3 py-3 text-right">Layer</th>
               <th className="px-3 py-3 text-right">LOC</th>
@@ -101,41 +101,45 @@ export function SystemModules({ report, config, onSelectModule }: Props) {
               <th className="w-8 px-3 py-3" />
             </tr>
           </thead>
-          <tbody className="divide-y divide-white/[0.05]">
+          <tbody className="divide-y divide-border">
             {rows.map((m) => {
               const hasAlert = moduleAlerts(m, config).length > 0
               return (
                 <tr
                   key={m.id}
                   onClick={() => onSelectModule(m.name)}
-                  className="group cursor-pointer transition-colors hover:bg-white/[0.03]"
+                  className="group cursor-pointer transition-colors hover:bg-muted/50"
                 >
                   <td className="max-w-md px-4 py-3">
                     <div className="flex items-center gap-2">
-                      <span className="font-medium text-zinc-100 group-hover:text-indigo-300">{m.name}</span>
-                      {m.in_largest_scc && <span className="font-mono text-[10px] text-rose-400">cycle</span>}
-                      {hasAlert && <span className="size-1.5 rounded-full bg-amber-400" title="Above configured threshold" />}
+                      <span className="font-medium text-foreground group-hover:text-indigo-600 dark:group-hover:text-indigo-300">
+                        {m.name}
+                      </span>
+                      {m.in_largest_scc && <span className="font-mono text-[10px] text-rose-600 dark:text-rose-400">cycle</span>}
+                      {hasAlert && <span className="size-1.5 rounded-full bg-amber-500 dark:bg-amber-400" title="Above configured threshold" />}
                     </div>
                     {report.module_roles[m.id] && (
-                      <p className="mt-0.5 line-clamp-1 text-xs text-zinc-500">{report.module_roles[m.id]}</p>
+                      <p className="mt-0.5 line-clamp-1 text-xs text-muted-foreground">{report.module_roles[m.id]}</p>
                     )}
                   </td>
-                  <td className="px-3 py-3 text-right font-mono text-xs text-zinc-400">L{m.layer}</td>
-                  <td className="px-3 py-3 text-right font-mono text-xs text-zinc-300">{fmt(m.loc)}</td>
-                  <td className="px-3 py-3 text-right font-mono text-xs text-zinc-300">
+                  <td className="px-3 py-3 text-right font-mono text-xs text-muted-foreground">L{m.layer}</td>
+                  <td className="px-3 py-3 text-right font-mono text-xs text-foreground">{fmt(m.loc)}</td>
+                  <td className="px-3 py-3 text-right font-mono text-xs text-foreground">
                     {m.fan_in_modules} / {m.fan_out_modules}
                   </td>
-                  <td className="px-3 py-3 text-right font-mono text-xs text-zinc-300">{Math.round(m.exposure * 100)}%</td>
+                  <td className="px-3 py-3 text-right font-mono text-xs text-foreground">{Math.round(m.exposure * 100)}%</td>
                   <td
                     className={cn(
                       "px-3 py-3 text-right font-mono text-xs",
-                      m.boundary_breaks_in >= config.highBreaksThreshold ? "font-medium text-amber-300" : "text-zinc-300",
+                      m.boundary_breaks_in >= config.highBreaksThreshold
+                        ? "font-medium text-amber-600 dark:text-amber-300"
+                        : "text-foreground",
                     )}
                   >
                     {fmt(m.boundary_breaks_in)}
                   </td>
-                  <td className="px-3 py-3 text-right font-mono text-xs text-zinc-400">{findingCounts.get(m.name) ?? 0}</td>
-                  <td className="px-3 py-3 text-right text-zinc-600 group-hover:text-indigo-300">
+                  <td className="px-3 py-3 text-right font-mono text-xs text-muted-foreground">{findingCounts.get(m.name) ?? 0}</td>
+                  <td className="px-3 py-3 text-right text-muted-foreground group-hover:text-indigo-600 dark:group-hover:text-indigo-300">
                     <ArrowRight className="ml-auto size-3.5" />
                   </td>
                 </tr>

@@ -29,54 +29,54 @@ export function GlobalKpis({ report, config, onSelectModule }: Props) {
     <div className="flex flex-col gap-8">
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         {kpis.map((k) => (
-          <div key={k.label} className="rounded-xl border border-white/[0.08] bg-zinc-900/30 p-5">
-            <p className="text-xs text-zinc-500">{k.label}</p>
-            <p className={cn("mt-2 font-mono text-3xl font-semibold tracking-tight", k.danger ? "text-rose-400" : "text-zinc-100")}>
+          <div key={k.label} className="rounded-xl border border-border bg-card p-5">
+            <p className="text-xs text-muted-foreground">{k.label}</p>
+            <p className={cn("mt-2 font-mono text-3xl font-semibold tracking-tight", k.danger ? "text-rose-600 dark:text-rose-400" : "text-foreground")}>
               {k.value}
             </p>
-            <p className="mt-1 text-xs text-zinc-500">{k.sub}</p>
+            <p className="mt-1 text-xs text-muted-foreground">{k.sub}</p>
           </div>
         ))}
       </div>
 
       <div className="grid gap-6 lg:grid-cols-2">
-        <section className="rounded-xl border border-white/[0.08] bg-zinc-900/20 p-5">
-          <h2 className="mb-3 text-xs font-medium uppercase tracking-wider text-zinc-500">Top findings</h2>
-          <ul className="divide-y divide-white/[0.05]">
+        <section className="rounded-xl border border-border bg-card p-5">
+          <h2 className="mb-3 text-xs font-medium uppercase tracking-wider text-muted-foreground">Top findings</h2>
+          <ul className="divide-y divide-border">
             {top.map((f, i) => (
               <li key={f.id}>
                 <button
                   onClick={() => onSelectModule(f.entity.module, f.id)}
-                  className="flex w-full items-center justify-between gap-3 py-3 text-left transition-colors hover:text-indigo-300"
+                  className="group flex w-full items-center justify-between gap-3 py-3 text-left transition-colors"
                 >
                   <span className="min-w-0">
-                    <span className="block truncate text-sm font-medium text-zinc-100">
-                      <span className="mr-2 font-mono text-xs text-zinc-500">#{f.rank ?? i + 1}</span>
+                    <span className="block truncate text-sm font-medium text-foreground group-hover:text-indigo-600 dark:group-hover:text-indigo-300">
+                      <span className="mr-2 font-mono text-xs text-muted-foreground">#{f.rank ?? i + 1}</span>
                       {f.entity.name}
                     </span>
-                    <span className="mt-1 flex items-center gap-2 text-xs text-zinc-500">
+                    <span className="mt-1 flex items-center gap-2 text-xs text-muted-foreground">
                       <DimensionPill d={f.dimension} />
                       <span>{f.entity.module}</span>
                     </span>
                   </span>
-                  {f.score !== undefined && <span className="shrink-0 font-mono text-xs text-zinc-500">{f.score.toFixed(3)}</span>}
+                  {f.score !== undefined && <span className="shrink-0 font-mono text-xs text-muted-foreground">{f.score.toFixed(3)}</span>}
                 </button>
               </li>
             ))}
           </ul>
         </section>
 
-        <section className="rounded-xl border border-white/[0.08] bg-zinc-900/20 p-5">
-          <h2 className="mb-3 text-xs font-medium uppercase tracking-wider text-zinc-500">Boundary-break campaigns</h2>
+        <section className="rounded-xl border border-border bg-card p-5">
+          <h2 className="mb-3 text-xs font-medium uppercase tracking-wider text-muted-foreground">Boundary-break campaigns</h2>
           <div className="flex flex-col gap-3.5">
             {camps.map((k) => (
               <button key={k.id} onClick={() => onSelectModule(k.target_module)} className="group text-left">
                 <div className="flex items-baseline justify-between gap-3 text-sm">
-                  <span className="text-zinc-200 group-hover:text-indigo-300">{k.title}</span>
-                  <span className="font-mono text-xs text-zinc-400">{fmt(k.violations)}</span>
+                  <span className="text-foreground group-hover:text-indigo-600 dark:group-hover:text-indigo-300">{k.title}</span>
+                  <span className="font-mono text-xs text-muted-foreground">{fmt(k.violations)}</span>
                 </div>
-                <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-white/[0.06]">
-                  <div className="h-full rounded-full bg-indigo-400/80" style={{ width: `${(k.violations / maxCamp) * 100}%` }} />
+                <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-muted">
+                  <div className="h-full rounded-full bg-indigo-500/80 dark:bg-indigo-400/80" style={{ width: `${(k.violations / maxCamp) * 100}%` }} />
                 </div>
               </button>
             ))}

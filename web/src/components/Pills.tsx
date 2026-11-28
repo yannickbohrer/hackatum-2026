@@ -12,7 +12,13 @@ export function Pill({ className, children }: { className?: string; children: Re
 
 export function DimensionPill({ d }: { d: Dimension }) {
   return (
-    <Pill className={d === "coupling" ? "bg-indigo-500/15 text-indigo-300" : "bg-amber-500/15 text-amber-300"}>
+    <Pill
+      className={
+        d === "coupling"
+          ? "bg-indigo-500/10 text-indigo-700 dark:bg-indigo-500/15 dark:text-indigo-300"
+          : "bg-amber-500/10 text-amber-700 dark:bg-amber-500/15 dark:text-amber-300"
+      }
+    >
       {dimLabel(d)}
     </Pill>
   )
@@ -20,8 +26,8 @@ export function DimensionPill({ d }: { d: Dimension }) {
 
 export function TacticPill({ j }: { j: Judgment }) {
   return j.abstain ? (
-    <Pill className="bg-zinc-500/15 text-zinc-300">abstained</Pill>
+    <Pill className="bg-muted text-muted-foreground">abstained</Pill>
   ) : (
-    <Pill className="bg-violet-500/15 text-violet-300">{j.first_cut_refactor.tactic}</Pill>
+    <Pill className="bg-violet-500/10 text-violet-700 dark:bg-violet-500/15 dark:text-violet-300">{j.first_cut_refactor.tactic}</Pill>
   )
 }

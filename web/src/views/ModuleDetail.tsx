@@ -60,10 +60,10 @@ export function ModuleDetail({
   if (!mod) {
     return (
       <div className="flex flex-col items-start gap-4">
-        <button onClick={onBack} className="inline-flex items-center gap-1.5 text-sm text-zinc-400 hover:text-zinc-100">
+        <button onClick={onBack} className="inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground">
           <ArrowLeft className="size-4" /> Back to {backLabel}
         </button>
-        <p className="text-sm text-zinc-400">Module &ldquo;{moduleName}&rdquo; not found.</p>
+        <p className="text-sm text-muted-foreground">Module &ldquo;{moduleName}&rdquo; not found.</p>
       </div>
     )
   }
@@ -74,19 +74,19 @@ export function ModuleDetail({
   return (
     <div className="flex flex-col gap-6">
       <div className="flex flex-col gap-3">
-        <button onClick={onBack} className="inline-flex w-fit items-center gap-1.5 text-xs text-zinc-400 hover:text-zinc-100">
+        <button onClick={onBack} className="inline-flex w-fit items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground">
           <ArrowLeft className="size-3.5" />
           Back to {backLabel}
         </button>
 
         <div className="flex flex-wrap items-center gap-2.5">
           <h1 className="text-2xl font-semibold tracking-tight">{mod.name}</h1>
-          <Pill className="bg-white/[0.07] text-zinc-300">L{mod.layer}</Pill>
-          {mod.in_largest_scc && <Pill className="bg-rose-500/15 text-rose-300">cycle</Pill>}
-          {mod.has_rule_test && <Pill className="bg-emerald-500/15 text-emerald-300">rule test</Pill>}
+          <Pill className="bg-muted text-muted-foreground">L{mod.layer}</Pill>
+          {mod.in_largest_scc && <Pill className="bg-rose-500/10 text-rose-700 dark:bg-rose-500/15 dark:text-rose-300">cycle</Pill>}
+          {mod.has_rule_test && <Pill className="bg-emerald-500/10 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300">rule test</Pill>}
         </div>
 
-        {roleBrief && <p className="max-w-3xl text-sm leading-relaxed text-zinc-300">{roleBrief}</p>}
+        {roleBrief && <p className="max-w-3xl text-sm leading-relaxed text-muted-foreground">{roleBrief}</p>}
       </div>
 
       {/* Key stats */}
@@ -107,9 +107,9 @@ export function ModuleDetail({
 
       {/* Findings */}
       <section className="flex flex-col gap-3">
-        <h2 className="text-xs font-medium uppercase tracking-wider text-zinc-500">Findings ({moduleFindings.length})</h2>
+        <h2 className="text-xs font-medium uppercase tracking-wider text-muted-foreground">Findings ({moduleFindings.length})</h2>
         {moduleFindings.length === 0 ? (
-          <p className="rounded-xl border border-dashed border-white/10 p-5 text-xs text-zinc-500">
+          <p className="rounded-xl border border-dashed border-border p-5 text-xs text-muted-foreground">
             No findings touching {mod.name}.
           </p>
         ) : (
@@ -121,11 +121,11 @@ export function ModuleDetail({
                     onClick={() => setSelectedFindingId(f.id)}
                     className={cn(
                       "w-full rounded-lg px-3 py-2 text-left transition-colors",
-                      f.id === activeFinding?.id ? "bg-white/[0.08]" : "hover:bg-white/[0.04]",
+                      f.id === activeFinding?.id ? "bg-muted" : "hover:bg-muted/50",
                     )}
                   >
-                    <span className="block truncate text-sm font-medium text-zinc-100">
-                      {f.rank !== undefined && <span className="mr-1.5 font-mono text-xs text-zinc-500">#{f.rank}</span>}
+                    <span className="block truncate text-sm font-medium text-foreground">
+                      {f.rank !== undefined && <span className="mr-1.5 font-mono text-xs text-muted-foreground">#{f.rank}</span>}
                       {f.entity.name}
                     </span>
                     <span className="mt-1 flex items-center gap-1.5">
@@ -146,9 +146,9 @@ export function ModuleDetail({
 
 function Stat({ label, value, warn }: { label: string; value: string; warn?: boolean }) {
   return (
-    <div className="rounded-xl border border-white/[0.08] bg-zinc-900/30 px-4 py-3">
-      <dt className="text-[11px] text-zinc-500">{label}</dt>
-      <dd className={cn("mt-1 font-mono text-lg font-semibold", warn ? "text-amber-300" : "text-zinc-100")}>{value}</dd>
+    <div className="rounded-xl border border-border bg-card px-4 py-3">
+      <dt className="text-[11px] text-muted-foreground">{label}</dt>
+      <dd className={cn("mt-1 font-mono text-lg font-semibold", warn ? "text-amber-600 dark:text-amber-300" : "text-foreground")}>{value}</dd>
     </div>
   )
 }
@@ -165,27 +165,29 @@ function ConnectionList({
   onSelectModule: (name: string) => void
 }) {
   return (
-    <div className="rounded-xl border border-white/[0.08] bg-zinc-900/20 p-4">
-      <h3 className="mb-2.5 flex items-center gap-1.5 text-xs font-medium uppercase tracking-wider text-zinc-400">
-        <Icon className="size-3.5 text-zinc-500" />
+    <div className="rounded-xl border border-border bg-card p-4">
+      <h3 className="mb-2.5 flex items-center gap-1.5 text-xs font-medium uppercase tracking-wider text-muted-foreground">
+        <Icon className="size-3.5" />
         {title}
       </h3>
       {items.length === 0 ? (
-        <p className="py-2 text-xs text-zinc-500">None</p>
+        <p className="py-2 text-xs text-muted-foreground">None</p>
       ) : (
-        <ul className="max-h-[260px] divide-y divide-white/[0.04] overflow-y-auto pr-1">
+        <ul className="max-h-[260px] divide-y divide-border overflow-y-auto pr-1">
           {items.map((c) => (
             <li key={c.other}>
               <button
                 onClick={() => onSelectModule(c.other)}
-                className="flex w-full items-center justify-between gap-2 py-2 text-left text-xs transition-colors hover:text-indigo-300"
+                className="group flex w-full items-center justify-between gap-2 py-2 text-left text-xs transition-colors"
               >
                 <span className="flex min-w-0 items-center gap-2">
-                  <span className="truncate font-medium text-zinc-200">{c.other}</span>
-                  {c.back && <span className="font-mono text-[10px] text-rose-400">back</span>}
-                  {c.breaks > 0 && <span className="font-mono text-[10px] text-amber-400">{c.breaks} brk</span>}
+                  <span className="truncate font-medium text-foreground group-hover:text-indigo-600 dark:group-hover:text-indigo-300">
+                    {c.other}
+                  </span>
+                  {c.back && <span className="font-mono text-[10px] text-rose-600 dark:text-rose-400">back</span>}
+                  {c.breaks > 0 && <span className="font-mono text-[10px] text-amber-600 dark:text-amber-400">{c.breaks} brk</span>}
                 </span>
-                <span className="shrink-0 font-mono text-zinc-500">{fmt(c.weight)}</span>
+                <span className="shrink-0 font-mono text-muted-foreground">{fmt(c.weight)}</span>
               </button>
             </li>
           ))}

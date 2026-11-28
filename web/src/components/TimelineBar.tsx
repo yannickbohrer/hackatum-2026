@@ -28,8 +28,8 @@ export function TimelineBar({ report, config, snapshotIndex, onSnapshotChange, o
   const current = snapshots[Math.min(snapshotIndex, snapshots.length - 1)]
 
   return (
-    <div className="flex flex-wrap items-center gap-4 border-t border-white/[0.06] pt-3 text-xs text-zinc-400">
-      <span className="font-mono text-zinc-500">{formatTimelineSummary(config)}</span>
+    <div className="flex flex-wrap items-center gap-4 border-t border-border pt-3 text-xs text-muted-foreground">
+      <span className="font-mono">{formatTimelineSummary(config)}</span>
 
       <input
         type="range"
@@ -39,17 +39,17 @@ export function TimelineBar({ report, config, snapshotIndex, onSnapshotChange, o
         disabled={!isMulti}
         onChange={(e) => onSnapshotChange(Number(e.target.value))}
         aria-label="Timeline snapshot"
-        className="h-1 min-w-[160px] flex-1 cursor-pointer appearance-none rounded-full bg-white/10 accent-indigo-400 disabled:cursor-default disabled:opacity-45"
+        className="h-1 min-w-[160px] flex-1 cursor-pointer appearance-none rounded-full bg-muted accent-indigo-500 dark:accent-indigo-400 disabled:cursor-default disabled:opacity-45"
       />
 
-      <span className="font-mono text-zinc-300">
+      <span className="font-mono text-foreground">
         {current.committed_at.slice(0, 10)}
         {isMulti ? ` (${snapshotIndex + 1}/${snapshots.length})` : ""}
       </span>
 
       <button
         onClick={onOpenConfig}
-        className="inline-flex items-center gap-1 text-zinc-500 transition-colors hover:text-zinc-200"
+        className="inline-flex items-center gap-1 text-muted-foreground transition-colors hover:text-foreground"
       >
         <SlidersHorizontal className="size-3" />
         Range

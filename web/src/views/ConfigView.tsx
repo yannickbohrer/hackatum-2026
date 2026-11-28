@@ -1,5 +1,7 @@
-import { Loader2, Play, RotateCcw } from "lucide-react"
+import { useRef } from "react"
+import { History, Loader2, Play, RotateCcw, Upload } from "lucide-react"
 
+import type { PastRun } from "@/App"
 import { isConfigModified, REPOS } from "@/lib/config"
 import { cn } from "@/lib/utils"
 import type { Dimension, EdgeMode, Report, TimelineMode, UiConfig } from "@/types"
@@ -12,24 +14,41 @@ interface Props {
   onRunAnalysis: () => void
   analyzing: boolean
   analysisStatus: string | null
+  pastRuns: PastRun[]
+  activeRunId: string | null
+  onSelectRun: (run: PastRun) => void
+  onLoadReportFile: (file: File) => void
 }
 
-export function ConfigView({ report, config, onChange, onReset, onRunAnalysis, analyzing, analysisStatus }: Props) {
+export function ConfigView({
+  report,
+  config,
+  onChange,
+  onReset,
+  onRunAnalysis,
+  analyzing,
+  analysisStatus,
+  pastRuns,
+  activeRunId,
+  onSelectRun,
+  onLoadReportFile,
+}: Props) {
   const modified = isConfigModified(config)
+  const fileInputRef = useRef<HTMLInputElement>(null)
 
   return (
     <div className="mx-auto flex max-w-4xl flex-col gap-6">
       {/* 1 · Run Analysis & Timeline */}
-      <section className="rounded-xl border border-white/[0.08] bg-zinc-900/30 p-6">
+      <section className="rounded-xl border border-border bg-card p-6">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div>
-            <h2 className="text-sm font-medium text-zinc-100">Analysis &amp; Timeline</h2>
-            <p className="mt-0.5 text-xs text-zinc-500">Select repository and history range, then run analysis.</p>
+            <h2 className="text-sm font-medium text-foreground">Analysis &amp; Timeline</h2>
+            <p className="mt-0.5 text-xs text-muted-foreground">Select repository and history range, then run analysis.</p>
           </div>
           <button
             onClick={onRunAnalysis}
             disabled={analyzing}
-            className="inline-flex items-center gap-2 rounded-lg bg-zinc-100 px-4 py-2 text-xs font-medium text-zinc-950 transition-colors hover:bg-white disabled:opacity-50"
+            className="inline-flex items-center gap-2 rounded-lg bg-primary px-4 py-2 text-xs font-medium text-primary-foreground transition-opacity hover:opacity-90 disabled:opacity-50"
           >
             {analyzing ? <Loader2 className="size-3.5 animate-spin" /> : <Play className="size-3.5" />}
             {analyzing ? "Running…" : "Run analysis"}
@@ -41,7 +60,7 @@ export function ConfigView({ report, config, onChange, onReset, onRunAnalysis, a
             <select
               value={config.repo}
               onChange={(e) => onChange({ repo: e.target.value })}
-              className="rounded-lg border border-white/10 bg-zinc-950 px-3 py-2 text-sm text-zinc-100 outline-none focus:border-indigo-400"
+              className="rounded-lg border border-border bg-background px-3 py-2 text-sm text-foreground outline-none focus:border-indigo-500"
             >
               {REPOS.map((r) => (
                 <option key={r} value={r}>
@@ -71,7 +90,7 @@ export function ConfigView({ report, config, onChange, onReset, onRunAnalysis, a
                   type="date"
                   value={config.startDate}
                   onChange={(e) => onChange({ startDate: e.target.value })}
-                  className="rounded-lg border border-white/10 bg-zinc-950 px-3 py-2 font-mono text-sm text-zinc-100 outline-none focus:border-indigo-400 [color-scheme:dark]"
+                  className="rounded-lg border border-border bg-background px-3 py-2 font-mono text-sm text-foreground outline-none focus:border-indigo-500 dark:[color-scheme:dark]"
                 />
               </Field>
               <Field label="End date">
@@ -79,7 +98,7 @@ export function ConfigView({ report, config, onChange, onReset, onRunAnalysis, a
                   type="date"
                   value={config.endDate}
                   onChange={(e) => onChange({ endDate: e.target.value })}
-                  className="rounded-lg border border-white/10 bg-zinc-950 px-3 py-2 font-mono text-sm text-zinc-100 outline-none focus:border-indigo-400 [color-scheme:dark]"
+                  className="rounded-lg border border-border bg-background px-3 py-2 font-mono text-sm text-foreground outline-none focus:border-indigo-500 dark:[color-scheme:dark]"
                 />
               </Field>
             </div>
@@ -92,7 +111,7 @@ export function ConfigView({ report, config, onChange, onReset, onRunAnalysis, a
                   max={50000}
                   value={config.lastCommits}
                   onChange={(e) => onChange({ lastCommits: Math.max(1, Number(e.target.value) || 1) })}
-                  className="rounded-lg border border-white/10 bg-zinc-950 px-3 py-2 font-mono text-sm text-zinc-100 outline-none focus:border-indigo-400"
+                  className="rounded-lg border border-border bg-background px-3 py-2 font-mono text-sm text-foreground outline-none focus:border-indigo-500"
                 />
               </Field>
             </div>
@@ -100,19 +119,77 @@ export function ConfigView({ report, config, onChange, onReset, onRunAnalysis, a
         </div>
 
         {analysisStatus && (
-          <p className="mt-4 rounded-lg border border-white/[0.08] bg-zinc-950/70 px-3.5 py-2.5 font-mono text-xs text-zinc-300">
+          <p className="mt-4 rounded-lg border border-border bg-muted/50 px-3.5 py-2.5 font-mono text-xs text-foreground">
             {analysisStatus}
           </p>
         )}
       </section>
 
-      {/* 2 · Filters & Thresholds */}
+      {/* 2 · Past Runs */}
+      <section className="rounded-xl border border-border bg-card p-6">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2">
+            <History className="size-4 text-muted-foreground" />
+            <h2 className="text-sm font-medium text-foreground">Past Runs</h2>
+          </div>
+
+          <div>
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept=".json,application/json"
+              className="hidden"
+              onChange={(e) => {
+                const file = e.target.files?.[0]
+                if (file) onLoadReportFile(file)
+                e.target.value = ""
+              }}
+            />
+            <button
+              onClick={() => fileInputRef.current?.click()}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-background px-3 py-1.5 text-xs font-medium text-foreground transition-colors hover:bg-muted"
+            >
+              <Upload className="size-3.5" />
+              Load report.json
+            </button>
+          </div>
+        </div>
+
+        <ul className="mt-4 divide-y divide-border">
+          {pastRuns.map((run) => {
+            const active = run.id === activeRunId
+            return (
+              <li key={run.id} className="flex items-center justify-between gap-3 py-2.5 text-xs">
+                <div className="flex min-w-0 items-center gap-2.5">
+                  <span className="truncate font-medium text-foreground">{run.repo}</span>
+                  <span className="font-mono text-muted-foreground">{run.sha.slice(0, 10)}</span>
+                  <span className="font-mono text-muted-foreground">{run.committed_at.slice(0, 10)}</span>
+                </div>
+                {active ? (
+                  <span className="shrink-0 rounded-md bg-muted px-2 py-0.5 font-mono text-[11px] text-muted-foreground">
+                    Active
+                  </span>
+                ) : (
+                  <button
+                    onClick={() => onSelectRun(run)}
+                    className="shrink-0 rounded-md border border-border px-2.5 py-1 text-xs text-foreground transition-colors hover:bg-muted"
+                  >
+                    Load
+                  </button>
+                )}
+              </li>
+            )
+          })}
+        </ul>
+      </section>
+
+      {/* 3 · Filters & Thresholds */}
       <div className="grid gap-6 md:grid-cols-2">
-        <section className="flex flex-col gap-4 rounded-xl border border-white/[0.08] bg-zinc-900/30 p-6">
+        <section className="flex flex-col gap-4 rounded-xl border border-border bg-card p-6">
           <div className="flex items-center justify-between">
-            <h2 className="text-sm font-medium text-zinc-100">Filters</h2>
+            <h2 className="text-sm font-medium text-foreground">Filters</h2>
             {modified && (
-              <button onClick={onReset} className="inline-flex items-center gap-1 text-xs text-zinc-400 hover:text-zinc-100">
+              <button onClick={onReset} className="inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground">
                 <RotateCcw className="size-3" /> Reset
               </button>
             )}
@@ -149,7 +226,7 @@ export function ConfigView({ report, config, onChange, onReset, onRunAnalysis, a
               max={100}
               value={config.minEdgeWeight}
               onChange={(e) => onChange({ minEdgeWeight: Number(e.target.value) })}
-              className="w-full accent-indigo-400"
+              className="w-full accent-indigo-500 dark:accent-indigo-400"
             />
           </Field>
 
@@ -165,13 +242,13 @@ export function ConfigView({ report, config, onChange, onReset, onRunAnalysis, a
             />
           </Field>
 
-          <div className="flex flex-col gap-2.5 pt-1 text-xs text-zinc-300">
+          <div className="flex flex-col gap-2.5 pt-1 text-xs text-foreground">
             <label className="flex cursor-pointer items-center gap-2.5">
               <input
                 type="checkbox"
                 checked={config.cycleOnly}
                 onChange={(e) => onChange({ cycleOnly: e.target.checked })}
-                className="accent-indigo-400"
+                className="accent-indigo-500 dark:accent-indigo-400"
               />
               <span>Cycle members only</span>
             </label>
@@ -180,15 +257,15 @@ export function ConfigView({ report, config, onChange, onReset, onRunAnalysis, a
                 type="checkbox"
                 checked={config.hideIsolated}
                 onChange={(e) => onChange({ hideIsolated: e.target.checked })}
-                className="accent-indigo-400"
+                className="accent-indigo-500 dark:accent-indigo-400"
               />
               <span>Hide isolated modules</span>
             </label>
           </div>
         </section>
 
-        <section className="flex flex-col gap-4 rounded-xl border border-white/[0.08] bg-zinc-900/30 p-6">
-          <h2 className="text-sm font-medium text-zinc-100">Alert Thresholds</h2>
+        <section className="flex flex-col gap-4 rounded-xl border border-border bg-card p-6">
+          <h2 className="text-sm font-medium text-foreground">Alert Thresholds</h2>
 
           <Field label={`Boundary breaks ≥ ${config.highBreaksThreshold}`}>
             <input
@@ -198,7 +275,7 @@ export function ConfigView({ report, config, onChange, onReset, onRunAnalysis, a
               step={5}
               value={config.highBreaksThreshold}
               onChange={(e) => onChange({ highBreaksThreshold: Number(e.target.value) })}
-              className="w-full accent-amber-400"
+              className="w-full accent-amber-500 dark:accent-amber-400"
             />
           </Field>
 
@@ -210,7 +287,7 @@ export function ConfigView({ report, config, onChange, onReset, onRunAnalysis, a
               step={5}
               value={config.highExposureThreshold}
               onChange={(e) => onChange({ highExposureThreshold: Number(e.target.value) })}
-              className="w-full accent-amber-400"
+              className="w-full accent-amber-500 dark:accent-amber-400"
             />
           </Field>
 
@@ -222,11 +299,11 @@ export function ConfigView({ report, config, onChange, onReset, onRunAnalysis, a
               step={1}
               value={config.highFanInThreshold}
               onChange={(e) => onChange({ highFanInThreshold: Number(e.target.value) })}
-              className="w-full accent-amber-400"
+              className="w-full accent-amber-500 dark:accent-amber-400"
             />
           </Field>
 
-          <div className="mt-auto border-t border-white/[0.06] pt-4 font-mono text-[11px] text-zinc-500">
+          <div className="mt-auto border-t border-border pt-4 font-mono text-[11px] text-muted-foreground">
             Loaded: {report.repo.name} @ {report.repo.sha.slice(0, 10)} · {report.repo.committed_at.slice(0, 10)} · sha256{" "}
             {report.analysis.sha256.slice(0, 10)}
           </div>
@@ -239,7 +316,7 @@ export function ConfigView({ report, config, onChange, onReset, onRunAnalysis, a
 function Field({ label, children }: { label: string; children: React.ReactNode }) {
   return (
     <div className="flex flex-col gap-1.5">
-      <span className="text-xs text-zinc-400">{label}</span>
+      <span className="text-xs text-muted-foreground">{label}</span>
       {children}
     </div>
   )
@@ -255,14 +332,14 @@ function OptionRow<T extends string | number>({
   options: readonly (readonly [T, string])[]
 }) {
   return (
-    <div className="inline-flex w-fit flex-wrap rounded-lg border border-white/[0.08] bg-zinc-950 p-0.5">
+    <div className="inline-flex w-fit flex-wrap rounded-lg border border-border bg-muted/50 p-0.5">
       {options.map(([v, label]) => (
         <button
           key={String(v)}
           onClick={() => onChange(v)}
           className={cn(
             "rounded-md px-3 py-1.5 text-xs transition-colors",
-            v === value ? "bg-zinc-100 font-medium text-zinc-950" : "text-zinc-400 hover:text-zinc-100",
+            v === value ? "bg-primary font-medium text-primary-foreground" : "text-muted-foreground hover:text-foreground",
           )}
         >
           {label}

@@ -22,20 +22,20 @@ export function FindingDetail({ finding: f, judgedTop, onSelectModule }: Props) 
   return (
     <article className="flex flex-col gap-5">
       <header>
-        <div className="flex flex-wrap items-center gap-2 text-xs text-zinc-400">
+        <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
           {f.rank !== undefined && <span className="font-mono">#{f.rank}</span>}
           <DimensionPill d={f.dimension} />
           {f.score !== undefined && (
-            <span className="font-mono text-zinc-500">score {f.score.toFixed(4)}</span>
+            <span className="font-mono text-muted-foreground">score {f.score.toFixed(4)}</span>
           )}
         </div>
         <h3 className="mt-1.5 text-xl font-semibold tracking-tight">{f.entity.name}</h3>
-        <div className="mt-1 flex flex-wrap items-center gap-2 font-mono text-xs text-zinc-500">
+        <div className="mt-1 flex flex-wrap items-center gap-2 font-mono text-xs text-muted-foreground">
           <span className="break-all">{f.entity.file ?? `module ${f.entity.module}`}</span>
           {onSelectModule && f.entity.module && (
             <button
               onClick={() => onSelectModule(f.entity.module)}
-              className="text-indigo-400 hover:text-indigo-300"
+              className="text-indigo-600 hover:text-indigo-500 dark:text-indigo-400 dark:hover:text-indigo-300"
             >
               ({f.entity.module})
             </button>
@@ -45,21 +45,21 @@ export function FindingDetail({ finding: f, judgedTop, onSelectModule }: Props) 
 
       <div className="grid gap-5 2xl:grid-cols-2">
         <div className="flex flex-col gap-5">
-          <section className="rounded-xl border border-white/[0.08] bg-zinc-900/40 p-5">
-            <h4 className="mb-3 text-[11px] font-medium uppercase tracking-wider text-zinc-500">Measured facts</h4>
+          <section className="rounded-xl border border-border bg-card p-5">
+            <h4 className="mb-3 text-[11px] font-medium uppercase tracking-wider text-muted-foreground">Measured facts</h4>
             <ul className="flex flex-col gap-3">
               {f.facts.map((x) => (
                 <li key={x.id} className={cn(x.converging === false && "opacity-50")}>
                   <div className="flex items-baseline justify-between gap-4 text-sm">
-                    <span className="text-zinc-200">{x.label}</span>
-                    <span className="shrink-0 font-mono text-xs text-zinc-500">
+                    <span className="text-foreground">{x.label}</span>
+                    <span className="shrink-0 font-mono text-xs text-muted-foreground">
                       {x.pct !== undefined ? pct(x.pct) : x.value}
                     </span>
                   </div>
                   {x.pct !== undefined && (
-                    <div className="relative mt-1.5 h-1 rounded-full bg-white/10">
+                    <div className="relative mt-1.5 h-1 rounded-full bg-muted">
                       <div
-                        className={cn("h-full rounded-full", x.converging !== false ? "bg-indigo-400" : "bg-zinc-600")}
+                        className={cn("h-full rounded-full", x.converging !== false ? "bg-indigo-500 dark:bg-indigo-400" : "bg-muted-foreground/40")}
                         style={{ width: `${x.pct * 100}%` }}
                       />
                     </div>
@@ -67,7 +67,7 @@ export function FindingDetail({ finding: f, judgedTop, onSelectModule }: Props) 
                 </li>
               ))}
             </ul>
-            {f.downweight && <p className="mt-3 text-xs text-amber-300/80">Downweighted: {f.downweight}</p>}
+            {f.downweight && <p className="mt-3 text-xs text-amber-600 dark:text-amber-300/80">Downweighted: {f.downweight}</p>}
           </section>
 
           <JudgmentCard f={f} judgedTop={judgedTop} onCite={jump} />
@@ -76,10 +76,10 @@ export function FindingDetail({ finding: f, judgedTop, onSelectModule }: Props) 
         <section className="flex flex-col gap-4">
           {(f.snippets ?? []).map((s) => (
             <div key={s.id} id={`snip-${s.id}`} className="scroll-mt-24">
-              <p className="mb-1.5 text-xs text-zinc-500">
-                <span className="font-mono text-zinc-300">{s.id}</span> · L{s.start}–{s.end} · {s.why}
+              <p className="mb-1.5 text-xs text-muted-foreground">
+                <span className="font-mono text-foreground">{s.id}</span> · L{s.start}–{s.end} · {s.why}
               </p>
-              <div className="max-h-[480px] overflow-auto rounded-lg border border-white/[0.08]">
+              <div className="max-h-[480px] overflow-auto rounded-lg border border-border">
                 <CodeBlock
                   language={langOf(s.file)}
                   filename={s.file}
@@ -103,7 +103,7 @@ export function FindingDetail({ finding: f, judgedTop, onSelectModule }: Props) 
             </div>
           ))}
           {!f.snippets?.length && (
-            <p className="rounded-xl border border-dashed border-white/10 p-5 text-xs text-zinc-500">
+            <p className="rounded-xl border border-dashed border-border p-5 text-xs text-muted-foreground">
               No code snippets attached to this finding.
             </p>
           )}
@@ -115,10 +115,10 @@ export function FindingDetail({ finding: f, judgedTop, onSelectModule }: Props) 
 
 function JudgmentCard({ f, judgedTop, onCite }: { f: Finding; judgedTop: number; onCite: (sid: string) => void }) {
   const j = f.judgment
-  const frame = "rounded-xl border border-white/[0.08] bg-zinc-900/40 p-5"
+  const frame = "rounded-xl border border-border bg-card p-5"
   if (!j)
     return (
-      <section className={cn(frame, "border-dashed text-xs text-zinc-500")}>
+      <section className={cn(frame, "border-dashed text-xs text-muted-foreground")}>
         {f.rank !== undefined && f.rank <= judgedTop
           ? "Judgment dropped by citation/fact validators."
           : `Not judged (top ${judgedTop} findings are judged).`}
@@ -128,7 +128,7 @@ function JudgmentCard({ f, judgedTop, onCite }: { f: Finding; judgedTop: number;
     return (
       <section className={frame}>
         <JudgmentHeader j={j} n={0} />
-        <p className="mt-2.5 text-sm text-zinc-300">Abstained: {j.abstain_reason}</p>
+        <p className="mt-2.5 text-sm text-foreground">Abstained: {j.abstain_reason}</p>
       </section>
     )
   const fc = j.first_cut_refactor
@@ -153,9 +153,9 @@ function JudgmentCard({ f, judgedTop, onCite }: { f: Finding; judgedTop: number;
 function JudgmentHeader({ j, n }: { j: NonNullable<Finding["judgment"]>; n: number }) {
   return (
     <div className="flex flex-wrap items-center gap-2">
-      <Pill className="bg-violet-500/15 text-violet-300">LLM judgment</Pill>
-      {n > 0 && <span className="font-mono text-[11px] text-emerald-400">✓ {n}/{n} verified</span>}
-      <span className="ml-auto font-mono text-[11px] text-zinc-500">{j.model}</span>
+      <Pill className="bg-violet-500/10 text-violet-700 dark:bg-violet-500/15 dark:text-violet-300">LLM judgment</Pill>
+      {n > 0 && <span className="font-mono text-[11px] text-emerald-600 dark:text-emerald-400">✓ {n}/{n} verified</span>}
+      <span className="ml-auto font-mono text-[11px] text-muted-foreground">{j.model}</span>
     </div>
   )
 }
@@ -163,11 +163,11 @@ function JudgmentHeader({ j, n }: { j: NonNullable<Finding["judgment"]>; n: numb
 function Block({ label, text, cites, onCite }: { label: string; text: string; cites?: Citation[]; onCite?: (sid: string) => void }) {
   return (
     <div>
-      <dt className="mb-1 font-mono text-[11px] uppercase tracking-wider text-zinc-500">{label}</dt>
-      <dd className="text-zinc-300">
+      <dt className="mb-1 font-mono text-[11px] uppercase tracking-wider text-muted-foreground">{label}</dt>
+      <dd className="text-foreground/90">
         {codeSpans(text).map((p, i) =>
           p.code ? (
-            <code key={i} className="rounded bg-white/10 px-1 py-0.5 font-mono text-xs text-zinc-100">
+            <code key={i} className="rounded bg-muted px-1 py-0.5 font-mono text-xs text-foreground">
               {p.text}
             </code>
           ) : (
@@ -178,7 +178,7 @@ function Block({ label, text, cites, onCite }: { label: string; text: string; ci
           <button
             key={i}
             onClick={() => onCite?.(c.snippet)}
-            className="ml-1.5 inline-flex items-center rounded bg-indigo-500/15 px-1.5 py-0.5 font-mono text-[11px] text-indigo-300 hover:bg-indigo-500/25"
+            className="ml-1.5 inline-flex items-center rounded bg-indigo-500/10 px-1.5 py-0.5 font-mono text-[11px] text-indigo-700 hover:bg-indigo-500/20 dark:bg-indigo-500/15 dark:text-indigo-300 dark:hover:bg-indigo-500/25"
           >
             {c.snippet} L{c.start}–{c.end}
           </button>

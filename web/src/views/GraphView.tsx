@@ -179,9 +179,9 @@ export function GraphView({
           />
         </div>
 
-        <p className="text-xs text-zinc-500">
+        <p className="text-xs text-muted-foreground">
           {hoveredMod ? (
-            <span className="text-zinc-300">
+            <span className="text-foreground">
               <b>{hoveredMod.name}</b> · L{hoveredMod.layer} · {hoveredMod.fan_in_modules} in / {hoveredMod.fan_out_modules} out ·{" "}
               {fmt(hoveredMod.boundary_breaks_in)} breaks — click to drill down
             </span>
@@ -193,12 +193,12 @@ export function GraphView({
         </p>
       </div>
 
-      <div className="overflow-hidden rounded-xl border border-white/[0.08] bg-zinc-900/30">
+      <div className="overflow-hidden rounded-xl border border-border bg-card">
         {filteredModules.length === 0 ? (
-          <div className="grid h-60 place-items-center text-sm text-zinc-500">
+          <div className="grid h-60 place-items-center text-sm text-muted-foreground">
             <span>
               No modules match the active filters.{" "}
-              <button onClick={onOpenConfig} className="text-zinc-300 underline">
+              <button onClick={onOpenConfig} className="text-foreground underline">
                 Open Config
               </button>
             </span>
@@ -207,20 +207,20 @@ export function GraphView({
           <svg viewBox={`0 0 ${W} ${H}`} className="h-auto w-full" role="img" aria-label="System module dependency graph">
             <defs>
               <marker id="arr-back" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="8" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto-start-reverse">
-                <path d="M0,0 L8,4 L0,8 z" className="fill-rose-400" />
+                <path d="M0,0 L8,4 L0,8 z" className="fill-rose-500 dark:fill-rose-400" />
               </marker>
               <marker id="arr-brk" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="8" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto-start-reverse">
-                <path d="M0,0 L8,4 L0,8 z" className="fill-amber-400" />
+                <path d="M0,0 L8,4 L0,8 z" className="fill-amber-500 dark:fill-amber-400" />
               </marker>
               <marker id="arr-down" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="8" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto-start-reverse">
-                <path d="M0,0 L8,4 L0,8 z" className="fill-zinc-500" />
+                <path d="M0,0 L8,4 L0,8 z" className="fill-zinc-400 dark:fill-zinc-500" />
               </marker>
             </defs>
 
             {bands.map((b, row) => (
               <g key={row}>
-                {row > 0 && <line x1={0} x2={W} y1={row * ROW_H + 6} y2={row * ROW_H + 6} className="stroke-white/[0.04]" />}
-                <text x={14} y={40 + row * ROW_H + NODE_H / 2} className="fill-zinc-600 font-mono text-[11px]">
+                {row > 0 && <line x1={0} x2={W} y1={row * ROW_H + 6} y2={row * ROW_H + 6} className="stroke-border" />}
+                <text x={14} y={40 + row * ROW_H + NODE_H / 2} className="fill-muted-foreground font-mono text-[11px]">
                   {b.from === b.to ? `L${b.from}` : `L${b.from}–${b.to}`}
                 </text>
               </g>
@@ -241,7 +241,13 @@ export function GraphView({
                     transition={{ duration: 0.25 }}
                     strokeWidth={1 + 4 * Math.sqrt(e.w / maxW)}
                     markerEnd={`url(#${marker})`}
-                    className={cn(e.back ? "stroke-rose-400/75" : e.brk ? "stroke-amber-400/60" : "stroke-zinc-500/40")}
+                    className={cn(
+                      e.back
+                        ? "stroke-rose-500/80 dark:stroke-rose-400/75"
+                        : e.brk
+                          ? "stroke-amber-500/75 dark:stroke-amber-400/60"
+                          : "stroke-zinc-400/60 dark:stroke-zinc-500/40",
+                    )}
                   >
                     <title>{`${e.a} → ${e.b}: ${e.w} imports${e.brk ? `, ${e.brk} breaks` : ""}`}</title>
                   </motion.path>
@@ -252,10 +258,14 @@ export function GraphView({
                       textAnchor="middle"
                       className={cn(
                         "pointer-events-none font-mono text-[10px] font-medium",
-                        e.back ? "fill-rose-300" : e.brk ? "fill-amber-300" : "fill-zinc-400",
+                        e.back
+                          ? "fill-rose-600 dark:fill-rose-300"
+                          : e.brk
+                            ? "fill-amber-600 dark:fill-amber-300"
+                            : "fill-zinc-600 dark:fill-zinc-400",
                       )}
                       paintOrder="stroke"
-                      stroke="#141417"
+                      stroke="var(--graph-halo)"
                       strokeWidth={4}
                     >
                       {e.w}
@@ -286,13 +296,15 @@ export function GraphView({
                     height={NODE_H}
                     rx={8}
                     className={cn(
-                      isFocus ? "fill-indigo-500/25 stroke-indigo-400" : "fill-zinc-900 stroke-zinc-700/80",
-                      mod.in_largest_scc && !isFocus && "stroke-rose-500/40",
+                      isFocus
+                        ? "fill-indigo-500/15 stroke-indigo-500 dark:fill-indigo-500/25 dark:stroke-indigo-400"
+                        : "fill-background stroke-border dark:fill-zinc-900 dark:stroke-zinc-700/80",
+                      mod.in_largest_scc && !isFocus && "stroke-rose-500/60 dark:stroke-rose-500/40",
                     )}
                     strokeWidth={isFocus ? 2 : 1.25}
                   />
-                  {hasAlert && <circle cx={NODE_W - 9} cy={9} r={3} className="fill-amber-400" />}
-                  <text x={NODE_W / 2} y={20} textAnchor="middle" className="pointer-events-none fill-zinc-100 text-[12px] font-medium">
+                  {hasAlert && <circle cx={NODE_W - 9} cy={9} r={3} className="fill-amber-500 dark:fill-amber-400" />}
+                  <text x={NODE_W / 2} y={20} textAnchor="middle" className="pointer-events-none fill-foreground text-[12px] font-medium">
                     {mod.name}
                   </text>
                   <title>{report.module_roles[mod.id] ?? mod.name}</title>
@@ -324,14 +336,14 @@ function Segmented<T extends string | number>({
   options: readonly (readonly [T, string])[]
 }) {
   return (
-    <div className="inline-flex rounded-lg border border-white/[0.08] bg-white/[0.02] p-0.5">
+    <div className="inline-flex rounded-lg border border-border bg-muted/50 p-0.5">
       {options.map(([v, label]) => (
         <button
           key={String(v)}
           onClick={() => onChange(v)}
           className={cn(
             "rounded-md px-2.5 py-1 text-xs transition-colors",
-            v === value ? "bg-zinc-100 font-medium text-zinc-950" : "text-zinc-400 hover:text-zinc-100",
+            v === value ? "bg-primary font-medium text-primary-foreground" : "text-muted-foreground hover:text-foreground",
           )}
         >
           {label}
