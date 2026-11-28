@@ -210,7 +210,10 @@ def maven_units(worktree: Path, files: list[str]) -> list[dict]:
 
 
 def composer_units(worktree: Path, files: list[str]) -> list[dict]:
+    """Composer manifests. Executable: `type: project`, a `bin`, or a PHP web application, i.e. a front
+    controller `index.php` next to the manifest (the web server runs it; e.g. Nextcloud, which declares no type)."""
     units = []
+    fileset = set(files)
     for f in sorted(x for x in files if posixpath.basename(x) == "composer.json" and "vendor/" not in x):
         try:
             d = json.loads(read(worktree, f))
@@ -219,7 +222,8 @@ def composer_units(worktree: Path, files: list[str]) -> list[dict]:
         root = posixpath.dirname(f)
         units.append({"id": f"build:composer:{d.get('name') or root or 'root'}", "kind": "composer",
                       "name": d.get("name") or root or "root", "root": root, "manifest": f,
-                      "executable": d.get("type", "library") == "project" or bool(d.get("bin")),
+                      "executable": d.get("type", "library") == "project" or bool(d.get("bin"))
+                                    or posixpath.join(root, "index.php") in fileset,
                       "bin": sorted(d["bin"]) if isinstance(d.get("bin"), list) else [],
                       "external_deps": sorted(k for k in d.get("require", {}) if "/" in k)})
     return units

@@ -180,13 +180,33 @@ def build(cfg: dict, worktree: Path, git_dir: Path, sha: str) -> dict:
                 if tid != fid and (fid, tid) not in edges_ts:
                     edges_ts[(fid, tid)] = imp["line"]
 
-    return {
+    out = {
         "classes": classes, "class_edges": class_edges, "ts_files": ts_files, "ts_edges": edges_ts,
         "enforced": sorted(enforced), "java_imports": {"internal": internal_imports, "resolved": resolved},
         "ts_imports": ts_stats, "extracted_counts": {"java": len(java_files), "ts": len(ts_files)},
         "parse_errors": sum(1 for e in extracted if e["errors"]), "files_parsed": len(extracted),
         "files": files,
     }
+    # ---- PHP classes / multi-root JS frontends (repos.yaml › php, js; e.g. Nextcloud) -------------------
+    if cfg.get("php"):
+        from . import model_php
+        php = model_php.build(cfg, worktree, files, np_globs)
+        out["classes"].update(php["classes"])
+        out["class_edges"] = dict(sorted({**out["class_edges"], **php["class_edges"]}.items()))
+        out["php_imports"] = php["stats"]
+        out["extracted_counts"]["php"] = php["stats"]["classes"]
+        out["parse_errors"] += php["stats"]["parse_errors"]
+        out["files_parsed"] += php["stats"]["files"]
+    if cfg.get("js"):
+        from . import model_js
+        js = model_js.build(cfg, worktree, files, np_globs)
+        out["ts_files"].update(js["ts_files"])
+        out["ts_edges"] = dict(sorted({**out["ts_edges"], **js["ts_edges"]}.items()))
+        out["ts_imports"] = {k: out["ts_imports"].get(k, 0) + v for k, v in js["stats"].items()}
+        out["extracted_counts"]["ts"] = len(out["ts_files"])
+        out["parse_errors"] += js["parse_errors"]
+        out["files_parsed"] += len(js["ts_files"])
+    return out
 
 
 def ts_root_specs(tcfg: dict | None) -> list[dict]:

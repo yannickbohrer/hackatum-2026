@@ -8,8 +8,9 @@ Rule kinds (repos.yaml › rules.kind):
                         its `allowed` subpackages (api, domain, dto). Sources in the root package are exempt (the
                         application shell).
   forbidden_namespace   Nextcloud: sources whose module matches one of `sources` (fnmatch) must not use targets whose
-                        fully qualified name starts with one of `forbidden` (e.g. `OC\\`, the private server code),
-                        except targets starting with one of `except`.
+                        fully qualified name starts with one of `forbidden` (e.g. `OC\\`, the private server code;
+                        a pattern ending in `\\` also matches the bare root name, the global class `OC`), except
+                        targets starting with one of `except`.
   layers                Rails: each entity gets a layer from its file (`layers`: {name: [fnmatch globs]}); `forbidden`
                         lists [source layer, target layer] pairs; targets whose name is in `except` are exempt
                         (e.g. ApplicationController as the base class of every controller).
@@ -26,6 +27,7 @@ ROOT_MODULE = "(root)"
 
 class Rule:
     kind: str | None = None
+    campaign = ("api", "Put {target} behind its api package")   # (id tag, title) of a campaign per target module
 
     def violates(self, src: dict, tgt: dict) -> bool:
         return False
@@ -50,6 +52,7 @@ class AllowedSubpackages(Rule):
 
 class ForbiddenNamespace(Rule):
     kind = "forbidden_namespace"
+    campaign = ("ns", "Use the public API instead of {target}")
 
     def __init__(self, sources: list[str], forbidden: list[str], except_: list[str]):
         self.sources, self.forbidden, self.except_ = list(sources), list(forbidden), list(except_)
@@ -58,7 +61,9 @@ class ForbiddenNamespace(Rule):
         if not any(fnmatch(src["module"], p) for p in self.sources):
             return False
         fqn = tgt.get("fqn", "")
-        return any(fqn.startswith(p) for p in self.forbidden) and not any(fqn.startswith(p) for p in self.except_)
+        # a pattern ending in `\` also matches the namespace's own root class (`OC\` covers the global class `\OC`)
+        hit = any(fqn.startswith(p) or (p.endswith("\\") and fqn == p[:-1]) for p in self.forbidden)
+        return hit and not any(fqn.startswith(p) for p in self.except_)
 
     def describe(self) -> dict:
         return {"kind": self.kind, "sources": self.sources, "forbidden": self.forbidden, "except": self.except_}

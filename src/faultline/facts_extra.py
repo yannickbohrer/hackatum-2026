@@ -5,6 +5,7 @@ drill-down evidence beneath architectural problems (ADR 0010, 0015).
   misplaced   Java classes and TS files: where their dependencies point, by module (shares, no threshold)
   cycle_cuts  feedback-arc-set edges of the module graph, cheapest first, with the concrete import lines
   rest        Spring endpoints, Angular HttpClient calls, and the links between them (client ↔ server)
+              (+ Nextcloud AppFramework routes and generateUrl/generateOcsUrl calls, rest_php)
 
 LCOM4 rule: the method set is the class's own non-static methods with a body, excluding constructors and
 the conventional accessor / object methods (get*/set*/is* with an upper-case next letter, equals, hashCode,
@@ -34,8 +35,8 @@ def lcom4(classes: dict[str, dict]) -> dict[str, dict]:
     out = {}
     for cid in sorted(classes):
         c = classes[cid]
-        if c["kind"] not in ("class", "enum"):
-            continue
+        if c["kind"] not in ("class", "enum") or c.get("lang", "java") != "java":
+            continue   # method-level uses (fields, calls) are parsed for Java only
         primary = next((t for t in c["types"] if t["name"] == c["name"]), None)
         if primary is None:
             continue
@@ -301,9 +302,14 @@ def angular_calls(ts_files: dict[str, dict], worktree: Path) -> list[dict]:
     return out
 
 
-def rest(classes: dict[str, dict], ts_files: dict[str, dict], worktree: Path) -> dict:
+def rest(classes: dict[str, dict], ts_files: dict[str, dict], worktree: Path,
+         extra: tuple[list, list] | None = None) -> dict:
+    """extra: (endpoints, client calls) from other framework readers (e.g. rest_php), in the same shapes."""
     endpoints, unresolved_mappings = spring_endpoints(classes, worktree)
     calls = angular_calls(ts_files, worktree)
+    if extra:
+        endpoints, calls = sorted(endpoints + extra[0], key=lambda e: (e["method"], e["path"], e["class"], e["line"])), \
+            calls + extra[1]
     index = defaultdict(list)
     for e in endpoints:
         index[len(e["path"].split("/")) if e["path"] else 0].append(e)
@@ -314,7 +320,7 @@ def rest(classes: dict[str, dict], ts_files: dict[str, dict], worktree: Path) ->
         segs = c["path"].split("/") if c["path"] else []
         best, best_key = None, None
         for e in index.get(len(segs), []):
-            if e["method"] not in (c["method"], "ANY"):
+            if c["method"] != "ANY" and e["method"] not in (c["method"], "ANY"):   # client verb unknown: any
                 continue
             es = e["path"].split("/") if e["path"] else []
             if all(a == b or a == "{}" or b == "{}" for a, b in zip(segs, es)):
@@ -338,6 +344,16 @@ def rest(classes: dict[str, dict], ts_files: dict[str, dict], worktree: Path) ->
 
 # ---- entry point ------------------------------------------------------------------------------------
 
+def _php_rest(cfg: dict, m: dict, worktree: Path) -> tuple[list, list] | None:
+    pcfg = cfg.get("php") or {}
+    if pcfg.get("rest") != "appframework":
+        return None
+    from . import model_php, rest_php
+    module_of = model_php.ModuleResolver(pcfg.get("modules", []), worktree)
+    return (rest_php.endpoints(m["classes"], m["files"], worktree, module_of, pcfg.get("rest_app", {})),
+            rest_php.client_calls(m["ts_files"], worktree))
+
+
 def build(cfg: dict, m: dict, analysis_core: dict, worktree: Path) -> dict:
     """m: model.build() output (classes, class_edges, ts_files, ts_edges).
     analysis_core: {"feedback_arc_set": [["m:a", "m:b", weight], ...]} (as in analysis.json)."""
@@ -345,5 +361,5 @@ def build(cfg: dict, m: dict, analysis_core: dict, worktree: Path) -> dict:
         "lcom4": lcom4(m["classes"]),
         "misplaced": misplaced(m, worktree),
         "cycle_cuts": cycle_cuts(m, analysis_core.get("feedback_arc_set", [])),
-        "rest": rest(m["classes"], m["ts_files"], worktree),
+        "rest": rest(m["classes"], m["ts_files"], worktree, _php_rest(cfg, m, worktree)),
     }

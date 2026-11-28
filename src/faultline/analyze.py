@@ -6,7 +6,7 @@ import math
 from collections import Counter, defaultdict
 from pathlib import Path
 
-from . import components, deploy, facts_extra, frameworks, gitlog, graphalgo, model, ts_cohesion, units
+from . import components, deploy, facts_extra, frameworks, gitlog, graphalgo, model, rules, ts_cohesion, units
 
 SCHEMA = "faultline.analysis/3"   # /3: facts only, no findings/percentiles/scores (ADR 0009)
 
@@ -31,6 +31,7 @@ def analyze_snapshot(cfg: dict, weights: dict, worktree: Path, git_dir: Path, sh
     comp_view = components.build(cfg, m, unit_view, worktree, shared=shared)   # clustering lens (ADR 0018)
     ts_files, tedges = m["ts_files"], m["ts_edges"]
     allowed = set(cfg.get("rules", {}).get("allowed", []))
+    rule = rules.compile(cfg)   # repo architecture rule (ADR 0018): which cross-module import is a break
     github = cfg.get("github")
 
     # ---- module graph (Java) ----------------------------------------------------
@@ -45,14 +46,14 @@ def analyze_snapshot(cfg: dict, weights: dict, worktree: Path, git_dir: Path, sh
     back_set = set(back)
     layer = graphalgo.layers(mods, mweights, back)
 
-    # boundary breaks: cross-module imports outside <target>.api/.domain/.dto
+    # boundary breaks: cross-module imports the repo rule forbids (Artemis: outside <target>.api/.domain/.dto)
     cross, breaks = [], []
     for (a, b) in sorted(cedges):
         ma, mb = classes[a]["module"], classes[b]["module"]
         if ma == mb or ma == model.ROOT_MODULE:
             continue
         cross.append((a, b))
-        if allowed and classes[b]["subpackage"] not in allowed:
+        if rule.violates(classes[a], classes[b]):
             breaks.append((a, b))
     break_set = set(breaks)
     breaks_by_medge = Counter((classes[a]["module"], classes[b]["module"]) for a, b in breaks)
@@ -195,8 +196,8 @@ def analyze_snapshot(cfg: dict, weights: dict, worktree: Path, git_dir: Path, sh
         tgt_cls = Counter(b for _, b in items)
         sub = Counter(classes[b]["subpackage"] or "(module root)" for _, b in items)
         campaigns.append({
-            "id": f"camp:api:{mname}", "target_module": mname,
-            "title": f"Put {mname} behind its api package",
+            "id": f"camp:{rule.campaign[0]}:{mname}", "target_module": mname,
+            "title": rule.campaign[1].format(target=mname),
             "violations": len(items), "enforced": mname in m["enforced"],
             "source_modules": len(src_mods),
             "top_sources": [[k, v] for k, v in sorted(src_mods.items(), key=lambda t: (-t[1], t[0]))[:5]],
@@ -233,15 +234,22 @@ def analyze_snapshot(cfg: dict, weights: dict, worktree: Path, git_dir: Path, sh
         "parse_coverage": {
             "files": files_parsed, "files_ok": r4(1 - m["parse_errors"] / files_parsed) if files_parsed else 1.0,
             "java_imports_resolved": r4(ji["resolved"] / ji["internal"]) if ji["internal"] else 1.0,
+            **({"php_imports_resolved": r4(m["php_imports"]["resolved"] / m["php_imports"]["internal"])
+                if m["php_imports"]["internal"] else 1.0,
+                "php_refs_resolved": r4(m["php_imports"]["refs_resolved"] / m["php_imports"]["refs_internal"])
+                if m["php_imports"]["refs_internal"] else 1.0} if "php_imports" in m else {}),
             "ts_imports_resolved": r4(ti["resolved"] / ti["internal"]) if ti["internal"] else 1.0,
         },
         "counts": {
-            "java_main_files": len(classes), "java_loc": sum(c["loc"] for c in classes.values()),
+            "java_main_files": sum(1 for c in classes.values() if c["lang"] == "java"),
+            "java_loc": sum(c["loc"] for c in classes.values() if c["lang"] == "java"),
             "ts_files": len(ts_files), "ts_loc": sum(f["loc"] for f in ts_files.values()),
             "class_edges": len(cedges), "ts_edges": len(tedges), "modules": len(mods),
             "module_edges": len(mweights), "largest_scc": len(sccs[0]) if sccs else 0,
             "cross_module_imports": len(cross), "boundary_breaks": len(breaks), "back_edges": len(back),
             "entities": len(entities),
+            **({"php_classes": sum(1 for c in classes.values() if c["lang"] == "php"),
+                "php_loc": sum(c["loc"] for c in classes.values() if c["lang"] == "php")} if "php_imports" in m else {}),
         },
         "churn": churn_stats,
         "deployables": deployables,
@@ -249,7 +257,8 @@ def analyze_snapshot(cfg: dict, weights: dict, worktree: Path, git_dir: Path, sh
         "components": comp_view,
         "module_map": mmap,
         "facts_extra": fx,
-        "rules": {"source": cfg.get("rules", {}).get("kind"), "allowed": sorted(allowed), "enforced": m["enforced"]},
+        "rules": {"source": cfg.get("rules", {}).get("kind"), "allowed": sorted(allowed), "enforced": m["enforced"],
+                  "rule": rule.describe()},
         "modules": modules_out,
         "module_edges": edges_out,
         "sccs": [s for s in sccs if len(s) > 1],
