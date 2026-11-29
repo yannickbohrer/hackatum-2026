@@ -360,3 +360,16 @@ public class BigService {
     assert names == ["firstComplex", "secondComplex"], names
     for m in top_methods:
         assert any(a <= m["start"] <= b for a, b in ranges)
+
+
+def test_judgment_lines_must_match_a_verified_citation():
+    cite = {"file": "A.java", "start_line": 946, "end_line": 1001}
+    checks = {cid: {"verdict": "false", "citations": []} for cid in explain.CHECK_IDS}
+    checks["C1_MIXED_RESPONSIBILITY"] = {"verdict": "true", "citations": [cite]}
+    ok = "`A` has 42 commits, so every change ripples. It appears to mix concerns (lines 946-1001)."
+    assert explain.verify_judgment_lines(ok, checks) == []
+    assert explain.verify_judgment_lines(ok.replace("946-1001", "950–990"), checks) == []   # inside, en dash
+    assert explain.verify_judgment_lines(ok.replace("946-1001", "900-1001"), checks)              # starts outside
+    # a citation that only backs a non-confirmed check does not count
+    checks["C1_MIXED_RESPONSIBILITY"]["verdict"] = "abstain"
+    assert explain.verify_judgment_lines(ok, checks)

@@ -386,10 +386,31 @@ def verify_grounded_text(text: str, known_words: set[str], allowed_numbers: set[
     return errs
 
 
-def verify_rank_rationale(raw_text: object, known_words: set[str], allowed_numbers: set[str]) -> tuple[str | None, list[str]]:
-    """Validate Stage 7 rank_rationale against candidate facts and slice identifiers."""
+LINES_RE = re.compile(r"\blines?\s+(\d+)(?:\s*[-\u2013\u2014]\s*(\d+))?", re.IGNORECASE)
+
+
+def verify_judgment_lines(text: str, checks: dict[str, dict]) -> list[str]:
+    """Every line range the judgment cites must lie inside a verified citation of a confirmed ("true") check,
+    so the sentence points at code a reviewer can open and that a check actually confirmed."""
+    spans = [(c["start_line"], c["end_line"]) for cid, chk in checks.items() if cid != "H3_JUSTIFIED_HUB"
+             and chk.get("verdict") == "true" for c in chk.get("citations") or []]
+    errs = []
+    for m in LINES_RE.finditer(text):
+        a = int(m.group(1))
+        b = int(m.group(2) or a)
+        if not any(s <= a and b <= e for s, e in spans):
+            errs.append(f"rank_rationale: lines {a}-{b} are not inside a verified citation of a confirmed check")
+    return errs
+
+
+def verify_rank_rationale(raw_text: object, known_words: set[str], allowed_numbers: set[str],
+                          checks: dict[str, dict] | None = None) -> tuple[str | None, list[str]]:
+    """Validate Stage 7 rank_rationale against candidate facts and slice identifiers, and (when `checks` is
+    given) its cited line ranges against the verified citations of confirmed checks."""
     text = str(raw_text or "").strip()
     errs = verify_grounded_text(text, known_words, allowed_numbers, label="rank_rationale")
+    if checks is not None and text:
+        errs += verify_judgment_lines(text, checks)
     return (None, errs) if errs else (text, [])
 
 
@@ -684,7 +705,7 @@ def judge_candidate(
         checks_, vstats_ = verify_rubric_output(raw_out, file_path, allowed_ranges)
         jh_, _, _ = compute_severity(checks_)
         kw_, an_ = _candidate_grounding_sets(candidate, checks_, modules_sorted)
-        rationale_, rat_errs_ = verify_rank_rationale(raw_out.get("rank_rationale"), kw_, an_)
+        rationale_, rat_errs_ = verify_rank_rationale(raw_out.get("rank_rationale"), kw_, an_, checks_)
         fc_, fc_errs_, fc_cites_ = verify_first_cut_refactor(
             raw_out.get("first_cut_refactor"),
             file_path,
