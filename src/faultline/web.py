@@ -8,8 +8,8 @@ a small stdlib handler also exposes:
   POST /api/analyze               run deterministic analyze + ADR 0017 explain for a configured repo
   GET  /api/schedules             repos on the runs page: git metadata, schedule, timeline points, job status
   PUT  /api/schedules/<repo>      save a schedule {last | from/to, every}
-  PUT  /api/repos                 add or update a repo {url, name?, branch?, shallow_since?, history_until?, window_days?, schedule?}
-  PUT  /api/until/<repo>          set the date a single analysis looks at {history_until: "YYYY-MM-DD" | null}
+  PUT  /api/repos                 add or update a repo {url, name?, branch?, history_from?, history_until?, window_days?, schedule?}
+  PUT  /api/history/<repo>        set a repo's history range {history_from, history_until | null} (timeline + analysis)
   DELETE /api/repos/<repo>        take a repo off the list (clone and results stay)
   POST /api/timeline/<repo>/run   start the timeline job for the saved schedule (one job per repo, ADR 0020)
   GET  /api/timeline/<repo>       out/<repo>/timeline.json
@@ -427,9 +427,9 @@ def _schedule_view(name: str) -> dict:
     tl = _timeline_file(name)
     return {"repo": name, "configured": "url" in cfg, "added": name in repos.read_custom(),
             "url": cfg.get("url"), "github": cfg.get("github"), "branch": cfg.get("branch"),
-            "shallow_since": str(cfg.get("shallow_since") or repos.DEFAULT_SHALLOW_SINCE),
+            "history_from": str(cfg.get("shallow_since") or repos.DEFAULT_SHALLOW_SINCE),
+            "history_until": cfg.get("history_until"),
             "window_days": cfg.get("window_days", 365),
-            "history_until": repos.get_until(name),
             "schedule": repos.get_schedule(name) if "url" in cfg else None, "cloned": repos.bare_path(name).exists(),
             "points": len(tl["points"]) if tl else 0, "built_for": tl["schedule"] if tl else None,
             "first": tl["points"][0]["label"] if tl else None, "last": tl["points"][-1]["label"] if tl else None,
@@ -521,15 +521,13 @@ def _make_handler(site_dir: Path):
                 if parsed.path == "/api/repos":
                     body = self._body()
                     name = repos.save_custom(body)
-                    if "history_until" in body:
-                        repos.save_until(name, body.get("history_until"))
                     if body.get("schedule"):
                         repos.save_schedule(name, body["schedule"])
                     self._send_json(200, _schedule_view(name))
-                elif parsed.path.startswith("/api/until/"):
-                    name = _repo_arg(parsed.path.removeprefix("/api/until/").strip("/"))
-                    repos.load_config(name)
-                    repos.save_until(name, self._body().get("history_until"))
+                elif parsed.path.startswith("/api/history/"):
+                    name = _repo_arg(parsed.path.removeprefix("/api/history/").strip("/"))
+                    body = self._body()
+                    repos.save_history(name, body.get("history_from"), body.get("history_until"))
                     self._send_json(200, _schedule_view(name))
                 elif parsed.path.startswith("/api/schedules/"):
                     name = _repo_arg(parsed.path.removeprefix("/api/schedules/").strip("/"))
@@ -589,21 +587,27 @@ def _make_handler(site_dir: Path):
     return functools.partial(FaultlineHandler, directory=str(site_dir))
 
 
-def build_site(out_dir: Path, serve: bool = False, port: int = 8724) -> Path:
-    report = out_dir / "report.json"
-    if not report.exists():
-        raise SystemExit(f"{report} missing; run `faultline report` or `faultline explain` first")
+def build_site(out_dir: Path | None, serve: bool = False, port: int = 8724, host: str = "127.0.0.1") -> Path:
+    """Copy the page to a site folder and optionally serve it. Without a report (no repo given, or the repo not
+    analysed yet) the page opens on the Repositories list, where repos can be added and analysed."""
     if not (DIST / "index.html").exists():
         raise SystemExit(f"{DIST} missing; build it with `cd web && npm install && npm run build`")
-    site = out_dir / "site"
+    report = out_dir / "report.json" if out_dir else None
+    has_report = bool(report and report.exists())
+    site = out_dir / "site" if has_report else OUT / f"_site-{port}"
     if site.exists():
         shutil.rmtree(site)
     shutil.copytree(DIST, site)
-    shutil.copyfile(report, site / "report.json")
+    if has_report:
+        shutil.copyfile(report, site / "report.json")
+    else:
+        (site / "report.json").unlink(missing_ok=True)   # a dev symlink in web/public can land in dist
+    if not has_report and report:
+        print(f"no report at {report}; the page opens on the Repositories list")
     print(f"site: {site / 'index.html'}")
     if serve:
         handler = _make_handler(site)
-        with http.server.ThreadingHTTPServer(("127.0.0.1", port), handler) as httpd:
-            print(f"serving http://127.0.0.1:{port}/  (Ctrl-C to stop)")
+        with http.server.ThreadingHTTPServer((host, port), handler) as httpd:
+            print(f"serving http://{host}:{port}/  (Ctrl-C to stop)", flush=True)
             httpd.serve_forever()
     return site

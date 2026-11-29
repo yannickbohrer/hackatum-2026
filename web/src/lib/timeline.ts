@@ -53,11 +53,12 @@ export async function saveSchedule(repo: string, s: Schedule): Promise<ScheduleV
   return data as ScheduleView
 }
 
-export async function saveUntil(repo: string, until: string): Promise<ScheduleView> {
-  const res = await fetch(`/api/until/${encodeURIComponent(repo)}`, {
+/** Set a repo's history range: the timeline samples it, a single analysis looks at its end. */
+export async function saveHistory(repo: string, from: string, until: string): Promise<ScheduleView> {
+  const res = await fetch(`/api/history/${encodeURIComponent(repo)}`, {
     method: "PUT",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ history_until: until || null }),
+    body: JSON.stringify({ history_from: from || null, history_until: until || null }),
   })
   const data = await res.json()
   if (!res.ok) throw new Error(data?.error ?? `HTTP ${res.status}`)
@@ -84,8 +85,9 @@ export interface RepoDraft {
   url: string
   name?: string
   branch: string
-  shallow_since: string
-  /** empty = analyse the newest commit */
+  /** start of the history range */
+  history_from: string
+  /** end of the range; empty = the newest commit */
   history_until: string
   window_days: number
   schedule: Schedule

@@ -27,7 +27,7 @@ interface Props {
   onAdded: (repo: string) => void
 }
 
-const EMPTY: RepoDraft = { url: "", name: "", branch: "", shallow_since: "2024-03-01", history_until: "", window_days: 365, schedule: DEFAULT_SCHEDULE }
+const EMPTY: RepoDraft = { url: "", name: "", branch: "", history_from: "2024-03-01", history_until: "", window_days: 365, schedule: DEFAULT_SCHEDULE }
 
 /** Add any Git repository: it is cloned on first use, its source roots are discovered by the analysis. */
 export function AddRepoPanel({ config, onConfigChange, onAnalyze, analyzingRepo, analysisStatus, onAdded }: Props) {
@@ -92,10 +92,19 @@ export function AddRepoPanel({ config, onConfigChange, onAnalyze, analyzingRepo,
         />
       </Field>
 
+      <div className="grid grid-cols-2 gap-3">
+        <Field label="History from" htmlFor="ar-since">
+          <Input id="ar-since" type="date" value={draft.history_from} onChange={(e) => patch({ history_from: e.target.value })} className="font-mono tabular-nums dark:[color-scheme:dark]" required />
+        </Field>
+        <Field label="Until (empty = newest)" htmlFor="ar-until">
+          <Input id="ar-until" type="date" value={draft.history_until} min={draft.history_from} onChange={(e) => patch({ history_until: e.target.value })} className="font-mono tabular-nums dark:[color-scheme:dark]" />
+        </Field>
+      </div>
+
       <Collapsible>
         <CollapsibleTrigger className="group inline-flex items-center gap-1 text-xs text-muted-foreground transition-colors hover:text-foreground">
           <ChevronDown className="size-3.5 transition-transform group-data-[state=closed]:-rotate-90" />
-          Name, branch and history
+          Name, branch and churn window
         </CollapsibleTrigger>
         <CollapsibleContent className="mt-3 grid gap-4">
           <Field label="Name (default: from the URL)" htmlFor="ar-name">
@@ -107,14 +116,6 @@ export function AddRepoPanel({ config, onConfigChange, onAnalyze, analyzingRepo,
             </Field>
             <Field label="Churn window (days)" htmlFor="ar-window">
               <Input id="ar-window" type="number" min={7} max={1095} value={draft.window_days} onChange={(e) => patch({ window_days: Number(e.target.value) || 365 })} className="font-mono tabular-nums" />
-            </Field>
-          </div>
-          <div className="grid grid-cols-2 gap-3">
-            <Field label="History from" htmlFor="ar-since">
-              <Input id="ar-since" type="date" value={draft.shallow_since} onChange={(e) => patch({ shallow_since: e.target.value })} className="font-mono tabular-nums dark:[color-scheme:dark]" />
-            </Field>
-            <Field label="Until (empty = newest)" htmlFor="ar-until">
-              <Input id="ar-until" type="date" value={draft.history_until} min={draft.shallow_since} onChange={(e) => patch({ history_until: e.target.value })} className="font-mono tabular-nums dark:[color-scheme:dark]" />
             </Field>
           </div>
         </CollapsibleContent>
@@ -163,7 +164,13 @@ export function AddRepoPanel({ config, onConfigChange, onAnalyze, analyzingRepo,
         </div>
         {buildTimeline && (
           <div className="pl-6">
-            <ScheduleFields value={draft.schedule} onChange={(schedule) => patch({ schedule })} idBase="ar-sched" compact />
+            <ScheduleFields
+              every={draft.schedule.every}
+              onChange={(every) => patch({ schedule: { ...draft.schedule, every } })}
+              from={draft.history_from}
+              until={draft.history_until}
+              idBase="ar-sched"
+            />
           </div>
         )}
       </div>

@@ -64,10 +64,21 @@ def test_points_are_last_commit_before_each_date_and_deduped(clone):
     # 03-01 and 04-01 both resolve to the 02-20 commit (kept once); 05-01 too; the head (05-05) is added last
     assert [p["label"] for p in pts] == ["2025-03-01", "2025-05-05"]
     assert pts[0]["committed_at"].startswith("2025-02-20")
-    assert pts[0]["partial_window"] is True      # 90-day window from 2025-01-01 history: needs >= 2025-04-01
-    assert pts[1]["partial_window"] is False
+    # history from 2025-01-01: the clone reaches one 90-day window further back, so churn is complete from there on
+    assert pts[0]["partial_window"] is False and pts[1]["partial_window"] is False
     again = repos.timeline_points("toy", sched)
     assert [p["sha"] for p in again] == [p["sha"] for p in pts]   # reproducible
+
+
+def test_points_before_history_from_have_a_partial_window(clone, monkeypatch):
+    monkeypatch.setattr(repos, "load_config", lambda name: {"name": name, "branch": "main", "shallow_since": "2025-03-01", "window_days": 90})
+    pts = repos.timeline_points("toy", repos.normalize_schedule({"from": "2025-03-01", "every": "month"}))
+    assert pts[0]["committed_at"].startswith("2025-02-20") and pts[0]["partial_window"] is True   # before history from
+    assert pts[1]["partial_window"] is False
+
+
+def test_clone_reaches_one_window_before_history_from():
+    assert repos.clone_since({"shallow_since": "2024-03-01", "window_days": 365}) == "2023-03-02"
 
 
 def row(modules, edges, sccs=(), lens=()):
@@ -110,6 +121,7 @@ def test_added_repo_validation_listing_and_removal(tmp_path, monkeypatch):
     monkeypatch.setattr(repos, "CUSTOM_PATH", tmp_path / "custom.json")
     monkeypatch.setattr(repos, "HIDDEN_PATH", tmp_path / "hidden.json")
     monkeypatch.setattr(repos, "SCHEDULE_PATH", tmp_path / "sched.json")
+    monkeypatch.setattr(repos, "HISTORY_PATH", tmp_path / "history.json")
     monkeypatch.setattr(repos, "CACHE", tmp_path / "cache")
     for bad in ({"url": "file:///etc"}, {"url": "http://example.org/x.git"}, {"url": "https://github.com/a/b.git", "branch": "x y"},
                 {"url": "https://github.com/a/b.git", "window_days": 3}, {"url": "https://github.com/a/b.git", "name": "Bad Name"},
@@ -130,6 +142,7 @@ def test_sync_out_repos_soft_and_hard_delete(tmp_path, monkeypatch):
     monkeypatch.setattr(repos, "CUSTOM_PATH", tmp_path / "custom.json")
     monkeypatch.setattr(repos, "HIDDEN_PATH", tmp_path / "hidden.json")
     monkeypatch.setattr(repos, "SCHEDULE_PATH", tmp_path / "sched.json")
+    monkeypatch.setattr(repos, "HISTORY_PATH", tmp_path / "history.json")
     monkeypatch.setattr(repos, "CACHE", tmp_path / "cache")
     out_dir = tmp_path / "out"
     rdir = out_dir / "WebKit-WebKit-ec8fe2" / "b0a65b7bfa68"

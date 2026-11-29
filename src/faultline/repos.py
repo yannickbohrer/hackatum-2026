@@ -58,6 +58,16 @@ def _yaml_repos() -> dict:
     return (yaml.safe_load(p.read_text()) or {}) if p.exists() else {}
 
 
+def _with_history(cfg: dict) -> dict:
+    """`shallow_since` is the history start the user chose (the clone depth is derived: `clone_since`);
+    `history_until` the end of the range (None = newest commit)."""
+    h = read_history().get(cfg["name"]) or {}
+    if h.get("from"):
+        cfg["shallow_since"] = h["from"]
+    cfg["history_until"] = h.get("until")
+    return cfg
+
+
 def load_config(spec: str) -> dict:
     """Minimal git/window metadata for a repo name or remote URL. Language roots and rules are never loaded
     from repos.yaml; `discover.discover_config` derives source roots deterministically from the repo itself."""
@@ -70,10 +80,10 @@ def load_config(spec: str) -> dict:
         raw = all_yaml[spec] or {}
         meta = {k: raw[k] for k in META_KEYS if k in raw}
         meta.setdefault("window_days", 365)
-        return {"name": spec, **meta}
+        return _with_history({"name": spec, **meta})
     custom = read_custom()
     if spec in custom:
-        return {"name": spec, **custom[spec], "snapshots": {"S1": {"ref": custom[spec].get("branch") or "HEAD"}}}
+        return _with_history({"name": spec, **custom[spec], "snapshots": {"S1": {"ref": custom[spec].get("branch") or "HEAD"}}})
     lock = read_lock()
     if spec in lock:
         entry = lock[spec]
@@ -129,7 +139,8 @@ def find_custom_by_url(url: str) -> str | None:
 
 
 def save_custom(raw: dict) -> str:
-    """Add or update a repo from the page: {url, name?, branch?, shallow_since?, window_days?}. Returns its name."""
+    """Add or update a repo from the page: {url, name?, branch?, history_from?, history_until?, window_days?}.
+    Returns its name."""
     url = validate_custom_url(str(raw.get("url") or ""))
     custom = read_custom()
     raw_name = str(raw.get("name") or "").strip()
@@ -145,7 +156,7 @@ def save_custom(raw: dict) -> str:
     branch = str(raw.get("branch") or "").strip() or None
     if branch and not re.match(r"^[\w./-]+$", branch):
         raise ValueError("branch: letters, digits, '.', '_', '/' or '-'")
-    since = _check_date(raw.get("shallow_since"), "history since") or DEFAULT_SHALLOW_SINCE
+    since = _check_date(raw.get("history_from") or raw.get("shallow_since"), "history from") or DEFAULT_SHALLOW_SINCE
     try:
         window = int(raw.get("window_days") or 365)
     except (TypeError, ValueError):
@@ -153,11 +164,12 @@ def save_custom(raw: dict) -> str:
     if not 7 <= window <= 1095:
         raise ValueError("churn window: 7 to 1095 days")
     old = custom.get(name)
-    if old and bare_path(name).exists() and (old["url"], old.get("branch"), old["shallow_since"]) != (url, branch, since):
-        raise ValueError("URL, branch and history are fixed once the repository is cloned; remove it and add it again")
+    if old and bare_path(name).exists() and (old["url"], old.get("branch")) != (url, branch):
+        raise ValueError("URL and branch are fixed once the repository is cloned; remove it and add it again")
     github = parse_remote(url)[2]
     custom[name] = {"url": url, "github": github, "branch": branch, "shallow_since": since, "window_days": window}
     _write_custom(custom)
+    save_history(name, since, raw.get("history_until"))
     hidden = read_hidden()
     if name in hidden:
         hidden.discard(name)
@@ -298,7 +310,7 @@ def fetch(spec: str, update: bool = False) -> dict:
     name = cfg["name"]
     bare = bare_path(name)
     branch = cfg.get("branch")
-    shallow_since = cfg.get("shallow_since", DEFAULT_SHALLOW_SINCE)
+    shallow_since = clone_since(cfg)
     if not bare.exists():
         bare.parent.mkdir(parents=True, exist_ok=True)
         cmd = ["git", "clone", "--bare", "--single-branch"]
@@ -328,7 +340,8 @@ def fetch(spec: str, update: bool = False) -> dict:
             sha = git(bare, "rev-list", "-1", "--first-parent", f"--before={sspec['before']}", branch).strip()
         committed_at = git(bare, "log", "-1", "--format=%cI", sha).strip()
         snaps[label] = {"sha": sha, "committed_at": committed_at, "spec": sspec}
-    lock[name] = {"url": cfg["url"], "branch": branch, "shallow_since": shallow_since, "snapshots": snaps}
+    lock[name] = {"url": cfg["url"], "branch": branch, "shallow_since": cfg.get("shallow_since", DEFAULT_SHALLOW_SINCE),
+                  "snapshots": snaps}
     write_lock(lock)
     for snap in snaps.values():
         worktree(name, snap["sha"])
@@ -352,7 +365,7 @@ def ensure_clone(name: str, cfg: dict | None = None, *, deepen: bool = False, up
     cfg = cfg or load_config(name)
     bare = bare_path(name)
     branch = cfg.get("branch")
-    shallow_since = cfg.get("shallow_since", DEFAULT_SHALLOW_SINCE)
+    shallow_since = clone_since(cfg)
     url = str(cfg.get("url") or "")
     if not bare.exists():
         if not url:
@@ -385,33 +398,44 @@ def ensure_clone(name: str, cfg: dict | None = None, *, deepen: bool = False, up
     return bare, branch
 
 
-UNTIL_PATH = PROJECT_ROOT / "out" / "analysis_until.json"
+HISTORY_PATH = PROJECT_ROOT / "out" / "history.json"
 
 
-def get_until(name: str) -> str | None:
-    """The date a single analysis looks at (its history ends there); None = the newest commit."""
-    data = json.loads(UNTIL_PATH.read_text()) if UNTIL_PATH.exists() else {}
-    return data.get(name) or None
+def read_history() -> dict:
+    return json.loads(HISTORY_PATH.read_text()) if HISTORY_PATH.exists() else {}
 
 
-def save_until(name: str, value) -> str | None:
-    until = _check_date(value or None, "until")
-    data = json.loads(UNTIL_PATH.read_text()) if UNTIL_PATH.exists() else {}
-    if until:
-        data[name] = until
-    else:
-        data.pop(name, None)
-    UNTIL_PATH.parent.mkdir(parents=True, exist_ok=True)
-    UNTIL_PATH.write_text(json.dumps(data, indent=1, sort_keys=True) + "\n")
-    return until
+def save_history(name: str, history_from=None, history_until=None) -> dict:
+    """A repo's history range, chosen on the page (ADR 0020 amendment): the timeline runs from `from` to `until`,
+    a single analysis looks at the last commit on or before `until` (empty = newest), and the clone reaches back
+    one churn window before `from`. Validated against the saved frequency."""
+    cfg = load_config(name)
+    frm = _check_date(history_from, "history from") or str(cfg.get("shallow_since") or DEFAULT_SHALLOW_SINCE)
+    until = _check_date(history_until, "until")
+    if until and until < frm:
+        raise ValueError("until must not be before history from")
+    every = (read_schedules().get(name) or {}).get("every") or DEFAULT_SCHEDULE["every"]
+    normalize_schedule({"from": frm, "to": until, "every": every})   # raises when the range has too many points
+    data = read_history()
+    data[name] = {"from": frm, "until": until}
+    HISTORY_PATH.parent.mkdir(parents=True, exist_ok=True)
+    HISTORY_PATH.write_text(json.dumps(data, indent=1, sort_keys=True) + "\n")
+    return data[name]
+
+
+def clone_since(cfg: dict) -> str:
+    """How far back the clone reaches: one churn window before the history start, so the first point of the
+    range already has a full window of commits behind it."""
+    frm = date.fromisoformat(str(cfg.get("shallow_since") or DEFAULT_SHALLOW_SINCE))
+    return (frm - timedelta(days=int(cfg.get("window_days", 365)))).isoformat()
 
 
 def latest_snapshot(name: str) -> dict:
     """Fetch the repo's branch and pick the commit to analyse without modifying repos.lock.json: the newest one,
-    or the last first-parent commit on or before the repo's `until` date."""
+    or the last first-parent commit on or before the repo's `history_until` date."""
     cfg = load_config(name)
     bare, branch = ensure_clone(name, cfg, deepen=True, update=True)
-    until = get_until(name)
+    until = cfg.get("history_until")
     if until:
         before = (date.fromisoformat(until) + timedelta(days=1)).isoformat() + "T00:00:00Z"
         sha = git(bare, "rev-list", "-1", "--first-parent", f"--before={before}", branch).strip()
@@ -570,22 +594,27 @@ def read_schedules() -> dict:
 
 
 def get_schedule(name: str) -> dict:
+    """The timeline schedule: the repo's history range (from → until) sampled at the saved frequency."""
     cfg = load_config(name)
-    base = {**DEFAULT_SCHEDULE, **(cfg.get("timeline") or {})}
-    if base.get("from") and not (cfg.get("timeline") or {}).get("last"):
-        base["last"] = None          # a fixed range in repos.yaml replaces the default relative one
-    saved = read_schedules().get(name)
-    return normalize_schedule(saved if saved else base)
+    every = (read_schedules().get(name) or {}).get("every") or (cfg.get("timeline") or {}).get("every") or DEFAULT_SCHEDULE["every"]
+    sched = {"last": None, "from": str(cfg.get("shallow_since") or DEFAULT_SHALLOW_SINCE), "to": cfg.get("history_until"),
+             "every": every}
+    try:
+        return normalize_schedule(sched)
+    except ValueError:
+        return sched   # shown as is; saving a frequency or a range validates it
 
 
 def save_schedule(name: str, raw: dict) -> dict:
-    load_config(name)
-    sched = normalize_schedule(raw)
+    """Save the timeline frequency; the range comes from the repo's history (save_history)."""
+    every = raw.get("every") or DEFAULT_SCHEDULE["every"]
+    cur = get_schedule(name)
+    normalize_schedule({**cur, "every": every})
     all_ = read_schedules()
-    all_[name] = sched
+    all_[name] = {"every": every}
     SCHEDULE_PATH.parent.mkdir(parents=True, exist_ok=True)
     SCHEDULE_PATH.write_text(json.dumps(all_, indent=1, sort_keys=True) + "\n")
-    return sched
+    return get_schedule(name)
 
 
 def _add_months(d: date, n: int, anchor_day: int) -> date:
@@ -628,8 +657,7 @@ def timeline_points(name: str, sched: dict) -> list[dict]:
         branch = cfg.get("branch") or git(bare, "symbolic-ref", "--short", "HEAD").strip()
     head = git(bare, "rev-parse", branch).strip()
     head_at = git(bare, "log", "-1", "--format=%cI", head).strip()
-    since = cfg.get("shallow_since") or DEFAULT_SHALLOW_SINCE
-    horizon = date.fromisoformat(str(since)) + timedelta(days=cfg.get("window_days", 365))
+    horizon = date.fromisoformat(clone_since(cfg)) + timedelta(days=cfg.get("window_days", 365))
     points: list[dict] = []
 
     def add(label: str, sha: str):

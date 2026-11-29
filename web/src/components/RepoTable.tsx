@@ -10,7 +10,7 @@ import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet"
-import { type RepoDraft, deleteRepo, describeSchedule, estimatePoints, saveRepo, saveSchedule, shortUrl, startTimeline, saveUntil } from "@/lib/timeline"
+import { type RepoDraft, deleteRepo, describeSchedule, estimatePoints, saveRepo, saveSchedule, shortUrl, startTimeline, saveHistory } from "@/lib/timeline"
 import { cn } from "@/lib/utils"
 import type { ScheduleView } from "@/types"
 
@@ -243,7 +243,7 @@ function RepoEditor({ view, onClose, onSaved, onRemoved }: { view: ScheduleView;
     url: view.url ?? "",
     name: view.repo,
     branch: view.branch ?? "",
-    shallow_since: view.shallow_since,
+    history_from: view.history_from,
     history_until: view.history_until ?? "",
     window_days: view.window_days,
     schedule: view.schedule ?? DEFAULT_SCHEDULE,
@@ -258,8 +258,14 @@ function RepoEditor({ view, onClose, onSaved, onRemoved }: { view: ScheduleView;
     setBusy(run ? "run" : "save")
     setError(null)
     try {
-      let saved = view.added ? await saveRepo(draft) : await saveSchedule(view.repo, draft.schedule)
-      if (!view.added && draft.history_until !== (view.history_until ?? "")) saved = await saveUntil(view.repo, draft.history_until)
+      let saved: ScheduleView
+      if (view.added) {
+        saved = await saveRepo(draft)
+      } else {
+        // range first: the frequency is validated against it
+        saved = await saveHistory(view.repo, draft.history_from, draft.history_until)
+        saved = await saveSchedule(view.repo, draft.schedule)
+      }
       await onSaved(saved, run)
     } catch (e) {
       setError(errorText(e))
@@ -327,26 +333,37 @@ function RepoEditor({ view, onClose, onSaved, onRemoved }: { view: ScheduleView;
             <Field label="Branch" htmlFor="re-branch">
               <Input id="re-branch" value={draft.branch} onChange={(e) => patch({ branch: e.target.value })} disabled={gitLocked} placeholder="default branch" className="font-mono" />
             </Field>
-            <Field label="History from" htmlFor="re-since">
-              <Input id="re-since" type="date" value={draft.shallow_since} onChange={(e) => patch({ shallow_since: e.target.value })} disabled={gitLocked} className="font-mono tabular-nums dark:[color-scheme:dark]" />
-            </Field>
-            <Field label="Until (empty = newest commit)" htmlFor="re-until">
-              <Input id="re-until" type="date" value={draft.history_until} min={draft.shallow_since} onChange={(e) => patch({ history_until: e.target.value })} className="font-mono tabular-nums dark:[color-scheme:dark]" />
-            </Field>
             <Field label="Churn window (days)" htmlFor="re-window">
               <Input id="re-window" type="number" min={7} max={1095} value={draft.window_days} onChange={(e) => patch({ window_days: Number(e.target.value) || 365 })} disabled={!view.added} className="font-mono tabular-nums" />
             </Field>
           </div>
           {gitLocked && (
             <p className="text-xs text-muted-foreground">
-              {view.added ? "URL, branch and history are fixed once the repository is cloned." : "Git settings for this repository come from repos.yaml."}
+              {view.added ? "URL and branch are fixed once the repository is cloned." : "URL and branch for this repository come from repos.yaml."}
             </p>
           )}
         </section>
 
         <section className="flex flex-col gap-4 border-t border-border pt-6">
-          <h3 className="text-sm font-semibold text-heading">Timeline schedule</h3>
-          <ScheduleFields value={draft.schedule} onChange={(schedule) => patch({ schedule })} idBase="re-sched" />
+          <h3 className="text-sm font-semibold text-heading">History</h3>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Field label="From" htmlFor="re-since">
+              <Input id="re-since" type="date" value={draft.history_from} onChange={(e) => patch({ history_from: e.target.value })} className="font-mono tabular-nums dark:[color-scheme:dark]" />
+            </Field>
+            <Field label="Until (empty = newest commit)" htmlFor="re-until">
+              <Input id="re-until" type="date" value={draft.history_until} min={draft.history_from} onChange={(e) => patch({ history_until: e.target.value })} className="font-mono tabular-nums dark:[color-scheme:dark]" />
+            </Field>
+          </div>
+          <ScheduleFields
+            every={draft.schedule.every}
+            onChange={(every) => patch({ schedule: { ...draft.schedule, every } })}
+            from={draft.history_from}
+            until={draft.history_until}
+            idBase="re-sched"
+          />
+          <p className="text-xs text-muted-foreground">
+            The timeline covers this range; Analyse looks at its end. An earlier start fetches more history on the next run.
+          </p>
         </section>
       </div>
 

@@ -23,3 +23,12 @@ The brief's bonus compares snapshots before and after March 2025. The team decid
 - Artemis measured: ~19 s per point; 8 quarterly points took 154 s.
 - Cloning Nextcloud and OSM happens on the first Run of their schedule.
 - Entity ids are file paths, so renames break file-level series; the series is per declared module.
+
+## Amendment (2026-11-29): one history range per repo
+
+Asked by the team: the clone depth ("history since") and the timeline's own from / until were two date ranges for one idea.
+
+- **A repo has one history range, History from → Until** (Until empty = newest commit). It is set on the runs page, for any repo, and stored in `out/history.json` (ignored by git); without an entry, `shallow_since` from `repos.yaml` or the added repo is the start.
+- **The timeline samples that range**; the schedule only saves how often (`out/schedules.json` keeps `{every}`). The relative "last N days / weeks / months" range is gone from the page (the CLI keeps `--last`).
+- **A single analysis** looks at the last first-parent commit on or before Until (`PUT /api/history/<repo>`).
+- **The clone reaches one churn window further back** than History from (`repos.clone_since`), so every point in the range has a full window: `partial_window` is now true only for points before History from. Moving History from earlier deepens the clone on the next run; URL and branch stay fixed once cloned.
