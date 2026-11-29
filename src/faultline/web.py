@@ -80,8 +80,14 @@ def _list_runs() -> list[dict]:
             receipt = data.get("receipt") or {}
             meta_status = run_meta.get("status")
             status = "error" if meta_status == "error" or run_meta.get("error") else "ok"
-            findings_count = int((data.get("counts") or {}).get("findings", len(data.get("findings") or [])))
+            counts = data.get("counts") or {}
+            findings_count = int(counts.get("findings", len(data.get("findings") or [])))
+            modules_count = int(counts.get("modules", len(data.get("modules") or [])))
             fix_first = [x for x in (data.get("fix_first") or []) if not x.get("justified_hub")]
+            parse_cov = receipt.get("parse_coverage") or {}
+            static_runtime_s = receipt.get("static_runtime_s")
+            if static_runtime_s is None:
+                static_runtime_s = run_meta.get("static_runtime_s")
             status_note = run_meta.get("status_note") or run_meta.get("error")
             if not status_note:
                 if findings_count == 0:
@@ -100,6 +106,12 @@ def _list_runs() -> list[dict]:
                 "status": status,
                 "status_note": status_note,
                 "findings_count": findings_count,
+                "fix_first_count": len(fix_first),
+                "modules_count": modules_count,
+                "loc": receipt.get("loc"),
+                "files_count": parse_cov.get("files"),
+                "judged_count": receipt.get("judged"),
+                "static_runtime_s": static_runtime_s,
             })
         except Exception as exc:
             repo_name = rdir.parent.name

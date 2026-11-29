@@ -43,6 +43,12 @@ export interface PastRun {
   status?: "ok" | "error"
   status_note?: string | null
   findings_count?: number
+  fix_first_count?: number
+  modules_count?: number
+  loc?: number
+  files_count?: number
+  judged_count?: number
+  static_runtime_s?: number | null
 }
 
 const VIEW_IDS = VIEWS.map((v) => v.id) as View[]
@@ -98,7 +104,7 @@ export default function App() {
 
   const upsertRun = (run: PastRun) => {
     setPastRuns((prev) => {
-      if (prev.some((x) => x.id === run.id)) return prev
+      if (prev.some((x) => x.id === run.id)) return prev.map((x) => (x.id === run.id ? { ...x, ...run } : x))
       return [run, ...prev]
     })
   }
@@ -118,6 +124,7 @@ export default function App() {
     }))
     setSnapshotIndex(r.snapshots && r.snapshots.length > 0 ? r.snapshots.length - 1 : 0)
     const fc = r.counts?.findings ?? r.findings.length
+    const ff = r.fix_first ? r.fix_first.filter((x) => !x.justified_hub).length : 0
     upsertRun({
       id,
       repo: r.repo.name,
@@ -127,7 +134,13 @@ export default function App() {
       report: r,
       status: "ok",
       findings_count: fc,
-      status_note: fc === 0 ? "No findings" : `${fc} findings`,
+      fix_first_count: ff,
+      modules_count: r.counts?.modules ?? r.modules.length,
+      loc: r.receipt?.loc,
+      files_count: r.receipt?.parse_coverage?.files,
+      judged_count: r.receipt?.judged,
+      static_runtime_s: r.receipt?.static_runtime_s,
+      status_note: fc === 0 ? "No findings" : ff > 0 ? `${fc} findings · ${ff} fix-first` : `${fc} findings`,
     })
     lastReport.current = { report: r, id }
     setFocusModule(null)
@@ -199,6 +212,7 @@ export default function App() {
               existing.report = r
             } else {
               const fc = r.counts?.findings ?? r.findings.length
+              const ff = r.fix_first ? r.fix_first.filter((x) => !x.justified_hub).length : 0
               discovered.unshift({
                 id,
                 repo: r.repo.name,
@@ -208,7 +222,13 @@ export default function App() {
                 report: r,
                 status: "ok",
                 findings_count: fc,
-                status_note: fc === 0 ? "No findings" : `${fc} findings`,
+                fix_first_count: ff,
+                modules_count: r.counts?.modules ?? r.modules.length,
+                loc: r.receipt?.loc,
+                files_count: r.receipt?.parse_coverage?.files,
+                judged_count: r.receipt?.judged,
+                static_runtime_s: r.receipt?.static_runtime_s,
+                status_note: fc === 0 ? "No findings" : ff > 0 ? `${fc} findings · ${ff} fix-first` : `${fc} findings`,
               })
             }
           }
@@ -559,13 +579,13 @@ export default function App() {
                 report={report}
                 pastRuns={pastRuns}
                 activeRunId={activeRunId}
+                timeline={timeline}
+                analyzingRepo={analyzingRepo}
+                analysisStatus={analysisStatus}
+                refreshKey={repoRefresh}
                 onSelectRun={loadPastRun}
-                onLoadReportFile={loadReportFile}
-                onOpenTimeline={openTimeline}
-                onRepoRemoved={(repo) => {
-                  setPastRuns((prev) => prev.filter((r) => r.repo !== repo))
-                  setRepoRefresh((n) => n + 1)
-                }}
+                onAnalyze={analyzeRepo}
+                onSelectModule={(name) => openModule(name)}
               />
             )}
           </>
