@@ -179,6 +179,20 @@ def build(cfg: dict, worktree: Path, files: list[str], np_globs: list[str]) -> d
         for tgt in sorted(cand):
             class_edges[(cid, tgt)] = cand[tgt]
 
+    # Also resolve static require/require_once/include/include_once paths for procedural PHP (e.g. WordPress)
+    by_file = {c["file"]: cid for cid, c in classes.items()}
+    req_re = re.compile(r"""\b(?:require|include)(?:_once)?\s*\(?\s*(?:(?:__DIR__|ABSPATH|WPINC)\s*\.\s*)?['"]([^'"]+\.php)['"]""")
+    for cid in sorted(classes):
+        c = classes[cid]
+        text = deploy.read(worktree, c["file"])
+        base = posixpath.dirname(c["file"])
+        for m in req_re.finditer(text):
+            raw_p = m.group(1).lstrip("/")
+            cand_paths = [posixpath.normpath(posixpath.join(base, raw_p)), raw_p, f"wp-includes/{raw_p}"]
+            tgt = next((by_file[cp] for cp in cand_paths if cp in by_file), None)
+            if tgt and tgt != cid and (cid, tgt) not in class_edges:
+                class_edges[(cid, tgt)] = text[: m.start()].count("\n") + 1
+
     return {"classes": classes, "class_edges": dict(sorted(class_edges.items())),
             "stats": {"files": len(extracted), "files_without_types": no_types, "classes": len(classes),
                       "namespaces": tops, "internal": stats["use_internal"], "resolved": stats["use_resolved"],

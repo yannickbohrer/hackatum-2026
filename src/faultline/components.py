@@ -327,9 +327,18 @@ def shared_kinds(m: dict, worktree: Path) -> dict[str, str]:
     shared: dict[str, str] = {}
     for cid in sorted(classes):
         c = classes[cid]
-        if c.get("lang") == "php" and c.get("kind") in ("interface", "enum"):
+        lang = c.get("lang")
+        if lang == "php" and c.get("kind") in ("interface", "enum"):
             shared[cid] = "data_only"
             continue
+        if lang == "go" and c.get("kind") == "interface":
+            shared[cid] = "data_only"
+            continue
+        if lang == "python" and set(c.get("annotations", [])) & {"dataclass", "TypedDict", "NamedTuple", "Enum", "IntEnum", "StrEnum", "BaseModel"}:
+            primary = c["types"][0] if c.get("types") else None
+            if primary and not any(not m.get("constructor") for m in primary.get("methods", [])):
+                shared[cid] = "data_only"
+                continue
         lines = deploy.read(worktree, c["file"]).splitlines()
         if units.java_data_only(c, lines):
             shared[cid] = "data_only"

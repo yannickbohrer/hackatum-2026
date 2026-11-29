@@ -33,6 +33,7 @@ JAVA_CONST = re.compile(r"static\s+final\s+String\s+(\w+)\s*=\s*([^;]+);")
 DEFAULT_NON_PRODUCT = [
     "test/*", "tests/*", "*/test/*", "*/tests/*", "*/__tests__/*", "spec/*", "*/spec/*",
     "e2e/*", "*/e2e/*", "cypress/*", "*/cypress/*", "__mocks__/*", "*/__mocks__/*",
+    "fixtures/*", "*/fixtures/*", "examples/*", "*/examples/*", "scripts/*",
     ".storybook/*", "*/.storybook/*",
     "*/openapi/*", "openapi/*", "*/generated/*", "generated/*",
     "docs/*", "documentation/*", "build/*", "node_modules/*", "*/node_modules/*",
@@ -165,7 +166,7 @@ def npm_units(worktree: Path, files: list[str]) -> list[dict]:
         deps = {**d.get("dependencies", {}), **d.get("peerDependencies", {})}
         units.append({
             "id": f"build:npm:{d.get('name') or posixpath.dirname(f) or 'root'}", "kind": "npm",
-            "name": d.get("name") or "", "root": posixpath.dirname(f), "manifest": f,
+            "name": d.get("name") or posixpath.dirname(f) or "root", "root": posixpath.dirname(f), "manifest": f,
             "private": bool(d.get("private")),
             "library": any(k in d for k in ("module", "exports", "types")) or ("main" in d and "bin" not in d
                                                                             and not d.get("private")),
@@ -281,20 +282,39 @@ def dotnet_units(worktree: Path, files: list[str]) -> list[dict]:
 def python_units(worktree: Path, files: list[str]) -> list[dict]:
     import tomllib
     units = []
+    seen_roots: set[str] = set()
+    fileset = set(files)
     for f in sorted(x for x in files if posixpath.basename(x) == "pyproject.toml"):
         try:
             d = tomllib.loads(read(worktree, f))
         except tomllib.TOMLDecodeError:
             continue
+        root = posixpath.dirname(f)
+        seen_roots.add(root)
         proj = d.get("project", {})
         poetry = d.get("tool", {}).get("poetry", {})
-        name = proj.get("name") or poetry.get("name") or posixpath.dirname(f) or "root"
+        name = proj.get("name") or poetry.get("name") or root or "root"
         scripts = {**proj.get("scripts", {}), **poetry.get("scripts", {})}
         deps = [re.split(r"[ <>=!~;\[]", x, maxsplit=1)[0] for x in proj.get("dependencies", [])]
         deps += [k for k in poetry.get("dependencies", {}) if k != "python"]
-        units.append({"id": f"build:python:{name}", "kind": "python", "name": name, "root": posixpath.dirname(f),
-                      "manifest": f, "executable": bool(scripts), "bin": sorted(scripts.values()),
+        has_entry = bool(scripts) or any(
+            (posixpath.join(root, m) if root else m) in fileset
+            for m in ("manage.py", "wsgi.py", "asgi.py", "app.py", "main.py")
+        ) or bool({"django", "fastapi", "flask", "starlette", "tornado", "aiohttp"} & {x.lower() for x in deps})
+        units.append({"id": f"build:python:{name}", "kind": "python", "name": name, "root": root,
+                      "manifest": f, "executable": has_entry, "bin": sorted(scripts.values()),
                       "external_deps": sorted(set(deps))})
+    # Fallback for Python repos using setup.py / requirements.txt / manage.py without pyproject.toml
+    for marker in ("manage.py", "setup.py", "requirements.txt"):
+        for f in sorted(x for x in files if posixpath.basename(x) == marker):
+            root = posixpath.dirname(f)
+            if root in seen_roots:
+                continue
+            seen_roots.add(root)
+            name = posixpath.basename(root) if root else "root"
+            units.append({"id": f"build:python:{name}", "kind": "python", "name": name, "root": root,
+                          "manifest": f, "executable": marker == "manage.py" or root == "", "bin": [],
+                          "external_deps": []})
     return units
 
 
@@ -519,11 +539,73 @@ def _is_template_unit(u: dict) -> bool:
         "${" in name or "{{" in name
 
 
+def cargo_units(worktree: Path, files: list[str]) -> list[dict]:
+    import tomllib
+    units = []
+    fileset = set(files)
+    for f in sorted(x for x in files if posixpath.basename(x) == "Cargo.toml"):
+        try:
+            d = tomllib.loads(read(worktree, f))
+        except tomllib.TOMLDecodeError:
+            continue
+        pkg = d.get("package")
+        if not pkg:
+            continue   # virtual workspace manifest
+        root = posixpath.dirname(f)
+        name = pkg.get("name") or posixpath.basename(root) or "root"
+        has_bin = bool(d.get("bin")) or (posixpath.join(root, "src/main.rs") if root else "src/main.rs") in fileset
+        deps = sorted((d.get("dependencies") or {}).keys())
+        units.append({"id": f"build:cargo:{name}", "kind": "cargo", "name": name, "root": root,
+                      "manifest": f, "executable": has_bin, "external_deps": deps})
+    return units
+
+
+def cmake_units(worktree: Path, files: list[str]) -> list[dict]:
+    units = []
+    for f in sorted(x for x in files if posixpath.basename(x) == "CMakeLists.txt"):
+        root = posixpath.dirname(f)
+        if root and root.count("/") > 1:
+            continue   # keep top-level / module-level CMakeLists, not deep subdir helpers
+        t = read(worktree, f)
+        pm = re.search(r"project\s*\(\s*([A-Za-z0-9_.-]+)", t, re.I)
+        name = pm.group(1) if pm else (posixpath.basename(root) or "root")
+        exe = bool(re.search(r"\badd_executable\s*\(", t, re.I))
+        units.append({"id": f"build:cmake:{name}", "kind": "cmake", "name": name, "root": root,
+                      "manifest": f, "executable": exe, "external_deps": []})
+    return units
+
+
+def swift_units(worktree: Path, files: list[str]) -> list[dict]:
+    units = []
+    for f in sorted(x for x in files if posixpath.basename(x) == "Package.swift"):
+        root = posixpath.dirname(f)
+        t = read(worktree, f)
+        nm = re.search(r'name\s*:\s*"([^"]+)"', t)
+        name = nm.group(1) if nm else (posixpath.basename(root) or "root")
+        exe = bool(re.search(r"\.executable(Target)?\s*\(", t))
+        units.append({"id": f"build:swift:{name}", "kind": "swift", "name": name, "root": root,
+                      "manifest": f, "executable": exe, "external_deps": []})
+    return units
+
+
+def dart_units(worktree: Path, files: list[str]) -> list[dict]:
+    units = []
+    for f in sorted(x for x in files if posixpath.basename(x) == "pubspec.yaml"):
+        root = posixpath.dirname(f)
+        t = read(worktree, f)
+        nm = re.search(r"^\s*name\s*:\s*([A-Za-z0-9_]+)", t, re.M)
+        name = nm.group(1) if nm else (posixpath.basename(root) or "root")
+        exe = bool(re.search(r"^\s*flutter\s*:", t, re.M)) or bool(re.search(r"^\s*executables\s*:", t, re.M))
+        units.append({"id": f"build:dart:{name}", "kind": "dart", "name": name, "root": root,
+                      "manifest": f, "executable": exe, "external_deps": []})
+    return units
+
+
 def discover(cfg: dict, worktree: Path, files: list[str], classes: dict[str, dict] | None = None) -> dict:
     globs = non_product_globs(cfg)
     prod = [f for f in files if not non_product(f, globs)]
     readers = (gradle_units, maven_units, npm_units, angular_units, composer_units, gem_units, go_units,
-               dotnet_units, python_units)
+               dotnet_units, python_units, cargo_units, cmake_units, swift_units, dart_units)
     repo_name = cfg.get("name")
     build_units = []
     for r in readers:

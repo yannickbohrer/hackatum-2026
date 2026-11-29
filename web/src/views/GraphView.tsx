@@ -437,9 +437,15 @@ function GraphViewInner({
       modsByArt.set(m.deployable_unit, list)
     }
 
+    // Hide empty 0-component library noise when at least one artifact has components
+    const hasAnyComponents = artifacts.some((a) => (modsByArt.get(a.id)?.length ?? 0) > 0)
+    const visibleArtifacts = hasAnyComponents
+      ? artifacts.filter((a) => a.type === "executable" || (modsByArt.get(a.id)?.length ?? 0) > 0)
+      : artifacts
+
     // Order left-to-right: browser/client -> server -> libraries (or clean ELK layout)
     const rankOf = (a: Artifact) => (a.runtime === "browser" ? 0 : a.type === "executable" ? 1 : 2)
-    const ordered = [...artifacts].sort((a, b) => rankOf(a) - rankOf(b) || b.loc - a.loc)
+    const ordered = [...visibleArtifacts].sort((a, b) => rankOf(a) - rankOf(b) || b.loc - a.loc)
 
     // Simple deterministic spacious horizontal/staggered layout for 2-6 artifacts
     const nodes: FlowNode<ArtifactNodeData>[] = ordered.map((a, idx) => {
@@ -470,12 +476,14 @@ function GraphViewInner({
     })
 
     const edges: FlowEdge[] = []
-    const artIds = new Set(artifacts.map((a) => a.id))
+    const artIds = new Set(ordered.map((a) => a.id))
+    const seenPairs = new Set<string>()
 
     // In-repo `uses` edges (e.g. artemis -> tum-aet-ui)
-    for (const a of artifacts) {
+    for (const a of ordered) {
       for (const tgt of a.uses_in_repo ?? []) {
         if (artIds.has(tgt) && tgt !== a.id) {
+          seenPairs.add(`${a.id}>${tgt}`)
           edges.push({
             id: `uses:${a.id}>${tgt}`,
             type: "floating",
@@ -493,6 +501,39 @@ function GraphViewInner({
           })
         }
       }
+    }
+
+    // Aggregated cross-artifact code import edges from report.module_edges
+    const artOfMod = new Map<string, string>()
+    for (const m of rawModules) {
+      if (m.deployable_unit && artIds.has(m.deployable_unit)) artOfMod.set(m.name, m.deployable_unit)
+    }
+    const crossArt = new Map<string, number>()
+    for (const e of allEdges) {
+      const sa = artOfMod.get(e.a)
+      const ta = artOfMod.get(e.b)
+      if (!sa || !ta || sa === ta) continue
+      const key = `${sa}>${ta}`
+      if (seenPairs.has(key)) continue
+      crossArt.set(key, (crossArt.get(key) ?? 0) + e.w)
+    }
+    for (const [key, w] of crossArt.entries()) {
+      const [sa, ta] = key.split(">")
+      edges.push({
+        id: `imports:${key}`,
+        type: "floating",
+        source: sa,
+        target: ta,
+        selectable: false,
+        focusable: false,
+        interactionWidth: 0,
+        label: `${fmt(w)} imports`,
+        labelStyle: { fontSize: 11, fontFamily: "monospace", fill: "#64748b", fontWeight: 500 },
+        labelBgStyle: { fill: "var(--card)", fillOpacity: 0.95 },
+        labelBgPadding: [4, 2],
+        style: { stroke: "#94a3b8", strokeWidth: 1.75 },
+        markerEnd: { type: MarkerType.ArrowClosed, color: "#94a3b8", width: 15, height: 15 },
+      })
     }
 
     // Aggregated REST edges between browser & server artifacts

@@ -209,6 +209,32 @@ def build(cfg: dict, worktree: Path, git_dir: Path, sha: str) -> dict:
     if cfg.get("ruby"):   # Rails repo (Phase 5): Ruby classes + Sprockets JS, declared modules = resources
         from . import model_ruby
         model_ruby.merge(out, cfg, worktree, np_globs)
+    if cfg.get("python"):
+        from . import model_python
+        py = model_python.build(cfg, worktree, files, np_globs)
+        out["classes"].update(py["classes"])
+        out["class_edges"] = dict(sorted({**out["class_edges"], **py["class_edges"]}.items()))
+        out["python_imports"] = py["stats"]
+        out["extracted_counts"]["python"] = py["stats"]["classes"]
+        out["parse_errors"] += py["stats"]["parse_errors"]
+        out["files_parsed"] += py["stats"]["files"]
+    if cfg.get("go"):
+        from . import model_go
+        go = model_go.build(cfg, worktree, files, np_globs)
+        out["classes"].update(go["classes"])
+        out["class_edges"] = dict(sorted({**out["class_edges"], **go["class_edges"]}.items()))
+        out["go_imports"] = go["stats"]
+        out["extracted_counts"]["go"] = go["stats"]["classes"]
+        out["parse_errors"] += go["stats"]["parse_errors"]
+        out["files_parsed"] += go["stats"]["files"]
+    if cfg.get("polyglot"):
+        from . import model_polyglot
+        pg = model_polyglot.build(cfg, worktree, files, np_globs)
+        out["classes"].update(pg["classes"])
+        out["class_edges"] = dict(sorted({**out["class_edges"], **pg["class_edges"]}.items()))
+        for lg, cnt in pg["counts"].items():
+            out["extracted_counts"][lg] = out["extracted_counts"].get(lg, 0) + cnt
+        out["files_parsed"] += pg["files"]
     return out
 
 

@@ -266,6 +266,53 @@ def discover_js(prod_files: list[str], ts_cfg: dict, php_cfg: dict, ruby_cfg: di
     return {"roots": roots_list, "modules": modules}
 
 
+def discover_python(prod_files: list[str]) -> dict:
+    py_files = [f for f in prod_files if f.endswith(".py")]
+    if not py_files:
+        return {}
+    # Prefer `src/` layout if >= 70% of Python files live under `src/`
+    in_src = [f for f in py_files if f.startswith("src/")]
+    if len(in_src) / len(py_files) >= 0.70:
+        # If `src/<single_pkg>/...` holds >= 70% of src files, descend into it so submodules become components
+        sub = Counter(f.split("/")[1] for f in in_src if f.count("/") >= 2)
+        if sub:
+            top, cnt = sorted(sub.items(), key=lambda t: (-t[1], t[0]))[0]
+            if cnt / max(1, sum(sub.values())) >= 0.70:
+                return {"roots": [f"src/{top}"]}
+        return {"roots": ["src"]}
+    # Otherwise if a single top-level package dir holds >= 70% of all non-root Python files, descend into it
+    sub = Counter(f.split("/")[0] for f in py_files if "/" in f)
+    if sub:
+        top, cnt = sorted(sub.items(), key=lambda t: (-t[1], t[0]))[0]
+        if cnt / max(1, sum(sub.values())) >= 0.70 and any(f.startswith(f"{top}/") and f.count("/") >= 2 for f in py_files):
+            return {"roots": [top]}
+    return {"roots": ["."]}
+
+
+def discover_go(prod_files: list[str]) -> dict:
+    if any(f.endswith(".go") and not f.endswith("_test.go") for f in prod_files):
+        return {"enabled": True}
+    return {}
+
+
+POLYGLOT_EXTS = {
+    "csharp": (".cs",),
+    "rust": (".rs",),
+    "cpp": (".c", ".cc", ".cpp", ".cxx", ".h", ".hh", ".hpp", ".hxx"),
+    "kotlin": (".kt",),
+    "swift": (".swift",),
+    "dart": (".dart",),
+}
+
+
+def discover_polyglot(prod_files: list[str]) -> list[str]:
+    found = []
+    for lang, exts in sorted(POLYGLOT_EXTS.items()):
+        if any(f.endswith(exts) for f in prod_files):
+            found.append(lang)
+    return found
+
+
 def discover_config(worktree: Path, all_files: list[str], artifacts: list[dict], np_globs: list[str]) -> dict:
     """Deterministically infer language roots for any repository with zero manual config."""
     prod_files = [f for f in all_files if not deploy.non_product(f, np_globs)]
@@ -279,9 +326,20 @@ def discover_config(worktree: Path, all_files: list[str], artifacts: list[dict],
     ruby = discover_ruby(prod_files)
     if ruby:
         cfg["ruby"] = ruby
-    # For multi-root Vue/JS/TS frontends alongside PHP (e.g. apps/*/src), model_js handles .ts + .js + .vue together
-    has_vue = any(f.endswith(".vue") for f in prod_files)
-    ts = {} if (php and has_vue) else discover_ts(prod_files, all_files, artifacts)
+    py = discover_python(prod_files)
+    if py:
+        cfg["python"] = py
+    go = discover_go(prod_files)
+    if go:
+        cfg["go"] = go
+    poly = discover_polyglot(prod_files)
+    if poly:
+        cfg["polyglot"] = poly
+    # Use model_js when the repo has .vue, .jsx, .tsx, or .js alongside non-Angular layouts (model_js parses
+    # .ts, .tsx, .js, .jsx, .mjs, .cjs, and .vue uniformly); keep model.py's TS pipeline for Angular/pure-TS.
+    has_angular = any(a.get("kind") == "angular" for a in artifacts)
+    has_vue_or_jsx = any(f.endswith((".vue", ".jsx", ".tsx")) for f in prod_files)
+    ts = {} if (not has_angular and (has_vue_or_jsx or php)) else discover_ts(prod_files, all_files, artifacts)
     if ts:
         cfg["ts"] = ts
     js = discover_js(prod_files, ts, php, ruby)

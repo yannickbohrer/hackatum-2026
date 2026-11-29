@@ -26,9 +26,11 @@ from pathlib import Path
 from . import deploy, devtools, model
 from .frameworks._common import Ctx
 
-CODE_EXT = {".java": "java", ".kt": "kotlin", ".ts": "ts", ".js": "js", ".mjs": "js", ".html": "html",
-            ".css": "css", ".scss": "scss", ".py": "python", ".php": "php", ".rb": "ruby", ".go": "go",
-            ".cs": "csharp", ".swift": "swift"}
+CODE_EXT = {".java": "java", ".kt": "kotlin", ".ts": "ts", ".tsx": "ts", ".js": "js", ".jsx": "js", ".mjs": "js",
+            ".cjs": "js", ".vue": "vue", ".html": "html", ".css": "css", ".scss": "scss", ".py": "python",
+            ".php": "php", ".rb": "ruby", ".go": "go", ".cs": "csharp", ".swift": "swift", ".rs": "rust",
+            ".c": "cpp", ".cc": "cpp", ".cpp": "cpp", ".cxx": "cpp", ".h": "cpp", ".hh": "cpp", ".hpp": "cpp",
+            ".dart": "dart"}
 JVM_SOURCE_DIRS = ("src/main/java", "src/main/kotlin", "src/main/resources")
 TOKEN = re.compile(r"[a-z0-9]+")
 # what a Dockerfile must run to build an artifact of a given build kind
@@ -42,6 +44,10 @@ BUILD_TOOL = {
     "go": r"\bgo\s+build\b",
     "dotnet": r"\bdotnet\s+(publish|build)\b",
     "python": r"\b(pip|poetry|uv)\s+(install|sync)\b",
+    "cargo": r"\bcargo\s+(build|install)\b",
+    "cmake": r"\b(cmake|make|ninja)\b",
+    "swift": r"\bswift\s+(build|package)\b",
+    "dart": r"\b(dart|flutter)\s+(compile|build|pub)\b",
 }
 DI_ANNOTATIONS = {"Service", "Component", "Repository", "Controller", "RestController", "Configuration",
                   "ControllerAdvice", "RestControllerAdvice", "Named", "Singleton", "ApplicationScoped",
@@ -60,12 +66,15 @@ I18N = re.compile(r"(^|/)(i18n|locales?|translations?|lang)/|(^|/)messages[^/]*\
 
 BROWSER_DEPS = {"vue", "react", "react-dom", "svelte", "preact", "solid-js", "@angular/core", "next", "nuxt",
                 "astro", "lit", "ember-source"}
+NODE_SERVER_DEPS = {"express", "fastify", "koa", "@nestjs/core", "hono", "@hapi/hapi", "restify", "polka"}
 EXT_KIND_AFFINITY = {
     ".ts": {"npm", "angular"}, ".tsx": {"npm", "angular"}, ".js": {"npm", "angular"}, ".jsx": {"npm", "angular"},
     ".mjs": {"npm", "angular"}, ".cjs": {"npm", "angular"}, ".vue": {"npm", "angular"}, ".svelte": {"npm", "angular"},
     ".css": {"npm", "angular"}, ".scss": {"npm", "angular"}, ".sass": {"npm", "angular"}, ".less": {"npm", "angular"},
     ".php": {"composer"}, ".java": {"gradle", "maven"}, ".kt": {"gradle", "maven"},
     ".rb": {"gem"}, ".go": {"go"}, ".py": {"python"}, ".cs": {"dotnet"},
+    ".rs": {"cargo"}, ".c": {"cmake"}, ".cc": {"cmake"}, ".cpp": {"cmake"}, ".cxx": {"cmake"},
+    ".h": {"cmake"}, ".hh": {"cmake"}, ".hpp": {"cmake"}, ".swift": {"swift"}, ".dart": {"dart"},
 }
 
 
@@ -113,8 +122,11 @@ def artifacts(deployables: dict, product_files: list[str], worktree: Path, repo_
                 for cfg in ("vite.config.ts", "vite.config.js", "vite.config.mjs", "webpack.config.js",
                             "webpack.config.ts")
             )
+            has_node_srv = bool(NODE_SERVER_DEPS & set(u.get("external_deps", [])))
             if u["bin"]:
                 executable, runtime = True, "node"
+            elif has_node_srv and not has_browser_ui:
+                executable, runtime = True, "server"
             elif u.get("private") and has_browser_ui:
                 executable, runtime = True, "browser"
             else:
@@ -363,7 +375,8 @@ def candidates(cfg: dict, deployables: dict, arts: list[dict], owner: dict[str, 
                     continue
                 inside = s["build_context"] == "" or a["root"] == s["build_context"] or \
                     a["root"].startswith(s["build_context"] + "/")
-                if inside and re.search(BUILD_TOOL[a["kind"]], text):
+                pat = BUILD_TOOL.get(a["kind"])
+                if inside and pat and re.search(pat, text):
                     a_ev[a["id"]].append(f"{doc['file']}#{s['name']} builds it ({s['dockerfile']})")
     launches = [(f, i, cmd) for f, i, cmd in ctx.deploy_lines() if not posixpath.basename(f).lower()
                 .startswith("dockerfile") and not f.lower().endswith(".dockerfile")]
@@ -419,7 +432,8 @@ def candidates(cfg: dict, deployables: dict, arts: list[dict], owner: dict[str, 
     for df, text in sorted(dockerfiles.items()):
         if re.search(r"^\s*(ENTRYPOINT|CMD)\b", text, re.M):
             for a in arts:
-                if a["type"] == "executable" and a["runtime"] != "browser" and re.search(BUILD_TOOL[a["kind"]], text):
+                pat = BUILD_TOOL.get(a["kind"])
+                if a["type"] == "executable" and a["runtime"] != "browser" and pat and re.search(pat, text):
                     b_ev[a["id"]].append(f"{df}: ENTRYPOINT/CMD of an image that builds it")
 
     # ---- Signal C: message-only inbound --------------------------------------------------------

@@ -182,7 +182,8 @@ def validate_custom_url(url: str) -> str:
 
 
 def _auto_detect_config(slug: str, url: str, worktree_path: Path) -> dict:
-    """Auto-detect language roots for an arbitrary cloned repository."""
+    """Minimal git/window metadata for an arbitrary cloned repository; `analyze_snapshot` runs
+    `discover.discover_config` (12 languages) and the Hybrid LLM fallback automatically."""
     parsed = urllib.parse.urlparse(url)
     github = None
     if (parsed.hostname or "").lower() == "github.com":
@@ -190,48 +191,17 @@ def _auto_detect_config(slug: str, url: str, worktree_path: Path) -> dict:
         if len(parts) >= 2:
             github = f"{parts[0]}/{parts[1]}"
 
-    cfg: dict = {
+    return {
         "name": slug,
         "url": url,
         "github": github,
         "window_days": 365,
-        "rules": {"kind": "none", "allowed": []},
-        "non_product": [],
     }
-    # Java detection
-    if (worktree_path / "src" / "main" / "java").is_dir():
-        # Infer common root package prefix from first .java file if possible
-        root_pkg = ""
-        for jf in sorted((worktree_path / "src" / "main" / "java").rglob("*.java"))[:5]:
-            rel = jf.relative_to(worktree_path / "src" / "main" / "java").parts
-            if len(rel) >= 3:
-                root_pkg = ".".join(rel[:2])
-                break
-        cfg["java"] = {
-            "main_root": "src/main/java",
-            "test_root": "src/test/java",
-            "root_package": root_pkg,
-        }
-    # TypeScript / JS detection
-    for candidate_root in ("src/main/webapp/app", "src", "app", "packages"):
-        p = worktree_path / candidate_root
-        if p.is_dir() and any(p.rglob("*.ts")) or (p.is_dir() and any(p.rglob("*.tsx"))):
-            cfg["ts"] = {"root": candidate_root}
-            if (worktree_path / "tsconfig.json").is_file():
-                cfg["ts"]["tsconfig"] = "tsconfig.json"
-            break
-    # Ruby on Rails detection
-    if (worktree_path / "Gemfile").is_file() and (worktree_path / "app").is_dir():
-        cfg["ruby"] = {"roots": ["app", "lib"], "shared_module": "application"}
-    # PHP detection
-    if (worktree_path / "composer.json").is_file() and any((worktree_path / d).is_dir() for d in ("src", "app", "lib")):
-        roots = [d for d in ("src", "app", "lib") if (worktree_path / d).is_dir()]
-        cfg["php"] = {"roots": roots, "modules": [{"match": f"{roots[0]}/*", "module": f"{roots[0]}/{{1}}"}]}
-    return cfg
 
 
-def fetch_custom(url: str, timeout_s: int = 120) -> tuple[dict, dict]:
+def fetch_custom(url: str, timeout_s: int = 600) -> tuple[dict, dict]:
     """Shallow bare clone an arbitrary HTTPS Git URL into ~/.cache/faultline and auto-detect config."""
+    import shutil
     clean_url = validate_custom_url(url)
     path_parts = [p for p in urllib.parse.urlparse(clean_url).path.removesuffix(".git").split("/") if p]
     base_name = re.sub(r"[^A-Za-z0-9._-]+", "-", "-".join(path_parts[-2:])).strip("-") or "repo"
@@ -239,15 +209,25 @@ def fetch_custom(url: str, timeout_s: int = 120) -> tuple[dict, dict]:
     slug = f"{base_name[:40]}-{h}"
 
     bare = bare_path(slug)
+    if bare.exists():
+        # Guard against a corrupt/partial clone left by a previous interrupted run
+        try:
+            git(bare, "rev-parse", "HEAD")
+        except subprocess.CalledProcessError:
+            shutil.rmtree(bare, ignore_errors=True)
     if not bare.exists():
         bare.parent.mkdir(parents=True, exist_ok=True)
-        subprocess.run(
-            ["git", "clone", "--bare", "--depth", "50", "--single-branch", "--", clean_url, str(bare)],
-            check=True,
-            capture_output=True,
-            text=True,
-            timeout=timeout_s,
-        )
+        try:
+            subprocess.run(
+                ["git", "clone", "--bare", "--depth", "10", "--single-branch", "--", clean_url, str(bare)],
+                check=True,
+                capture_output=True,
+                text=True,
+                timeout=timeout_s,
+            )
+        except Exception:
+            shutil.rmtree(bare, ignore_errors=True)
+            raise
     sha = git(bare, "rev-parse", "HEAD").strip()
     committed_at = git(bare, "log", "-1", "--format=%cI", sha).strip()
     wt = worktree(slug, sha)

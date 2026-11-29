@@ -6,8 +6,8 @@ import math
 from collections import Counter, defaultdict
 from pathlib import Path
 
-from . import (components, deploy, discover, features, facts_extra, frameworks, gitlog, graphalgo, model, model_ruby,
-               ts_cohesion, units)
+from . import (components, deploy, discover, features, facts_extra, frameworks, gitlog, graphalgo, llm_fallback,
+               model, model_ruby, ts_cohesion, units)
 
 SCHEMA = "faultline.analysis/4"   # /3: facts only (ADR 0009); /4: no boundary breaks, rules or campaigns (ADR 0019)
 
@@ -22,20 +22,51 @@ def r4(x: float) -> float:
     return float(round(x, 4))
 
 
+def _empty_model(files: list[str]) -> dict:
+    return {
+        "classes": {}, "class_edges": {}, "ts_files": {}, "ts_edges": {},
+        "enforced": [], "java_imports": {"internal": 0, "resolved": 0},
+        "ts_imports": {"internal": 0, "resolved": 0, "imports": 0, "templates": 0}, "extracted_counts": {}, "parse_errors": 0,
+        "files_parsed": 0, "files": files,
+    }
+
+
 def analyze_snapshot(cfg: dict, weights: dict, worktree: Path, git_dir: Path, sha: str, committed_at: str) -> dict:
-    if not any(cfg.get(k) for k in ("java", "ts", "php", "js", "ruby")):
-        files = model.list_files(git_dir, sha)
-        pre_dep = deploy.discover(cfg, worktree, files)
-        pre_prod = [f for f in files if not deploy.non_product(f, pre_dep["non_product_globs"])]
-        pre_arts, _, _ = units.artifacts(pre_dep, pre_prod, worktree)
-        cfg = {**cfg, **discover.discover_config(worktree, files, pre_arts, pre_dep["non_product_globs"])}
-    m = model.build(cfg, worktree, git_dir, sha)
+    fallback_reason: str | None = None
+    files = model.list_files(git_dir, sha)
+    if not any(cfg.get(k) for k in ("java", "ts", "php", "js", "ruby", "python", "go", "polyglot")):
+        try:
+            pre_dep = deploy.discover(cfg, worktree, files)
+            pre_prod = [f for f in files if not deploy.non_product(f, pre_dep["non_product_globs"])]
+            pre_arts, _, _ = units.artifacts(pre_dep, pre_prod, worktree, repo_name=cfg.get("name"))
+            cfg = {**cfg, **discover.discover_config(worktree, files, pre_arts, pre_dep["non_product_globs"])}
+        except Exception as exc:
+            fallback_reason = f"discover failed: {exc}"
+    try:
+        m = model.build(cfg, worktree, git_dir, sha)
+    except Exception as exc:
+        fallback_reason = fallback_reason or f"model.build failed: {exc}"
+        m = _empty_model(files)
     classes, cedges = m["classes"], m["class_edges"]
-    deployables = deploy.discover(cfg, worktree, m["files"], classes)
+    try:
+        deployables = deploy.discover(cfg, worktree, m["files"], classes)
+    except Exception as exc:
+        fallback_reason = fallback_reason or f"deploy.discover failed: {exc}"
+        deployables = {"non_product_globs": deploy.non_product_globs(cfg),
+                       "files": {"total": len(m["files"]), "product": len(m["files"])},
+                       "build": [], "compose": [], "k8s": [], "non_production_deployment_files": []}
     product_files = [f for f in m["files"] if not deploy.non_product(f, deployables["non_product_globs"])]
-    unit_view = units.build(cfg, deployables, m, worktree, frameworks.detect(worktree, product_files))
-    shared = components.shared_kinds(m, worktree)
-    comp_view = components.build(cfg, m, unit_view, worktree, shared=shared)   # system components per artifact
+    try:
+        unit_view = units.build(cfg, deployables, m, worktree, frameworks.detect(worktree, product_files))
+        shared = components.shared_kinds(m, worktree)
+        comp_view = components.build(cfg, m, unit_view, worktree, shared=shared)   # system components per artifact
+    except Exception as exc:
+        fallback_reason = fallback_reason or f"units/components failed: {exc}"
+        unit_view = {"artifacts": [], "unassigned_product_files": [], "deployment_roles": [],
+                     "external_services": [], "candidates": [], "data_only_stats": {},
+                     "frameworks": [], "variants": {}}
+        shared = {}
+        comp_view = {"method": "louvain", "per_artifact": [], "client_server_pairs": []}
     ts_files, tedges = m["ts_files"], m["ts_edges"]
     github = cfg.get("github")
 
@@ -43,11 +74,34 @@ def analyze_snapshot(cfg: dict, weights: dict, worktree: Path, git_dir: Path, sh
     mods, mweights = model.module_graph(classes, cedges)
     sccs = graphalgo.sccs(mods, mweights)
     order, back = graphalgo.feedback_arc_set(mods, mweights)
-    fx = facts_extra.build(cfg, m, {"feedback_arc_set": [[f"m:{a}", f"m:{b}", mweights[(a, b)]] for a, b in back]},
-                           worktree)
-    fx["lcom4_ts"] = ts_cohesion.build(m, worktree)   # drill-down evidence only (ADR 0015)
+    try:
+        fx = facts_extra.build(cfg, m, {"feedback_arc_set": [[f"m:{a}", f"m:{b}", mweights[(a, b)]] for a, b in back]},
+                               worktree)
+        fx["lcom4_ts"] = ts_cohesion.build(m, worktree)   # drill-down evidence only (ADR 0015)
+    except Exception as exc:
+        fallback_reason = fallback_reason or f"facts_extra failed: {exc}"
+        fx = {"lcom4": {}, "lcom4_ts": {}, "misplaced": {}, "cycle_cuts": [], "rest": {"endpoints": [], "client_calls": [], "links": []}}
     comp_view["client_server_pairs"] = components.client_server_pairs(comp_view, fx["rest"], m)
-    cmap = components.component_map(comp_view, m, unit_view, cfg, fx["rest"], shared)   # the graph: components
+    try:
+        cmap = components.component_map(comp_view, m, unit_view, cfg, fx["rest"], shared)   # the graph: components
+    except Exception as exc:
+        fallback_reason = fallback_reason or f"component_map failed: {exc}"
+        cmap = {"nodes": [], "edges": [], "sccs": [], "feedback_arc_set": [], "campaigns": [],
+                "entity_node": {}, "counts": {"modules": 0, "import_edges": 0, "rest_edges": 0, "largest_scc": 0,
+                                              "largest_scc_by_artifact": {}, "back_edges": 0, "cross_module_imports": 0,
+                                              "sdp_violations": 0, "propagation_cost": 0.0, "modularity_q": 0.0,
+                                              "boundary_breaks": 0}}
+    # Hybrid LLM fallback: triggers if deterministic parsers failed or could not cover this repo's structure
+    if fallback_reason or (llm_fallback.should_trigger(cmap, product_files) and not cfg.get("java")):
+        try:
+            fb_arts, fb_cmap = llm_fallback.build_fallback(cfg.get("name") or "repo", product_files, worktree)
+            if fb_cmap.get("nodes"):
+                if fallback_reason:
+                    fb_cmap["fallback_reason"] = fallback_reason
+                unit_view["artifacts"] = fb_arts
+                cmap = fb_cmap
+        except Exception:
+            pass
     mmap = components.module_map(m, unit_view, cfg, fx["rest"], shared)   # declared modules: reference for the lens
     feats = features.build(mmap, unit_view, fx["rest"], cfg)            # roles + cross-tier features (ADR 0018)
     lens = components.lens(comp_view, mmap, m, shared)                  # clustering lens: fused/split/misplaced

@@ -71,6 +71,29 @@ def build(cfg: dict, worktree: Path, files: list[str], np_globs: list[str]) -> d
             "generated": e["generated"], "parse_error": e["errors"],
         }
 
+    from . import model as _model
+    in_repo = _model.in_repo_packages(worktree, files)
+    pkg_names = sorted(in_repo, key=lambda n: (-len(n), n))
+
+    def _resolve_in_repo(spec: str) -> str | None:
+        for pn in pkg_names:
+            if spec == pn or spec.startswith(pn + "/"):
+                hit = _model.resolve_package_import(spec, pn, in_repo[pn], known)
+                if hit:
+                    return hit
+                d = in_repo[pn]["dir"]
+                rest = spec[len(pn) + 1:] if spec.startswith(pn + "/") else "index"
+                base = posixpath.normpath(posixpath.join(d, rest)) if d else rest
+                for cand in (base, *(base + s for s in (".js", ".ts", ".tsx", ".jsx", ".mjs", "/index.js", "/index.ts"))):
+                    if cand in known:
+                        return cand
+                # Also try `<dir>/src/<rest>` for monorepo packages
+                base_src = posixpath.normpath(posixpath.join(d, "src", rest)) if d else f"src/{rest}"
+                for cand in (base_src, *(base_src + s for s in (".js", ".ts", ".tsx", ".jsx", ".mjs", "/index.js", "/index.ts"))):
+                    if cand in known:
+                        return cand
+        return None
+
     known = {f["file"] for f in ts_files.values()}
     stats = {"imports": 0, "resolved": 0, "internal": 0, "templates": 0, "assets": 0}
     edges: dict[tuple[str, str], int] = {}
@@ -80,13 +103,17 @@ def build(cfg: dict, worktree: Path, files: list[str], np_globs: list[str]) -> d
         for imp in f["imports"]:
             stats["imports"] += 1
             spec = imp["name"]
-            if not (spec.startswith(".") or any(spec.startswith(p) for p in prefixes)):
-                continue                   # npm package: external
             if posixpath.splitext(spec.split("?")[0])[1].lower() in ASSET_EXT:
                 stats["assets"] += 1
                 continue                   # stylesheet / image / json import: not code
-            stats["internal"] += 1
-            tgt = resolve(spec, f["file"], aliases, known)
+            if spec.startswith(".") or any(spec.startswith(p) for p in prefixes):
+                stats["internal"] += 1
+                tgt = resolve(spec, f["file"], aliases, known)
+            else:
+                tgt = _resolve_in_repo(spec)
+                if tgt is None:
+                    continue               # external npm package
+                stats["internal"] += 1
             if tgt is None:
                 continue
             stats["resolved"] += 1
