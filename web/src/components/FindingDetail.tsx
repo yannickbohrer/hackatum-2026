@@ -21,7 +21,7 @@ import { CodeBlock } from "@/components/ui/code-block"
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible"
 import { codeSpans, fmt, instabilityLabel, langOf } from "@/lib/format"
 import { cn } from "@/lib/utils"
-import type { Citation, Fact, Finding, RubricCheck, RubricCitation, RubricJudgment, Snippet, StructuralContext } from "@/types"
+import type { Citation, Fact, Finding, Report, RubricCheck, RubricCitation, RubricJudgment, Snippet, StructuralContext } from "@/types"
 
 /** "L45" for a single line, "L45–52" for a range. */
 const lines = (a: number, b: number) => (a === b ? `L${a}` : `L${a}–${b}`)
@@ -48,7 +48,13 @@ interface Props {
   judgedTop: number
   onSelectModule?: (name: string) => void
   onShowInGraph?: () => void
-  onRubricLoaded?: (findingId: string, filePath: string | null, rubric: RubricJudgment, snippets: Snippet[]) => void
+  onRubricLoaded?: (
+    findingId: string,
+    filePath: string | null,
+    rubric: RubricJudgment,
+    snippets: Snippet[],
+    receipt?: Report["receipt"],
+  ) => void
 }
 
 function findSnippetForRange(snippets: Snippet[], start: number, end: number): Snippet | undefined {
@@ -86,7 +92,10 @@ export function FindingDetail({
       })
       const data = await res.json().catch(() => null)
       if (!res.ok || !data?.rubric) throw new Error(data?.error || `HTTP ${res.status}`)
-      onRubricLoaded!(f.id, f.entity.file, data.rubric as RubricJudgment, (data.snippets ?? []) as Snippet[])
+      if (String(data.rubric.model ?? "").startsWith("stub")) {
+        setJudgeError("No LLM key is configured on the server, so this is still a placeholder judgment.")
+      }
+      onRubricLoaded!(f.id, f.entity.file, data.rubric as RubricJudgment, (data.snippets ?? []) as Snippet[], data.receipt)
     } catch (err) {
       setJudgeError(err instanceof Error ? err.message : String(err))
     } finally {
@@ -180,6 +189,18 @@ export function FindingDetail({
       </header>
 
       {/* Primary Section: Action + Failed Rubric Checks (passed checks collapsed) */}
+      {rubric && rubric.model?.startsWith("stub") && canEvaluate && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-amber-500/30 bg-amber-500/5 px-4 py-3 text-sm">
+          <div className="min-w-0">
+            <p className="text-foreground">Placeholder judgment: no LLM was configured when this was evaluated.</p>
+            {judgeError && <p className="mt-1 text-xs text-destructive">{judgeError}</p>}
+          </div>
+          <Button variant="outline" size="sm" onClick={runOnDemandJudge} disabled={judging} className="shrink-0">
+            {judging ? <Loader2 className="animate-spin" /> : <Sparkles />}
+            {judging ? "Evaluating…" : "Evaluate with LLM"}
+          </Button>
+        </div>
+      )}
       {rubric ? (
         <RubricSection
           rubric={rubric}

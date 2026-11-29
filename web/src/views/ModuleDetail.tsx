@@ -27,7 +27,13 @@ interface Props {
   onSelectModule: (name: string) => void
   onSelectFinding: (id: string) => void
   onShowInGraph: (module: string) => void
-  onRubricLoaded?: (findingId: string, filePath: string | null, rubric: RubricJudgment, snippets: Snippet[]) => void
+  onRubricLoaded?: (
+    findingId: string,
+    filePath: string | null,
+    rubric: RubricJudgment,
+    snippets: Snippet[],
+    receipt?: Report["receipt"],
+  ) => void
 }
 
 interface Conn {

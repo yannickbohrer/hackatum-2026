@@ -363,7 +363,13 @@ export default function App() {
 
   const updateConfig = (patch: Partial<UiConfig>) => setConfig((prev) => ({ ...prev, ...patch }))
 
-  const attachLazyRubric = (findingId: string, filePath: string | null, rubric: RubricJudgment, snippets: Snippet[]) => {
+  const attachLazyRubric = (
+    findingId: string,
+    filePath: string | null,
+    rubric: RubricJudgment,
+    snippets: Snippet[],
+    receipt?: Report["receipt"],
+  ) => {
     setReport((prev) => {
       if (!prev) return prev
       const patchList = (list?: Report["findings"]) =>
@@ -375,7 +381,12 @@ export default function App() {
       const nextDims = prev.dimension_rankings
         ? Object.fromEntries(Object.entries(prev.dimension_rankings).map(([k, v]) => [k, patchList(v)]))
         : prev.dimension_rankings
-      const next = { ...prev, findings: patchList(prev.findings) ?? prev.findings, dimension_rankings: nextDims }
+      const next = {
+        ...prev,
+        findings: patchList(prev.findings) ?? prev.findings,
+        dimension_rankings: nextDims,
+        ...(receipt ? { receipt: { ...prev.receipt, ...receipt } } : {}),
+      }
       if (lastReport.current) lastReport.current = { ...lastReport.current, report: next }
       return next
     })

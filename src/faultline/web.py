@@ -172,6 +172,54 @@ def _run_analysis(payload: dict, site_dir: Path) -> tuple[dict, str | None]:
     return {"ok": True, "id": f"{repo_name}@{snap['sha'][:10]}", "report": rep, "note": note}, note
 
 
+def _citations(receipt: dict) -> tuple[int, int]:
+    """(verified, total) from the receipt's "v/t" string."""
+    try:
+        v, t = str(receipt.get("citations_verified") or "0/0").split("/")
+        return int(v), int(t)
+    except ValueError:
+        return 0, 0
+
+
+def add_judgment_to_receipt(rep: dict, meta: dict, stats: llm.Stats) -> dict:
+    """Count one on-demand judgment into rep["receipt"] (in place): backend and models, calls, cost, citations,
+    retries and drops add up; `judged` is the number of distinct files that now carry a rubric."""
+    r = rep.setdefault("receipt", {})
+    models = set()
+    files = set()
+    for lst in (rep.get("findings") or [], *(rep.get("dimension_rankings") or {}).values()):
+        for f in lst or []:
+            if f.get("rubric"):
+                models.add(f["rubric"].get("model") or "")
+                files.add((f.get("entity") or {}).get("file") or f.get("id"))
+    models.discard("")
+    v0, t0 = _citations(r)
+    verified = v0 + meta.get("verified_citations", 0)
+    total = t0 + meta.get("verified_citations", 0) + meta.get("stripped_citations", 0)
+    add = lambda k, n: r.__setitem__(k, (r.get(k) or 0) + n)
+    r["llm_backend"] = llm.backend()
+    r["model"] = ", ".join(sorted(models)) or llm.model_id()
+    add("llm_calls", stats.calls)
+    add("calls", stats.calls)
+    add("cache_hits", stats.cache_hits)
+    r["cost_eur"] = round((r.get("cost_eur") or 0.0) + stats.cost_usd * llm.USD_TO_EUR, 4)
+    r["verified_citations"] = verified
+    r["citations_verified"] = f"{verified}/{total}"
+    add("retries", meta.get("retries", 0))
+    add("downgraded_to_abstain", meta.get("downgraded_to_abstain", 0))
+    add("abstained", meta.get("downgraded_to_abstain", 0))
+    add("dropped", meta.get("dropped_refactor", 0))
+    add("dropped_refactors", meta.get("dropped_refactor", 0))
+    add("verified_refactors", meta.get("verified_refactor", 0))
+    r["judged"] = len(files)
+    return r
+
+
+def needs_rejudge(rubric: dict) -> bool:
+    """A placeholder judgment (stub backend, no key at the time) is not kept once a real backend is configured."""
+    return str(rubric.get("model", "")).startswith("stub") and llm.backend() != "stub"
+
+
 def _judge_finding_on_demand(payload: dict, site_dir: Path) -> dict:
     """Lazily evaluate a single unjudged file-level finding on click (ADR 0017, cached in ~/.cache/faultline/llm)."""
     repo_name = str(payload.get("repo") or "").strip()
@@ -198,6 +246,8 @@ def _judge_finding_on_demand(payload: dict, site_dir: Path) -> dict:
     if target_finding is None:
         raise KeyError(f"Finding {finding_id} not found")
     existing_rubric = target_finding.get("rubric")
+    if existing_rubric and needs_rejudge(existing_rubric):
+        existing_rubric = None
     if existing_rubric:
         if not existing_rubric.get("recommended_action"):
             # Reports written before the deterministic action existed: derive it from the stored checks.
@@ -224,7 +274,7 @@ def _judge_finding_on_demand(payload: dict, site_dir: Path) -> dict:
         raise ValueError("Could not build an AST code slice for this finding")
 
     stats = llm.Stats()
-    entry, _meta = explain.judge_candidate(cand, repo_name, sha, stats)
+    entry, meta = explain.judge_candidate(cand, repo_name, sha, stats)
     rubric_obj = {
         "severity": entry["severity"],
         "justified_hub": entry["justified_hub"],
@@ -247,6 +297,7 @@ def _judge_finding_on_demand(payload: dict, site_dir: Path) -> dict:
                 if snips:
                     f["snippets"] = snips
 
+    receipt = add_judgment_to_receipt(rep, meta, stats)
     jsonio.write(rpath, rep)
     site_rep = site_dir / "report.json"
     if site_rep.is_file():
@@ -256,7 +307,7 @@ def _judge_finding_on_demand(payload: dict, site_dir: Path) -> dict:
                 shutil.copyfile(rpath, site_rep)
         except Exception:
             pass
-    return {"ok": True, "rubric": rubric_obj, "snippets": snips, "cached": stats.cache_hits > 0}
+    return {"ok": True, "rubric": rubric_obj, "snippets": snips, "cached": stats.cache_hits > 0, "receipt": receipt}
 
 
 # ---- timelines (ADR 0020) ------------------------------------------------------------------------------------
