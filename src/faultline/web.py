@@ -468,6 +468,13 @@ def _make_handler(site_dir: Path):
             self.end_headers()
             self.wfile.write(body)
 
+        def do_OPTIONS(self):
+            """Reverse-proxy health checks (HAProxy's plain `option httpchk` sends OPTIONS /)."""
+            self.send_response(204)
+            self.send_header("Allow", "GET, HEAD, PUT, POST, DELETE, OPTIONS")
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+
         def do_GET(self):
             parsed = urllib.parse.urlparse(self.path)
             if parsed.path == "/api/runs":
