@@ -75,9 +75,12 @@ def cmd_report(a):
 def cmd_web(a):
     from .web import build_site
 
+    if not a.repo:
+        build_site(None, serve=a.serve, port=a.port, host=a.host)
+        return
     name = repos.resolve_name(a.repo)
     snap = repos.snapshot(a.repo, a.snapshot)
-    build_site(out_dir(name, snap["sha"]), serve=a.serve, port=a.port)
+    build_site(out_dir(name, snap["sha"]), serve=a.serve, port=a.port, host=a.host)
 
 
 def cmd_timeline(a):
@@ -134,12 +137,14 @@ def main(argv=None):
                                ("web", cmd_web, "static page reading report.json"),
                                ("units", cmd_units, "artifacts / runtime-role candidates / variants (text)")):
         s = sub.add_parser(name, help=helptext)
-        s.add_argument("repo"); s.add_argument("--snapshot", default="S1")
+        s.add_argument("repo", nargs="?" if name == "web" else None); s.add_argument("--snapshot", default="S1")
         if name == "explain":
             s.add_argument("--top", type=int, default=None,
                            help="files to judge via LLM (0 = all ranked files; default $FAULTLINE_EXPLAIN_TOP or 12)")
         if name == "web":
             s.add_argument("--serve", action="store_true"); s.add_argument("--port", type=int, default=8724)
+            s.add_argument("--host", default="127.0.0.1",
+                           help="address to listen on (0.0.0.0 behind a reverse proxy; the API has no login)")
         if name == "units":
             s.add_argument("--view", choices=["artifacts", "roles", "variants", "all"], default="all")
         s.set_defaults(fn=fn)

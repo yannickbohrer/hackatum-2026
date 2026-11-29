@@ -1,0 +1,27 @@
+[Unit]
+Description=Faultline web page and API
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=faultline
+Group=faultline
+WorkingDirectory=/opt/faultline
+# LLM_API_KEY / GEMINI_API_KEY live here (mode 600, never in the repo)
+EnvironmentFile=-/etc/faultline/env
+Environment=FAULTLINE_CACHE=/var/lib/faultline/cache
+Environment=HOME=/var/lib/faultline
+# Behind HAProxy: listen on all interfaces; restrict 8724 to the proxy with the container firewall.
+ExecStart=/opt/faultline/.venv/bin/faultline web --serve --host 0.0.0.0 --port 8724
+Restart=on-failure
+RestartSec=5
+
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+ProtectHome=true
+ReadWritePaths=/opt/faultline /var/lib/faultline
+
+[Install]
+WantedBy=multi-user.target
