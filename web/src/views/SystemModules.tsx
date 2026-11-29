@@ -1,11 +1,10 @@
-import { useMemo, useState } from "react"
-import { ArrowRight, Search } from "lucide-react"
+import { Fragment, useMemo, useState } from "react"
+import { ArrowDown, ArrowRight, ArrowUp, ArrowUpDown, Search } from "lucide-react"
 
 import { DimensionSelect } from "@/components/DimensionSelect"
 import { InfoTip } from "@/components/InfoTip"
 import { Card } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
-import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { getFindingsForDimension } from "@/lib/config"
 import { fmt, instabilityLabel } from "@/lib/format"
@@ -20,10 +19,25 @@ interface Props {
 }
 
 type SortKey = "findings" | "loc" | "fan_in" | "fan_out" | "exposure" | "instability" | "name"
+type SortDir = "asc" | "desc"
+
+/** First click on a column: names A→Z, numbers largest first. */
+const DEFAULT_DIR: Record<SortKey, SortDir> = {
+  findings: "desc", loc: "desc", fan_in: "desc", fan_out: "desc", exposure: "desc", instability: "desc", name: "asc",
+}
 
 export function SystemModules({ report, config, onConfigChange, onSelectModule }: Props) {
   const [query, setQuery] = useState("")
   const [sortBy, setSortBy] = useState<SortKey>("findings")
+  const [sortDir, setSortDir] = useState<SortDir>("desc")
+
+  const sortOn = (key: SortKey) => {
+    if (key === sortBy) setSortDir((d) => (d === "asc" ? "desc" : "asc"))
+    else {
+      setSortBy(key)
+      setSortDir(DEFAULT_DIR[key])
+    }
+  }
 
   const dimFindings = useMemo(
     () => getFindingsForDimension(report, config.activeDimension),
@@ -48,38 +62,55 @@ export function SystemModules({ report, config, onConfigChange, onSelectModule }
         return `${m.name} ${role}`.toLowerCase().includes(needle)
       })
       .sort((a, b) => {
-        switch (sortBy) {
-          case "findings":
-            return (findingCounts.get(b.name) ?? 0) - (findingCounts.get(a.name) ?? 0) || b.loc - a.loc
-          case "loc":
-            return b.loc - a.loc
-          case "fan_in":
-            return b.fan_in_modules - a.fan_in_modules || b.loc - a.loc
-          case "fan_out":
-            return b.fan_out_modules - a.fan_out_modules || b.loc - a.loc
-          case "exposure":
-            return b.exposure - a.exposure || b.loc - a.loc
-          case "instability":
-            return (b.instability ?? 0) - (a.instability ?? 0) || a.name.localeCompare(b.name)
-          case "name":
-            return a.name.localeCompare(b.name)
-        }
+        // ascending order of the chosen column, flipped for descending; ties always by name A→Z
+        const asc = (() => {
+          switch (sortBy) {
+            case "findings":
+              return (findingCounts.get(a.name) ?? 0) - (findingCounts.get(b.name) ?? 0)
+            case "loc":
+              return a.loc - b.loc
+            case "fan_in":
+              return a.fan_in_modules - b.fan_in_modules
+            case "fan_out":
+              return a.fan_out_modules - b.fan_out_modules
+            case "exposure":
+              return a.exposure - b.exposure
+            case "instability":
+              return (a.instability ?? 0) - (b.instability ?? 0)
+            case "name":
+              return a.name.localeCompare(b.name)
+          }
+        })()
+        return (sortDir === "asc" ? asc : -asc) || a.name.localeCompare(b.name)
       })
-  }, [report.modules, report.module_roles, query, sortBy, config.cycleOnly, findingCounts])
+  }, [report.modules, report.module_roles, query, sortBy, sortDir, config.cycleOnly, findingCounts])
+
+  const ariaSort = (key: SortKey) =>
+    sortBy === key ? (sortDir === "asc" ? "ascending" : "descending") : undefined
+  const SortButton = ({ k, label, align = "right" }: { k: SortKey; label: string; align?: "left" | "right" }) => {
+    const active = sortBy === k
+    const Icon = !active ? ArrowUpDown : sortDir === "asc" ? ArrowUp : ArrowDown
+    return (
+      <button
+        type="button"
+        onClick={() => sortOn(k)}
+        title={`Sort by ${label}`}
+        className={cn(
+          "inline-flex items-center gap-1 rounded-sm transition-colors hover:text-foreground",
+          align === "right" && "flex-row-reverse",
+          active && "font-semibold text-foreground",
+        )}
+      >
+        <Icon className={cn("size-3", !active && "opacity-40")} />
+        {label}
+      </button>
+    )
+  }
 
   const num = "px-3 text-right font-mono text-xs"
   const inCycle = report.modules.filter((m) => m.in_largest_scc).length
   /** Tag the minority: when most modules share the cycle, mark the ones outside it. */
   const markInside = inCycle <= report.modules.length / 2
-  const sorts: [SortKey, string][] = [
-    ["findings", "dimension findings"],
-    ["loc", "LOC"],
-    ["fan_in", "fan-in"],
-    ["fan_out", "fan-out"],
-    ["exposure", "exposure"],
-    ["instability", "instability (I)"],
-    ["name", "name"],
-  ]
 
   return (
     <div className="flex flex-col gap-5">
@@ -110,13 +141,6 @@ export function SystemModules({ report, config, onConfigChange, onSelectModule }
               className="pl-8"
             />
           </div>
-          <NativeSelect value={sortBy} onChange={(e) => setSortBy(e.target.value as SortKey)} aria-label="Sort modules">
-            {sorts.map(([k, label]) => (
-              <NativeSelectOption key={k} value={k}>
-                Sort by {label}
-              </NativeSelectOption>
-            ))}
-          </NativeSelect>
         </div>
       </div>
 
@@ -124,28 +148,45 @@ export function SystemModules({ report, config, onConfigChange, onSelectModule }
         <Table>
           <TableHeader>
             <TableRow className="text-xs hover:bg-transparent [&>th]:text-muted-foreground">
-              <TableHead className="px-4">Module</TableHead>
-              <TableHead className="px-3 text-right">
-                <span className="inline-flex items-center justify-end gap-1">
-                  Instability
-                  <InfoTip title="Instability (I)">
-                    Robert C. Martin&apos;s I = outgoing / (incoming + outgoing), from 0.00 (Stable foundation depended on by many) to 1.00 (Volatile leaf). Stable modules depending on volatile ones violate the Stable Dependencies Principle (SDP).
-                  </InfoTip>
+              <TableHead className="px-4" aria-sort={ariaSort("name")}>
+                <SortButton k="name" label="Module" align="left" />
+              </TableHead>
+              <TableHead className="px-3 text-right" aria-sort={ariaSort("instability")}>
+                <SortButton k="instability" label="Instability" />
+              </TableHead>
+              <TableHead className="px-3 text-right" aria-sort={ariaSort("loc")}>
+                <SortButton k="loc" label="LOC" />
+              </TableHead>
+              <TableHead className="px-3 text-right" aria-sort={ariaSort("fan_in") ?? ariaSort("fan_out")}>
+                <span className="inline-flex items-center justify-end gap-1.5">
+                  <SortButton k="fan_in" label="In" />
+                  <span aria-hidden>/</span>
+                  <SortButton k="fan_out" label="out" />
                 </span>
               </TableHead>
-              <TableHead className="px-3 text-right">LOC</TableHead>
-              <TableHead className="px-3 text-right">In / out</TableHead>
-              <TableHead className="px-3 text-right">
-                <span className="inline-flex items-center justify-end gap-1">
-                  Exposure
-                  <InfoTip title="Exposure">
-                    Share of this module&apos;s classes or files that other modules import directly.
-                  </InfoTip>
-                </span>
+              <TableHead className="px-3 text-right" aria-sort={ariaSort("exposure")}>
+                <SortButton k="exposure" label="Exposure" />
               </TableHead>
-              <TableHead className="px-3 text-right">Findings</TableHead>
-              <TableHead className="w-8 px-3">
-                <span className="sr-only">Open</span>
+              <TableHead className="px-3 text-right" aria-sort={ariaSort("findings")}>
+                <SortButton k="findings" label="Findings" />
+              </TableHead>
+              <TableHead className="w-8 px-3 text-right">
+                <InfoTip title="Table columns" align="end">
+                  <dl className="grid grid-cols-[auto_1fr] gap-x-2 gap-y-1">
+                    {[
+                      ["Instability", "out ÷ (in + out). 0 = stable, 1 = volatile"],
+                      ["LOC", "lines of code"],
+                      ["In / out", "modules importing it / it imports"],
+                      ["Exposure", "% of its classes used by other modules"],
+                      ["Findings", "for the selected filter"],
+                    ].map(([k, v]) => (
+                      <Fragment key={k}>
+                        <dt className="font-medium text-foreground">{k}</dt>
+                        <dd>{v}</dd>
+                      </Fragment>
+                    ))}
+                  </dl>
+                </InfoTip>
               </TableHead>
             </TableRow>
           </TableHeader>
