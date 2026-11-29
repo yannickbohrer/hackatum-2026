@@ -23,6 +23,7 @@ import {
   BadgeCheck,
   CheckCircle2,
   ChevronRight,
+  CircleDot,
   Info,
   Layers,
   RotateCcw,
@@ -34,6 +35,7 @@ import {
 import { DimensionSelect } from "@/components/DimensionSelect"
 import { InfoTip } from "@/components/InfoTip"
 import { SubHeading } from "@/components/layout"
+import { CycleRing } from "@/components/CycleRing"
 import { Segmented } from "@/components/Segmented"
 import { StatStrip, type Stat } from "@/components/StatStrip"
 import { TimelineBar, type DiffMode } from "@/components/TimelineBar"
@@ -367,6 +369,7 @@ function GraphViewInner({
   // null = top-level Artifacts view; string = drilled into that artifact ID; "__all__" = all components flat
   const [selectedArtifactId, setSelectedArtifactId] = useState<string | null>(() => (hasArtifacts ? null : "__all__"))
   const [layoutDirection, setLayoutDirection] = useState<LayoutDirection>("DOWN")
+  const [ringView, setRingView] = useState(false)
   const [diffMode, setDiffMode] = useState<DiffMode>("B")
   const [hover, setHover] = useState<string | null>(null)
   const [hoverEdgeId, setHoverEdgeId] = useState<string | null>(null)
@@ -1067,12 +1070,15 @@ function GraphViewInner({
                 <div className="inline-flex h-7 items-center rounded-md border border-border bg-muted/40 p-0.5 text-xs">
                   <button
                     type="button"
-                    onClick={() => setLayoutDirection("DOWN")}
+                    onClick={() => {
+                      setRingView(false)
+                      setLayoutDirection("DOWN")
+                    }}
                     title="Top-down layered layout"
-                    aria-pressed={layoutDirection === "DOWN"}
+                    aria-pressed={!ringView && layoutDirection === "DOWN"}
                     className={cn(
                       "inline-flex h-6 items-center gap-1 rounded-sm px-2 transition-colors",
-                      layoutDirection === "DOWN"
+                      !ringView && layoutDirection === "DOWN"
                         ? "bg-background font-medium text-foreground shadow-2xs"
                         : "text-muted-foreground hover:text-foreground",
                     )}
@@ -1082,18 +1088,36 @@ function GraphViewInner({
                   </button>
                   <button
                     type="button"
-                    onClick={() => setLayoutDirection("RIGHT")}
+                    onClick={() => {
+                      setRingView(false)
+                      setLayoutDirection("RIGHT")
+                    }}
                     title="Left-to-right layered layout"
-                    aria-pressed={layoutDirection === "RIGHT"}
+                    aria-pressed={!ringView && layoutDirection === "RIGHT"}
                     className={cn(
                       "inline-flex h-6 items-center gap-1 rounded-sm px-2 transition-colors",
-                      layoutDirection === "RIGHT"
+                      !ringView && layoutDirection === "RIGHT"
                         ? "bg-background font-medium text-foreground shadow-2xs"
                         : "text-muted-foreground hover:text-foreground",
                     )}
                   >
                     <ArrowRight className="size-3" />
                     <span className="hidden sm:inline">Left-right</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setRingView(true)}
+                    title="Dependency cycle as a ring"
+                    aria-pressed={ringView}
+                    className={cn(
+                      "inline-flex h-6 items-center gap-1 rounded-sm px-2 transition-colors",
+                      ringView
+                        ? "bg-background font-medium text-foreground shadow-2xs"
+                        : "text-muted-foreground hover:text-foreground",
+                    )}
+                  >
+                    <CircleDot className="size-3" />
+                    <span className="hidden sm:inline">Cycle ring</span>
                   </button>
                 </div>
               )}
@@ -1181,7 +1205,15 @@ function GraphViewInner({
 
           {/* React Flow Canvas (Level 1: Artifacts -> Level 2: Components) */}
           <div id="module-graph" className="h-[540px] w-full overflow-hidden rounded-xl border border-border bg-card">
-            {!isArtifactLevel && filteredModules.length === 0 ? (
+            {!isArtifactLevel && ringView ? (
+              <CycleRing
+                report={report}
+                artifactId={selectedArtifactId === "__all__" ? null : selectedArtifactId}
+                edgeLimit={config.edgeLimit}
+                minEdgeWeight={config.minEdgeWeight}
+                onSelectModule={onSelectModule}
+              />
+            ) : !isArtifactLevel && filteredModules.length === 0 ? (
               <div className="flex h-full flex-col items-center justify-center gap-2 text-sm text-muted-foreground">
                 No components match the active filters.
                 <Button variant="outline" size="sm" onClick={resetGraphFilters}>
