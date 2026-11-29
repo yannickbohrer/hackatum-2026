@@ -7,13 +7,13 @@ from collections import Counter, defaultdict
 from pathlib import Path
 
 from . import (components, deploy, discover, features, facts_extra, frameworks, gitlog, graphalgo, model, model_ruby,
-               rules, ts_cohesion, units)
+               ts_cohesion, units)
 
-SCHEMA = "faultline.analysis/3"   # /3: facts only, no findings/percentiles/scores (ADR 0009)
+SCHEMA = "faultline.analysis/4"   # /3: facts only (ADR 0009); /4: no boundary breaks, rules or campaigns (ADR 0019)
 
 FACT_DIMENSION = {
-    "fan_in_modules": "coupling", "fan_out_modules": "coupling", "boundary_breaks_in": "coupling",
-    "boundary_breaks_out": "coupling", "back_edge_imports": "coupling", "exposure": "coupling",
+    "fan_in_modules": "coupling", "fan_out_modules": "coupling",
+    "back_edge_imports": "coupling", "exposure": "coupling",
     "back_edge_weight": "coupling", "churn": "change_risk", "complexity": "change_risk",
 }
 
@@ -37,8 +37,6 @@ def analyze_snapshot(cfg: dict, weights: dict, worktree: Path, git_dir: Path, sh
     shared = components.shared_kinds(m, worktree)
     comp_view = components.build(cfg, m, unit_view, worktree, shared=shared)   # system components per artifact
     ts_files, tedges = m["ts_files"], m["ts_edges"]
-    allowed = set(cfg.get("rules", {}).get("allowed", []))
-    rule = rules.compile(cfg)   # repo architecture rule (ADR 0018): which cross-module import is a break
     github = cfg.get("github")
 
     # ---- module graph (Java) ----------------------------------------------------
@@ -60,17 +58,9 @@ def analyze_snapshot(cfg: dict, weights: dict, worktree: Path, git_dir: Path, sh
     mod_partition = {cid: c["module"] for cid, c in classes.items()}
     mod_q = graphalgo.newman_modularity([(a, b, 1) for (a, b) in sorted(cedges)], mod_partition)
 
-    # boundary breaks: cross-module imports the repo rule forbids (Artemis: outside <target>.api/.domain/.dto)
-    cross, breaks = [], []
-    for (a, b) in sorted(cedges):
-        ma, mb = classes[a]["module"], classes[b]["module"]
-        if ma == mb or ma == model.ROOT_MODULE:
-            continue
-        cross.append((a, b))
-        if rule.violates(classes[a], classes[b]):
-            breaks.append((a, b))
-    break_set = set(breaks)
-    breaks_by_medge = Counter((classes[a]["module"], classes[b]["module"]) for a, b in breaks)
+    # cross-module imports (the application shell in the root package is exempt)
+    cross = [(a, b) for (a, b) in sorted(cedges)
+             if classes[a]["module"] != classes[b]["module"] and classes[a]["module"] != model.ROOT_MODULE]
 
     # ---- churn & co-change ------------------------------------------------------
     since, until = gitlog.window(committed_at, cfg.get("window_days", 365))
@@ -98,19 +88,16 @@ def analyze_snapshot(cfg: dict, weights: dict, worktree: Path, git_dir: Path, sh
     fx["co_change"] = gitlog.co_change(commits, file_to_mod, static_pairs)
 
     # ---- per-entity raw facts -----------------------------------------------------
-    def entity_facts(ents: dict, edges: dict, with_rules: bool) -> dict[str, dict]:
+    def entity_facts(ents: dict, edges: dict, with_back: bool) -> dict[str, dict]:
         fin_mods, fout_mods = defaultdict(set), defaultdict(set)
-        bin_, bout, back_imp = defaultdict(list), defaultdict(list), defaultdict(list)
+        back_imp = defaultdict(list)
         for (a, b), line in sorted(edges.items()):
             ma, mb = ents[a]["module"], ents[b]["module"]
             if ma == mb:
                 continue
             fin_mods[b].add(ma)
             fout_mods[a].add(mb)
-            if with_rules and (a, b) in break_set:
-                bin_[b].append((a, line))
-                bout[a].append((b, line))
-            if with_rules and (ma, mb) in back_set:
+            if with_back and (ma, mb) in back_set:
                 back_imp[a].append((b, line))
         out = {}
         for eid in sorted(ents):
@@ -123,11 +110,9 @@ def analyze_snapshot(cfg: dict, weights: dict, worktree: Path, git_dir: Path, sh
                 "churn": r4(math.log1p(ch["weighted"])) if ch else 0.0,
                 "complexity": e["ccn_total"],
                 "_in_mods": sorted(fin_mods[eid]), "_out_mods": sorted(fout_mods[eid]),
-                "_churn": ch, "_bin": bin_[eid], "_bout": bout[eid], "_back": back_imp[eid],
+                "_churn": ch, "_back": back_imp[eid],
             }
-            if with_rules:
-                out[eid]["boundary_breaks_in"] = len(bin_[eid])
-                out[eid]["boundary_breaks_out"] = len(bout[eid])
+            if with_back:
                 out[eid]["back_edge_imports"] = len(back_imp[eid])
         return out
 
@@ -148,33 +133,19 @@ def analyze_snapshot(cfg: dict, weights: dict, worktree: Path, git_dir: Path, sh
             "fan_in_modules": sum(1 for (a, b) in mweights if b == mname),
             "fan_out_modules": sum(1 for (a, b) in mweights if a == mname),
             "exposure": r4(sum(1 for c in members if c in referenced) / len(members)) if members else 0.0,
-            "boundary_breaks_in": sum(n for (a, b), n in breaks_by_medge.items() if b == mname),
             "back_edge_weight": sum(w for (a, b), w in mweights.items() if a == mname and (a, b) in back_set),
         }
     raw["module"] = mraw
 
     # ---- entities: raw facts + evidence per entity (no percentiles, no ranking; ADR 0009) ----------
-    def ev(items, ents, limit=5):
-        return [{"entity": t, "file": ents[t]["file"] if t in ents else None,
-                 "line": line} for t, line in items[:limit]]
-
     def fact_evidence(pop, eid, k, facts):
         if pop == "module":
             mname = eid[2:]
-            if k == "boundary_breaks_in":
-                top = Counter(b for (a, b) in breaks if classes[b]["module"] == mname).most_common()
-                top.sort(key=lambda t: (-t[1], t[0]))
-                return [{"entity": t, "file": classes[t]["file"], "count": n} for t, n in top[:5]]
             if k == "back_edge_weight":
                 return [{"edge": [a, b], "weight": w} for (a, b), w in sorted(mweights.items())
                         if a == mname and (a, b) in back_set]
             return []
         ents = classes if pop == "class" else ts_files
-        if k == "boundary_breaks_in":
-            return ev([(a, line) for a, line in facts["_bin"]], ents) + [
-                {"note": f"evidence lines are in the importing files; {len(facts['_bin'])} total"}]
-        if k == "boundary_breaks_out":
-            return [{"entity": t, "file": ents[eid]["file"], "line": line} for t, line in facts["_bout"][:8]]
         if k == "back_edge_imports":
             return [{"entity": t, "file": ents[eid]["file"], "line": line,
                      "edge": [ents[eid]["module"], ents[t]["module"]]} for t, line in facts["_back"][:8]]
@@ -198,7 +169,7 @@ def analyze_snapshot(cfg: dict, weights: dict, worktree: Path, git_dir: Path, sh
             return sorted({mname} | {b for (a, b) in back_set if a == mname})
         ents = classes if pop == "class" else ts_files
         own = ents[eid]["module"]
-        return sorted({own} | {ents[t]["module"] for t, _ in facts.get("_bout", []) + facts.get("_back", [])})
+        return sorted({own} | {ents[t]["module"] for t, _ in facts.get("_back", [])})
 
     entities = {}
     for pop in sorted(raw):
@@ -220,26 +191,6 @@ def analyze_snapshot(cfg: dict, weights: dict, worktree: Path, git_dir: Path, sh
             rec["modules"] = involved_modules(pop, eid, facts)
             entities[eid] = rec
 
-    # ---- campaigns: boundary breaks rolled up by target module ---------------------
-    campaigns = []
-    by_target = defaultdict(list)
-    for a, b in breaks:
-        by_target[classes[b]["module"]].append((a, b))
-    for mname, items in by_target.items():
-        src_mods = Counter(classes[a]["module"] for a, _ in items)
-        tgt_cls = Counter(b for _, b in items)
-        sub = Counter(classes[b]["subpackage"] or "(module root)" for _, b in items)
-        campaigns.append({
-            "id": f"camp:{rule.campaign[0]}:{mname}", "target_module": mname,
-            "title": rule.campaign[1].format(target=mname),
-            "violations": len(items), "enforced": mname in m["enforced"],
-            "source_modules": len(src_mods),
-            "top_sources": [[k, v] for k, v in sorted(src_mods.items(), key=lambda t: (-t[1], t[0]))[:5]],
-            "top_targets": [[k, v] for k, v in sorted(tgt_cls.items(), key=lambda t: (-t[1], t[0]))[:5]],
-            "target_subpackages": [[k, v] for k, v in sorted(sub.items(), key=lambda t: (-t[1], t[0]))[:5]],
-        })
-    campaigns.sort(key=lambda c: (-c["violations"], c["id"]))
-
     # ---- modules, edges, DSM ------------------------------------------------------
     mod_loc = Counter()
     for c in classes.values():
@@ -249,7 +200,6 @@ def analyze_snapshot(cfg: dict, weights: dict, worktree: Path, git_dir: Path, sh
         "classes": len(mod_classes[mn]), "loc": mod_loc[mn],
         "exposure": mraw[f"m:{mn}"]["exposure"], "fan_in_modules": mraw[f"m:{mn}"]["fan_in_modules"],
         "fan_out_modules": mraw[f"m:{mn}"]["fan_out_modules"],
-        "boundary_breaks_in": mraw[f"m:{mn}"]["boundary_breaks_in"],
         "has_rule_test": mn in m["enforced"], "in_largest_scc": bool(sccs) and mn in sccs[0],
         "packages": sorted({c["subpackage"] for c in (classes[x] for x in mod_classes[mn]) if c["subpackage"]}),
         "top_classes": [classes[c]["name"] for c in sorted(
@@ -261,19 +211,16 @@ def analyze_snapshot(cfg: dict, weights: dict, worktree: Path, git_dir: Path, sh
     edges_out = []
     for (a, b), w in sorted(mweights.items()):
         is_back = (a, b) in back_set
-        brks = breaks_by_medge.get((a, b), 0)
         is_sdp = instab[a] < instab[b]
         if is_sdp:
             sdp_violations += 1
         flags = []
         if is_back:
             flags.append("cycle_edge")
-        if brks > 0:
-            flags.append("layer_violation")
         if is_sdp:
             flags.append("sdp_violation")
-        edges_out.append([f"m:{a}", f"m:{b}", w, {"back_edge": is_back, "breaks": brks,
-                                                  "sdp_violation": is_sdp, "flags": flags}])
+        edges_out.append([f"m:{a}", f"m:{b}", w, {"back_edge": is_back, "sdp_violation": is_sdp,
+                                                  "flags": flags}])
 
     files_parsed = m["files_parsed"]
     ji, ti = m["java_imports"], m["ts_imports"]
@@ -297,7 +244,7 @@ def analyze_snapshot(cfg: dict, weights: dict, worktree: Path, git_dir: Path, sh
             "ts_files": len(ts_files), "ts_loc": sum(f["loc"] for f in ts_files.values()),
             "class_edges": len(cedges), "ts_edges": len(tedges), "modules": len(mods),
             "module_edges": len(mweights), "largest_scc": len(sccs[0]) if sccs else 0,
-            "cross_module_imports": len(cross), "boundary_breaks": len(breaks), "back_edges": len(back),
+            "cross_module_imports": len(cross), "back_edges": len(back),
             "sdp_violations": sdp_violations, "propagation_cost": prop_cost, "modularity_q": mod_q,
             "entities": len(entities),
             **({"php_classes": sum(1 for c in classes.values() if c["lang"] == "php"),
@@ -316,14 +263,12 @@ def analyze_snapshot(cfg: dict, weights: dict, worktree: Path, git_dir: Path, sh
         "features": feats,
         "lens": lens,
         "facts_extra": fx,
-        "rules": {"source": cfg.get("rules", {}).get("kind"), "allowed": sorted(allowed), "enforced": m["enforced"],
-                  "rule": rule.describe()},
+        "rules": {"enforced": m["enforced"]},
         "modules": modules_out,
         "module_edges": edges_out,
         "sccs": [s for s in sccs if len(s) > 1],
         "feedback_arc_set": [[f"m:{a}", f"m:{b}", mweights[(a, b)]] for a, b in back],
         "dsm": {"order": [f"m:{x}" for x in dsm_order]},
-        "campaigns": campaigns,
         "fact_dimensions": FACT_DIMENSION,
         "entities": entities,
     }

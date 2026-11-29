@@ -19,11 +19,11 @@ interface Props {
   onSelectModule: (name: string) => void
 }
 
-type SortKey = "findings" | "breaks" | "loc" | "fan_in" | "fan_out" | "exposure" | "instability" | "name"
+type SortKey = "findings" | "loc" | "fan_in" | "fan_out" | "exposure" | "instability" | "name"
 
 export function SystemModules({ report, config, onConfigChange, onSelectModule }: Props) {
   const [query, setQuery] = useState("")
-  const [sortBy, setSortBy] = useState<SortKey>("breaks")
+  const [sortBy, setSortBy] = useState<SortKey>("findings")
 
   const dimFindings = useMemo(
     () => getFindingsForDimension(report, config.activeDimension),
@@ -51,8 +51,6 @@ export function SystemModules({ report, config, onConfigChange, onSelectModule }
         switch (sortBy) {
           case "findings":
             return (findingCounts.get(b.name) ?? 0) - (findingCounts.get(a.name) ?? 0) || b.loc - a.loc
-          case "breaks":
-            return b.boundary_breaks_in - a.boundary_breaks_in || b.loc - a.loc
           case "loc":
             return b.loc - a.loc
           case "fan_in":
@@ -75,7 +73,6 @@ export function SystemModules({ report, config, onConfigChange, onSelectModule }
   const markInside = inCycle <= report.modules.length / 2
   const sorts: [SortKey, string][] = [
     ["findings", "dimension findings"],
-    ["breaks", "breaks"],
     ["loc", "LOC"],
     ["fan_in", "fan-in"],
     ["fan_out", "fan-out"],
@@ -146,14 +143,6 @@ export function SystemModules({ report, config, onConfigChange, onSelectModule }
                   </InfoTip>
                 </span>
               </TableHead>
-              <TableHead className="px-3 text-right">
-                <span className="inline-flex items-center justify-end gap-1">
-                  Breaks in
-                  <InfoTip title="Boundary breaks">
-                    Imports from other modules that bypass this module&apos;s public api, domain, or dto packages.
-                  </InfoTip>
-                </span>
-              </TableHead>
               <TableHead className="px-3 text-right">Findings</TableHead>
               <TableHead className="w-8 px-3">
                 <span className="sr-only">Open</span>
@@ -208,14 +197,6 @@ export function SystemModules({ report, config, onConfigChange, onSelectModule }
                     {m.fan_in_modules} / {m.fan_out_modules}
                   </TableCell>
                   <TableCell className={num}>{Math.round(m.exposure * 100)}%</TableCell>
-                  <TableCell
-                    className={cn(
-                      num,
-                      m.boundary_breaks_in > 0 && "font-medium text-amber-700 dark:text-amber-300",
-                    )}
-                  >
-                    {fmt(m.boundary_breaks_in)}
-                  </TableCell>
                   <TableCell
                     className={cn(
                       num,

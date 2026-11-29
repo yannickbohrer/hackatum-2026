@@ -18,7 +18,7 @@ from pathlib import Path
 
 from . import jsonio, llm, report
 
-RUBRIC_VERSION = "rubric/2"
+RUBRIC_VERSION = "rubric/3"
 DEFAULT_TOP_N = 12
 
 
@@ -31,7 +31,7 @@ def default_top_n() -> int:
         return DEFAULT_TOP_N
 
 
-SUMMARY_VERSION = "summary/1"
+SUMMARY_VERSION = "summary/2"
 
 TACTICS = [
     "extract_api_facade",
@@ -181,9 +181,9 @@ STRICT RULES:
 3. Every check with verdict "true" MUST include at least one citation `{{"file": "{file_path}", "start_line": <int>, "end_line": <int>}}` whose `[start_line, end_line]` falls strictly inside one of the `allowed_ranges` shown below. Never cite omitted lines or other files.
 4. If the slice does not show enough code to decide a check confidently, set its verdict to "abstain".
 5. Keep reasoning concise (1-2 sentences) and grounded ONLY in the Structural Context Card and the shown lines.
-6. `rank_rationale`: 1-2 grounded sentences explaining WHY this file sits at deterministic Rank #{stage5_rank}, explicitly linking its deterministic metric facts (churn, complexity, fan-in/fan-out, boundary breaks, or SCC membership) with the checks that evaluated to "true". Use ONLY exact numbers from STRUCTURAL_CONTEXT_CARD / `allowed_ranges` and ONLY backticked identifiers that appear verbatim in CODE_SLICE or STRUCTURAL_CONTEXT_CARD.
+6. `rank_rationale`: 1-2 grounded sentences explaining WHY this file sits at deterministic Rank #{stage5_rank}, explicitly linking its deterministic metric facts (churn, complexity, fan-in/fan-out, or SCC membership) with the checks that evaluated to "true". Use ONLY exact numbers from STRUCTURAL_CONTEXT_CARD / `allowed_ranges` and ONLY backticked identifiers that appear verbatim in CODE_SLICE or STRUCTURAL_CONTEXT_CARD.
 7. `first_cut_refactor`: concrete first refactoring step chosen from the closed tactic list (`extract_api_facade`, `invert_dependency`, `replace_call_with_event`, `split_class`, `move_class`, `accept_as_intentional`):
-   - `tactic`: must match the verified facts/checks (`accept_as_intentional` ONLY if H3_JUSTIFIED_HUB is "true" and all structural checks are "false"/"abstain"; `extract_api_facade` requires boundary breaks or C3_LAYER_LEAKAGE; `invert_dependency` requires cycle/back-edge facts or C2_AVOIDABLE_CYCLE_LINK; `split_class` requires C1_MIXED_RESPONSIBILITY / H1_MONOLITHIC_METHOD or high complexity/fan-out; `move_class` requires a `target_module` from KNOWN_MODULES different from the current module).
+   - `tactic`: must match the verified facts/checks (`accept_as_intentional` ONLY if H3_JUSTIFIED_HUB is "true" and all structural checks are "false"/"abstain"; `extract_api_facade` requires layer violations or C3_LAYER_LEAKAGE; `invert_dependency` requires cycle/back-edge facts or C2_AVOIDABLE_CYCLE_LINK; `split_class` requires C1_MIXED_RESPONSIBILITY / H1_MONOLITHIC_METHOD or high complexity/fan-out; `move_class` requires a `target_module` from KNOWN_MODULES different from the current module).
    - `action`: 1-2 concrete sentences naming exact methods/dependencies from CODE_SLICE and exact line ranges from `allowed_ranges` (same specificity as: "Extract the per-exercise count aggregation in `getStatsForChecklist` (lines 1418-1453) into a dedicated exam statistics component, and route the assessment repository dependencies on lines 56-59 through the assessment module's service API.").
    - `citations`: at least one verified `{{"file": "{file_path}", "start_line": <int>, "end_line": <int>}}` inside `allowed_ranges` (may be empty only for `accept_as_intentional` when no lines apply).
    - `target_module`: empty string `""` unless `tactic` is `move_class`.
@@ -445,14 +445,12 @@ def verify_first_cut_refactor(
     if tactic == "accept_as_intentional" and not justified_hub:
         errs.append("accept_as_intentional requires H3_JUSTIFIED_HUB == true and 0 failed structural checks")
     elif tactic == "extract_api_facade":
-        has_breaks = (
-            m.get("boundary_breaks_out", 0) > 0
-            or m.get("boundary_breaks_in", 0) > 0
-            or checks.get("C3_LAYER_LEAKAGE", {}).get("verdict") == "true"
+        has_leak = (
+            checks.get("C3_LAYER_LEAKAGE", {}).get("verdict") == "true"
             or bool(ctx.get("layer_violations"))
         )
-        if not has_breaks:
-            errs.append("extract_api_facade requires boundary breaks, layer violations, or C3_LAYER_LEAKAGE == true")
+        if not has_leak:
+            errs.append("extract_api_facade requires layer violations or C3_LAYER_LEAKAGE == true")
     elif tactic == "invert_dependency":
         has_cycle = (
             m.get("back_edge_imports", 0) > 0
@@ -464,13 +462,12 @@ def verify_first_cut_refactor(
     elif tactic == "replace_call_with_event":
         has_coupling = (
             m.get("back_edge_imports", 0) > 0
-            or m.get("boundary_breaks_out", 0) > 0
             or bool(scc.get("in_cycle"))
             or checks.get("C2_AVOIDABLE_CYCLE_LINK", {}).get("verdict") == "true"
             or checks.get("C3_LAYER_LEAKAGE", {}).get("verdict") == "true"
         )
         if not has_coupling:
-            errs.append("replace_call_with_event requires cycle, back-edge, or boundary-break evidence")
+            errs.append("replace_call_with_event requires cycle, back-edge, or layer-leakage evidence")
     elif tactic == "split_class":
         has_bloat = (
             checks.get("C1_MIXED_RESPONSIBILITY", {}).get("verdict") == "true"
@@ -517,12 +514,12 @@ def stub_rubric(payload: dict) -> dict:
             return {"citations": cite, "reasoning": reason, "verdict": "true"}
         return {"citations": [], "reasoning": reason, "verdict": "false" if cite else "abstain"}
 
-    is_hub = bool(ctx.get("data_class")) and m.get("boundary_breaks_out", 0) == 0 and m.get("back_edge_imports", 0) == 0
+    is_hub = bool(ctx.get("data_class")) and m.get("back_edge_imports", 0) == 0
     checks_out = {
         "H3_JUSTIFIED_HUB": chk(is_hub, "Data-only hub with no outgoing violations." if is_hub else "Contains active service/behavioural dependencies."),
         "C1_MIXED_RESPONSIBILITY": chk(m.get("fan_out", 0) >= 6 and not is_hub, f"Imports from {m.get('fan_out', 0)} other modules."),
         "C2_AVOIDABLE_CYCLE_LINK": chk(m.get("back_edge_imports", 0) > 0, f"Has {m.get('back_edge_imports', 0)} upward back-edge imports."),
-        "C3_LAYER_LEAKAGE": chk(m.get("boundary_breaks_out", 0) > 0, f"Has {m.get('boundary_breaks_out', 0)} boundary-breaking imports."),
+        "C3_LAYER_LEAKAGE": chk(False, "No deterministic layer-leakage fact; only the LLM judges this check."),
         "H1_MONOLITHIC_METHOD": chk(m.get("cyclomatic_complexity", 0) >= 50, f"Total cyclomatic complexity is {m.get('cyclomatic_complexity', 0)}."),
         "H2_HIGH_BLAST_RADIUS_STATE": chk(m.get("fan_in", 0) >= 5 and m.get("churn_90d", 0) >= 5, f"High fan-in ({m.get('fan_in', 0)}) combined with {m.get('churn_90d', 0)} commits."),
     }
@@ -532,10 +529,6 @@ def stub_rubric(payload: dict) -> dict:
     if is_hub and not failed_ids:
         tactic = "accept_as_intentional"
         action = f"Keep `{entity_name}` as an intentional shared hub; no structural refactor is needed."
-        fc_cites = cite
-    elif m.get("boundary_breaks_out", 0) > 0 or m.get("boundary_breaks_in", 0) > 0 or ctx.get("layer_violations"):
-        tactic = "extract_api_facade"
-        action = f"Route the boundary-breaking dependencies of `{entity_name}` ({line_span}) through the target module's explicit API facade."
         fc_cites = cite
     elif m.get("back_edge_imports", 0) > 0 or scc.get("in_cycle"):
         tactic = "invert_dependency"
@@ -816,8 +809,7 @@ def stub_drift(payload: dict) -> dict:
     k = diff.get("kpis") or {}
     out["summary"] = (
         f"S0→S1 delta: largest SCC {k.get('largest_scc', {}).get('delta', 0):+d}, "
-        f"back-edges {k.get('back_edges', {}).get('delta', 0):+d}, "
-        f"boundary breaks {k.get('boundary_breaks', {}).get('delta', 0):+d}."
+        f"back-edges {k.get('back_edges', {}).get('delta', 0):+d}."
     )
     return out
 
@@ -886,7 +878,7 @@ def _summary_grounding_sets(facts_payload: dict) -> tuple[set[str], set[str], se
         if isinstance(mod, dict):
             if mod.get("name"):
                 known_words.add(str(mod["name"]))
-            for k in ("instability", "boundary_breaks_in", "fan_in_modules", "fan_out_modules", "classes", "loc"):
+            for k in ("instability", "fan_in_modules", "fan_out_modules", "classes", "loc"):
                 _add_num(mod.get(k))
     for f in facts_payload.get("top_findings") or []:
         if isinstance(f, dict):
@@ -958,17 +950,15 @@ def stub_summary(payload: dict) -> dict:
 
     scc = c.get("largest_scc", 0)
     mods = c.get("modules", 0)
-    breaks = c.get("boundary_breaks", 0)
     cross = c.get("cross_module_imports", 0)
 
     headline = (
-        f"Structural coupling spans {scc} of {mods} modules in the largest dependency cycle with {breaks} boundary breaks."
+        f"Structural coupling spans {scc} of {mods} modules in the largest dependency cycle."
         if scc > 1
-        else f"Analyzed {mods} declared modules with {breaks} boundary breaks and {cross} cross-module imports."
+        else f"Analyzed {mods} declared modules with {cross} cross-module imports."
     )
     bullets = [
         f"Largest dependency cycle involves {scc} modules across {cross} cross-module imports.",
-        f"Static analysis recorded {breaks} boundary breaks across {mods} declared modules.",
     ]
     if findings:
         top = findings[0]
@@ -993,7 +983,7 @@ def stub_summary(payload: dict) -> dict:
                 f"confirmed {lead['failed_check_count']} structural check(s)."
             )
         else:
-            text = f"`{mname}`{inst_part} sits {cycle_part} with {jm.get('boundary_breaks_in', 0)} incoming boundary breaks."
+            text = f"`{mname}`{inst_part} sits {cycle_part}."
         mod_summaries.append({"module": mname, "summary": text})
 
     return {"repo_summary": {"headline": headline, "bullets": bullets}, "module_summaries": mod_summaries}
@@ -1014,7 +1004,6 @@ def build_summaries(analysis: dict, rep: dict, fix_first: list[dict], stats: llm
             "name": mname,
             "instability": m.get("instability"),
             "in_largest_scc": bool(m.get("in_largest_scc")),
-            "boundary_breaks_in": m.get("boundary_breaks_in", 0),
             "fan_in_modules": m.get("fan_in_modules", 0),
             "fan_out_modules": m.get("fan_out_modules", 0),
         })
@@ -1201,7 +1190,7 @@ def stub_judge(payload: dict) -> dict:
                                        "intentional_reason": "none", "method_groups": [], "citations": []}}
     s = snips[0]
     cite = {"snippet": s["id"], "start": s["start"], "end": min(s["end"], s["start"] + 4)}
-    if any(k in facts for k in ("boundary_breaks_in", "boundary_breaks_out", "exposure")):
+    if "exposure" in facts:
         tactic = "extract_api_facade"
     elif any(k in facts for k in ("back_edge_imports", "back_edge_weight")):
         tactic = "invert_dependency"
@@ -1261,8 +1250,8 @@ def validate_judgment(j: dict, payload: dict, modules: list[str]) -> tuple[list[
     tactic = fc["tactic"]
     if tactic == "move_class" and (fc["target_module"] not in modules or fc["target_module"] == payload["finding"]["entity"]["module"]):
         errs.append("move_class needs an existing other target module")
-    if tactic == "extract_api_facade" and not facts & {"boundary_breaks_in", "boundary_breaks_out", "exposure"}:
-        errs.append("extract_api_facade without boundary-break or exposure fact")
+    if tactic == "extract_api_facade" and "exposure" not in facts:
+        errs.append("extract_api_facade without exposure fact")
     if tactic == "invert_dependency" and not facts & {"back_edge_imports", "back_edge_weight"}:
         errs.append("invert_dependency without back-edge fact")
     if tactic == "replace_call_with_event":

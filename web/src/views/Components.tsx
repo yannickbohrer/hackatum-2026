@@ -410,7 +410,7 @@ function FeatureRow({ f, open, onToggle, edges, onSelectModule }: { f: Feature; 
               {edges.length > 0 && (
                 <p className="text-xs text-muted-foreground">
                   Heaviest import links:{" "}
-                  {edges.slice(0, 6).map((e) => `${(e.source === f.id ? "→ " + e.target : "← " + e.source).replace("feat:", "")} ${e.weight}${e.breaks ? ` (${e.breaks} breaks)` : ""}`).join(" · ")}
+                  {edges.slice(0, 6).map((e) => `${(e.source === f.id ? "→ " + e.target : "← " + e.source).replace("feat:", "")} ${e.weight}`).join(" · ")}
                 </p>
               )}
             </div>
@@ -442,7 +442,7 @@ function LensSection({ findings, report, onSelectModule }: { findings: LensFindi
               <span className="text-xs text-muted-foreground">
                 {shortId(f.artifact)}
                 {f.facts.behaviour_edges_between !== undefined && ` · ${fmt(f.facts.behaviour_edges_between)} behaviour imports between them`}
-                {f.facts.boundary_breaks_between ? ` · ${fmt(f.facts.boundary_breaks_between)} boundary breaks` : ""}
+                
                 {f.facts.same_scc ? " · all in one cycle" : ""}
               </span>
             </button>

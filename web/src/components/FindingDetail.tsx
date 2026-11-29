@@ -528,8 +528,9 @@ function StructuralContextCompact({
   onSelectModule?: (name: string) => void
 }) {
   const m = ctx.metrics
+  const violations = ctx.layer_violations
   const inst = instabilityLabel(ctx.module_instability)
-  const detailCount = ctx.top_callers.length + ctx.layer_violations.length
+  const detailCount = ctx.top_callers.length + violations.length
 
   return (
     <section className="flex flex-col gap-3 border-t border-border pt-4">
@@ -587,13 +588,13 @@ function StructuralContextCompact({
                   </ul>
                 </div>
               )}
-              {ctx.layer_violations.length > 0 && (
+              {violations.length > 0 && (
                 <div className="rounded-lg border border-border bg-card px-3.5 py-3">
                   <p className="mb-2 text-xs font-semibold text-heading">
-                    Violations <span className="font-mono font-normal text-muted-foreground">{ctx.layer_violations.length}</span>
+                    Violations <span className="font-mono font-normal text-muted-foreground">{violations.length}</span>
                   </p>
                   <ul className="flex flex-col gap-1.5 text-xs">
-                    {ctx.layer_violations.slice(0, 6).map((v, i) => (
+                    {violations.slice(0, 6).map((v, i) => (
                       <li key={i} className="flex items-baseline justify-between gap-2">
                         <span className="truncate font-mono text-foreground" title={v.detail ?? v.target}>
                           {v.detail ?? v.target.split(".").pop()}
@@ -622,8 +623,6 @@ const FACT_TITLES: Record<string, string> = {
   fan_in_modules: "Fan-in",
   fan_out_modules: "Fan-out",
   exposure: "Exposure",
-  boundary_breaks_in: "Boundary breaks in",
-  boundary_breaks_out: "Boundary breaks out",
   back_edge_imports: "Back-edge imports",
   back_edge_weight: "Back-edge weight",
   sdp_violation: "SDP violations",

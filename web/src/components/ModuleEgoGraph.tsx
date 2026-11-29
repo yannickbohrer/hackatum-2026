@@ -8,7 +8,6 @@ export interface EgoConn {
   other: string
   weight: number
   back: boolean
-  breaks: number
 }
 
 interface Props {
@@ -62,10 +61,6 @@ export function ModuleEgoGraph({ moduleName, incoming, outgoing, onSelectModule 
               Mutual cycle ({mutual.size})
             </span>
             <span className="inline-flex items-center gap-1.5">
-              <span className="size-2 rounded-full bg-amber-500 dark:bg-amber-400" />
-              Boundary breaks
-            </span>
-            <span className="inline-flex items-center gap-1.5">
               <span className="size-2 rounded-full bg-zinc-400 dark:bg-zinc-500" />
               Clean dependency
             </span>
@@ -75,8 +70,8 @@ export function ModuleEgoGraph({ moduleName, incoming, outgoing, onSelectModule 
             {hover ? (
               <span className="text-foreground">
                 {hover}
-                {hoveredIn ? ` · in ${fmt(hoveredIn.weight)}${hoveredIn.breaks ? ` (${hoveredIn.breaks} breaks)` : ""}` : ""}
-                {hoveredOut ? ` · out ${fmt(hoveredOut.weight)}${hoveredOut.breaks ? ` (${hoveredOut.breaks} breaks)` : ""}` : ""}
+                {hoveredIn ? ` · in ${fmt(hoveredIn.weight)}` : ""}
+                {hoveredOut ? ` · out ${fmt(hoveredOut.weight)}` : ""}
               </span>
             ) : (
               <>
@@ -112,13 +107,11 @@ export function ModuleEgoGraph({ moduleName, incoming, outgoing, onSelectModule 
                   "transition-opacity",
                   isMut
                     ? "stroke-rose-500/80 dark:stroke-rose-400/75"
-                    : c.breaks > 0
-                      ? "stroke-amber-500/75 dark:stroke-amber-400/60"
-                      : "stroke-zinc-400/60 dark:stroke-zinc-500/45",
+                    : "stroke-zinc-400/60 dark:stroke-zinc-500/45",
                   dimmed && "opacity-15",
                 )}
               >
-                <title>{`${c.other} → ${moduleName}: ${c.weight} imports${c.breaks ? `, ${c.breaks} breaks` : ""}`}</title>
+                <title>{`${c.other} → ${moduleName}: ${c.weight} imports`}</title>
               </path>
             )
           })}
@@ -141,13 +134,11 @@ export function ModuleEgoGraph({ moduleName, incoming, outgoing, onSelectModule 
                   "transition-opacity",
                   isMut
                     ? "stroke-rose-500/80 dark:stroke-rose-400/75"
-                    : c.breaks > 0
-                      ? "stroke-amber-500/75 dark:stroke-amber-400/60"
-                      : "stroke-zinc-400/60 dark:stroke-zinc-500/45",
+                    : "stroke-zinc-400/60 dark:stroke-zinc-500/45",
                   dimmed && "opacity-15",
                 )}
               >
-                <title>{`${moduleName} → ${c.other}: ${c.weight} imports${c.breaks ? `, ${c.breaks} breaks` : ""}`}</title>
+                <title>{`${moduleName} → ${c.other}: ${c.weight} imports`}</title>
               </path>
             )
           })}
@@ -165,7 +156,7 @@ export function ModuleEgoGraph({ moduleName, incoming, outgoing, onSelectModule 
                 className={cn("cursor-pointer outline-none transition-opacity [&:focus-visible>rect]:stroke-ring [&:focus-visible>rect]:stroke-[3]", dimmed && "opacity-45")}
                 role="button"
                 tabIndex={0}
-                aria-label={`${c.other}: ${c.weight} imports${c.breaks ? `, ${c.breaks} breaks` : ""}. Open module.`}
+                aria-label={`${c.other}: ${c.weight} imports. Open module.`}
                 onMouseEnter={() => setHover(c.other)}
                 onMouseLeave={() => setHover(null)}
                 onFocus={() => setHover(c.other)}
@@ -227,7 +218,7 @@ export function ModuleEgoGraph({ moduleName, incoming, outgoing, onSelectModule 
                 className={cn("cursor-pointer outline-none transition-opacity [&:focus-visible>rect]:stroke-ring [&:focus-visible>rect]:stroke-[3]", dimmed && "opacity-45")}
                 role="button"
                 tabIndex={0}
-                aria-label={`${c.other}: ${c.weight} imports${c.breaks ? `, ${c.breaks} breaks` : ""}. Open module.`}
+                aria-label={`${c.other}: ${c.weight} imports. Open module.`}
                 onMouseEnter={() => setHover(c.other)}
                 onMouseLeave={() => setHover(null)}
                 onFocus={() => setHover(c.other)}

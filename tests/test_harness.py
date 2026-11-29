@@ -14,7 +14,7 @@ from fixture import CONFIG, DTO, MUTANT_EDGES, class_id, make_fixture
 
 WEIGHTS = repos.load_weights()
 RESULTS: dict[str, dict[str, bool]] = {"mutants": {}, "decoys": {}}
-VIOLATIONS = ("boundary_breaks_in", "boundary_breaks_out", "back_edge_imports", "back_edge_weight")
+VIOLATIONS = ("back_edge_imports", "back_edge_weight")
 
 
 def run(tmp_path, mutants=(), decoys=()):
@@ -38,11 +38,8 @@ def evidence_edges(analysis: dict) -> set[tuple[str, str, str]]:
     for eid, e in analysis["entities"].items():
         for k, evs in e["evidence"].items():
             for ev in evs:
-                if k in ("back_edge_imports", "boundary_breaks_out") and "entity" in ev:
+                if k == "back_edge_imports" and "entity" in ev:
                     out.add((k, eid, ev["entity"]))
-                elif k == "boundary_breaks_in" and "entity" in ev:
-                    out.add(("boundary_breaks_in_module", "*", ev["entity"]) if e["kind"] == "module"
-                            else (k, ev["entity"], eid))
                 elif k == "back_edge_weight":
                     out.add((k, *ev["edge"]))
     return out
@@ -56,7 +53,7 @@ def planted_hits(analysis: dict, planted: list[tuple[str, str]], detectors: set[
         for s, t in planted:
             sid, tid = class_id(s), class_id(t)
             if (det == "back_edge_weight" and (src, tgt) == (f"m:{module_of(sid)}", f"m:{module_of(tid)}")) \
-                    or (det == "boundary_breaks_in_module" and tgt == tid) or (src, tgt) == (sid, tid):
+                    or (src, tgt) == (sid, tid):
                 hits.append((det, src, tgt))
     return hits
 
@@ -74,7 +71,6 @@ def baseline(tmp_path_factory):
 def test_baseline_is_clean(baseline):
     assert baseline["sccs"] == []
     assert baseline["feedback_arc_set"] == []
-    assert baseline["counts"]["boundary_breaks"] == 0
     assert baseline["counts"]["java_main_files"] < 30
     assert violation_facts(baseline) == {}                 # no rule-violation fact without a planted flaw
     assert "findings" not in baseline and all("score" not in e and "pct" not in e
@@ -92,7 +88,6 @@ def test_analysis_is_byte_identical(tmp_path, baseline):
 @pytest.mark.parametrize("name,detectors", [
     ("upward_import", {"back_edge_imports", "back_edge_weight"}),
     ("new_cycle", {"back_edge_imports", "back_edge_weight"}),
-    ("boundary_break", {"boundary_breaks_out", "boundary_breaks_in", "boundary_breaks_in_module"}),
 ])
 def test_mutant_is_killed(tmp_path, name, detectors):
     a = run(tmp_path, mutants=(name,))
@@ -101,7 +96,7 @@ def test_mutant_is_killed(tmp_path, name, detectors):
         assert ["billing", "shipping"] in a["sccs"], a["sccs"]
     # every planted edge must be visible as violation evidence, not just one of them
     planted_found = {(s, t) for s, t in MUTANT_EDGES[name]
-                     if any(h[1:] == (class_id(s), class_id(t)) or h[0] in ("back_edge_weight", "boundary_breaks_in_module")
+                     if any(h[1:] == (class_id(s), class_id(t)) or h[0] == "back_edge_weight"
                             for h in hits)}
     # a cycle is cut at its cheapest edge (minimal feedback arc set), so one flagged edge of a 2-cycle is
     # enough; every other planted edge must be visible as violation evidence on its own

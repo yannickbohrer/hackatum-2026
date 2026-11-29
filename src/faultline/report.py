@@ -30,17 +30,15 @@ from . import jsonio
 SCHEMA = "faultline.report/2"
 MOCK_NOTE = "placeholder until the ranking is designed (ADR 0009); scores are not a judgment"
 MAX_FINDINGS = 50
-VIOLATION_FACTS = {"boundary_breaks_in", "boundary_breaks_out", "back_edge_imports", "back_edge_weight"}
+VIOLATION_FACTS = {"back_edge_imports", "back_edge_weight"}
 COUPLING_WEIGHTS = {
     "back_edge_weight": 1.0,
     "back_edge_imports": 1.0,
-    "boundary_breaks_in": 1.0,
-    "boundary_breaks_out": 1.0,
     "sdp_violation": 0.85,
     "exposure": 0.6,
     "fan_in_modules": 0.6,
 }
-COUPLING_VIOLATIONS = {"back_edge_weight", "back_edge_imports", "boundary_breaks_in", "boundary_breaks_out", "sdp_violation"}
+COUPLING_VIOLATIONS = {"back_edge_weight", "back_edge_imports", "sdp_violation"}
 CHANGE_RISK_WEIGHTS = {
     "churn": 1.0,
     "fix_commits": 0.9,
@@ -73,7 +71,6 @@ def _label(e: dict, k: str, v, modules_by_name: dict[str, dict]) -> str:
             "fan_in_modules": f"{v} other modules import classes of {mname}",
             "fan_out_modules": f"{mname} imports classes of {v} other modules",
             "exposure": f"{round(v * 100)}% of {mname}'s {n} classes are used by other modules",
-            "boundary_breaks_in": f"{v} imports from other modules bypass {mname}'s api/domain/dto packages",
             "back_edge_weight": f"{v} imports on upward back-edges out of {mname}",
             "sdp_violation": f"{v} outgoing dependencies violate the Stable Dependencies Principle (stable → volatile)",
             "lens_fused": f"clustering lens merges {mname} with sibling module(s) ({round(v * 100)}% stability support)",
@@ -83,8 +80,6 @@ def _label(e: dict, k: str, v, modules_by_name: dict[str, dict]) -> str:
     return {
         "fan_in_modules": f"imported from {v} other modules",
         "fan_out_modules": f"imports from {v} other modules",
-        "boundary_breaks_in": f"{v} imports from other modules bypass the api/domain/dto rule into this class",
-        "boundary_breaks_out": f"{v} of its imports bypass another module's api/domain/dto packages",
         "back_edge_imports": f"{v} imports lie on upward back-edges of the module graph",
         "sdp_violation": f"module has {v} outgoing Stable Dependencies Principle violations",
         "churn": f"{ch.get('commits', 0)} commits in the window ({ch.get('fix_commits', 0)} fixes), "
@@ -130,8 +125,7 @@ def component_entities(analysis: dict) -> dict:
     for a, b, w in g["feedback_arc_set"]:
         back[a].append({"edge": [a, b], "weight": w})
     for n in g["nodes"]:
-        facts = {k: n[k] for k in ("fan_in_modules", "fan_out_modules", "boundary_breaks_in", "back_edge_weight",
-                                   "exposure") if n[k]}
+        facts = {k: n[k] for k in ("fan_in_modules", "fan_out_modules", "back_edge_weight", "exposure") if n[k]}
         if not facts:
             continue
         ev = {k: v for k, v in n.get("evidence", {}).items() if k in facts}
@@ -194,40 +188,21 @@ def snippet_ranges(f: dict, analysis: dict) -> list[tuple[str, int, int, str]]:
     ents = analysis["entities"]
     eid = f["entity"]["id"]
     if eid not in ents or (ents[eid]["kind"] == "module" and graph_of(analysis)):
-        # a module-map node: show the most-imported member and imports breaking into it
+        # a module-map node: show the member imported by the most other modules
         g = graph_of(analysis)
         comp = g.get("entity_node", {})
         members = [x for x, c in comp.items() if c == eid and x in ents]
-        hot = sorted(members, key=lambda x: (-ents[x]["facts"].get("boundary_breaks_in", 0), x))
+        hot = sorted(members, key=lambda x: (-ents[x]["facts"].get("fan_in_modules", 0), x))
         ranges = []
         if hot and ents[hot[0]].get("decl"):
             t = ents[hot[0]]
-            ranges.append((t["file"], t["decl"][0], min(t["decl"][1], t["decl"][0] + 39), "member most imported past the module's api"))
-            for ev in (t["evidence"].get("boundary_breaks_in") or [])[:4]:
-                if "line" in ev and ev.get("file") and comp.get(ev.get("entity")) != eid:
-                    ranges.append((ev["file"], max(1, ev["line"] - 2), ev["line"] + 2, "import from another module"))
+            ranges.append((t["file"], t["decl"][0], min(t["decl"][1], t["decl"][0] + 39), "member most imported by other modules"))
         return ranges
     e = ents[eid]
     ranges = []
     if e["kind"] == "module":
-        tops = (e["evidence"].get("boundary_breaks_in") or [])
-        if tops:
-            tgt = ents.get(tops[0]["entity"])
-            if tgt and tgt.get("decl"):
-                a = tgt["decl"][0]
-                ranges.append((tgt["file"], a, min(tgt["decl"][1], a + 39), "most imported internal class"))
-            targets = {t["entity"] for t in tops}
-            seen = 0
-            for oid in sorted(ents):
-                o = ents[oid]
-                hits = [x for x in (o["evidence"].get("boundary_breaks_out") or []) if x.get("entity") in targets]
-                if hits and seen < 4:
-                    seen += 1
-                    ln = hits[0]["line"]
-                    ranges.append((o["file"], max(1, ln - 2), ln + 2, "boundary-breaking import"))
         return ranges
-    lines = sorted({x["line"] for k in ("boundary_breaks_out", "back_edge_imports")
-                    for x in (e["evidence"].get(k) or []) if "line" in x})
+    lines = sorted({x["line"] for x in (e["evidence"].get("back_edge_imports") or []) if "line" in x})
     if lines:
         ranges.append((e["file"], max(1, lines[0] - 1), min(lines[-1] + 1, lines[0] + 30), "imports"))
     w = e.get("worst_fn")
@@ -522,7 +497,7 @@ def _snapshot_summary(analysis: dict, label: str) -> dict:
     g = graph_of(analysis)
     if g:
         mods = [{k: n[k] for k in ("id", "name", "layer", "classes", "loc", "exposure", "fan_in_modules",
-                                   "fan_out_modules", "boundary_breaks_in", "has_rule_test", "in_largest_scc",
+                                   "fan_out_modules", "has_rule_test", "in_largest_scc",
                                    "top_classes")} | {"deployable_unit": n["artifact"], "scc": n["scc"],
                                                       "instability": n.get("instability", 0.0)}
                 for n in g["nodes"]]
@@ -531,20 +506,20 @@ def _snapshot_summary(analysis: dict, label: str) -> dict:
         counts = {
             "modules": gc["modules"], "module_edges": gc["import_edges"],
             "largest_scc": gc["largest_scc"], "cross_module_imports": gc["cross_module_imports"],
-            "boundary_breaks": gc["boundary_breaks"], "back_edges": gc["back_edges"],
+            "back_edges": gc["back_edges"],
             "sdp_violations": gc.get("sdp_violations", 0),
             "propagation_cost": gc.get("propagation_cost", 0.0),
             "modularity_q": gc.get("modularity_q", 0.0),
         }
     else:
         mods = [{k: m[k] for k in ("id", "name", "layer", "classes", "loc", "exposure", "fan_in_modules",
-                                   "fan_out_modules", "boundary_breaks_in", "has_rule_test", "in_largest_scc",
+                                   "fan_out_modules", "has_rule_test", "in_largest_scc",
                                    "top_classes")} | {"instability": m.get("instability", 0.0)}
                 for m in analysis.get("modules", [])]
         edges = analysis.get("module_edges", [])
         c = analysis.get("counts", {})
         counts = {k: c.get(k, 0) for k in ("modules", "module_edges", "largest_scc", "cross_module_imports",
-                                           "boundary_breaks", "back_edges", "sdp_violations",
+                                           "back_edges", "sdp_violations",
                                            "propagation_cost", "modularity_q")}
     return {
         "id": label,
@@ -566,7 +541,7 @@ def diff_analyses(s0: dict, s1: dict) -> dict:
     snap1 = _snapshot_summary(s1, "S1")
     c0, c1 = snap0["counts"], snap1["counts"]
 
-    kpi_keys = ("propagation_cost", "modularity_q", "largest_scc", "back_edges", "boundary_breaks", "sdp_violations")
+    kpi_keys = ("propagation_cost", "modularity_q", "largest_scc", "back_edges", "sdp_violations")
     kpis: dict[str, dict] = {}
     for k in kpi_keys:
         v0 = c0.get(k, 0)
@@ -591,18 +566,10 @@ def diff_analyses(s0: dict, s1: dict) -> dict:
         "triggered": kpis["largest_scc"]["delta"] > 0 or kpis["back_edges"]["delta"] > 0 or bool(new_back_edges),
     }
 
-    # D2: Cross-module erosion (boundary breaks & SDP violations)
-    brk0 = {m["name"]: m.get("boundary_breaks_in", 0) for m in snap0["modules"]}
-    brk1 = {m["name"]: m.get("boundary_breaks_in", 0) for m in snap1["modules"]}
-    eroded_mods = sorted(
-        ((m, brk1[m] - brk0.get(m, 0)) for m in brk1 if brk1[m] > brk0.get(m, 0)),
-        key=lambda t: (-t[1], t[0]),
-    )[:6]
+    # D2: Cross-module erosion (SDP violations)
     d2 = {
-        "boundary_breaks_delta": kpis["boundary_breaks"]["delta"],
         "sdp_violations_delta": kpis["sdp_violations"]["delta"],
-        "top_eroded_modules": [{"module": m, "delta": d} for m, d in eroded_mods],
-        "triggered": kpis["boundary_breaks"]["delta"] > 0 or kpis["sdp_violations"]["delta"] > 0,
+        "triggered": kpis["sdp_violations"]["delta"] > 0,
     }
 
     # D3: Concentrated hotspot growth (files whose churn or complexity grew most S0 -> S1)
@@ -660,7 +627,7 @@ def build_report(analysis: dict, analysis_sha256: str, run_meta: dict, worktree:
     g = graph_of(analysis)
     if g:   # the module map: declared modules of every language (ADR 0018)
         modules = [{k: n[k] for k in ("id", "name", "layer", "classes", "loc", "exposure", "fan_in_modules",
-                                      "fan_out_modules", "boundary_breaks_in", "has_rule_test", "in_largest_scc",
+                                      "fan_out_modules", "has_rule_test", "in_largest_scc",
                                       "top_classes")} | {"deployable_unit": n["artifact"], "scc": n["scc"],
                                                          "instability": n.get("instability", 0.0)}
                    for n in g["nodes"]]
@@ -669,23 +636,22 @@ def build_report(analysis: dict, analysis_sha256: str, run_meta: dict, worktree:
                           f"{n['loc']} LOC" + (f" · in cycle {n['scc'] + 1}" if n.get("scc") is not None else "")
                  for n in g["nodes"]}
         dsm = {"order": [n["id"] for n in sorted(g["nodes"], key=lambda n: (n["layer"], n["name"]))]}
-        campaigns = g["campaigns"]
         gc = g["counts"]
         graph_counts = {"modules": gc["modules"], "module_edges": gc["import_edges"],
                         "largest_scc": gc["largest_scc"], "cross_module_imports": gc["cross_module_imports"],
-                        "boundary_breaks": gc["boundary_breaks"], "back_edges": gc["back_edges"],
+                        "back_edges": gc["back_edges"],
                         "sdp_violations": gc.get("sdp_violations", 0),
                         "propagation_cost": gc.get("propagation_cost", 0.0),
                         "modularity_q": gc.get("modularity_q", 0.0)}
     else:   # older analysis without clustering: declared packages
         modules = [{k: m[k] for k in ("id", "name", "layer", "classes", "loc", "exposure", "fan_in_modules",
-                                      "fan_out_modules", "boundary_breaks_in", "has_rule_test", "in_largest_scc",
+                                      "fan_out_modules", "has_rule_test", "in_largest_scc",
                                       "top_classes")} | {"instability": m.get("instability", 0.0)} for m in analysis["modules"]]
         module_edges = analysis["module_edges"]
         roles = {m["id"]: f"{m['classes']} classes · {m['loc']} LOC" for m in analysis["modules"]}
-        dsm, campaigns = analysis["dsm"], analysis["campaigns"]
+        dsm = analysis["dsm"]
         graph_counts = {k: c.get(k, 0) for k in ("modules", "module_edges", "largest_scc", "cross_module_imports",
-                                                 "boundary_breaks", "back_edges", "sdp_violations",
+                                                 "back_edges", "sdp_violations",
                                                  "propagation_cost", "modularity_q")}
     snapshots_out = None
     drift_diff = None
@@ -711,7 +677,6 @@ def build_report(analysis: dict, analysis_sha256: str, run_meta: dict, worktree:
         "module_edges": module_edges,
         "module_roles": roles,
         "dsm": dsm,
-        "campaigns": campaigns,
         "foundation": "components" if (analysis.get("component_map") or {}).get("nodes") else "declared_modules",
         "sccs": g.get("sccs", analysis.get("sccs", [])),
         "largest_scc_by_artifact": g.get("counts", {}).get("largest_scc_by_artifact", {}),
@@ -748,8 +713,7 @@ def lens_findings(analysis: dict, worktree: Path | None, max_lines: int = 60) ->
                            for x in p.get(k, [])][:4]
                 out.append({"id": f["id"], "kind": kind, "name": f["name"], "artifact": art["artifact"],
                             "modules": f.get("modules") or [f.get("module")], "support": f["support"],
-                            "facts": {k: f[k] for k in ("behaviour_edges_between", "boundary_breaks_between",
-                                                        "same_scc", "edges_inside_parts", "edges_between_parts")
+                            "facts": {k: f[k] for k in ("behaviour_edges_between", "same_scc", "edges_inside_parts", "edges_between_parts")
                                       if k in f},
                             "detail": f, "mock": True,
                             "_ranges": [(x["file"], max(1, x["line"] - 2), x["line"] + 2,
@@ -977,8 +941,6 @@ def _candidate_payload(analysis: dict, f: dict, stage5_rank: int, worktree: Path
         "weighted_churn": ch_ev.get("weighted", 0.0),
         "cyclomatic_complexity": e["facts"].get("complexity", 0),
         "loc": e.get("loc", 0),
-        "boundary_breaks_in": e["facts"].get("boundary_breaks_in", 0),
-        "boundary_breaks_out": e["facts"].get("boundary_breaks_out", 0),
         "back_edge_imports": e["facts"].get("back_edge_imports", 0),
     }
 
@@ -995,9 +957,6 @@ def _candidate_payload(analysis: dict, f: dict, stage5_rank: int, worktree: Path
     }
 
     layer_violations = []
-    for ev in (e["evidence"].get("boundary_breaks_out") or [])[:8]:
-        if isinstance(ev, dict) and "line" in ev:
-            layer_violations.append({"kind": "boundary_break", "target": ev.get("entity", ""), "line": ev["line"]})
     for ev in (e["evidence"].get("back_edge_imports") or [])[:8]:
         if isinstance(ev, dict) and "line" in ev:
             layer_violations.append({"kind": "back_edge", "target": ev.get("entity", ""),
@@ -1012,20 +971,8 @@ def _candidate_payload(analysis: dict, f: dict, stage5_rank: int, worktree: Path
             })
 
     top_callers = []
-    for ev in (e["evidence"].get("boundary_breaks_in") or [])[:5]:
-        if isinstance(ev, dict) and ev.get("file"):
-            caller_id = ev.get("entity", "")
-            caller_ent = ents.get(caller_id, {})
-            caller_mod = caller_ent.get("module", "")
-            top_callers.append({
-                "file": ev["file"],
-                "entity": caller_id,
-                "module": caller_mod,
-                "instability": mod_by_name.get(caller_mod, {}).get("instability"),
-            })
-    if not top_callers:
-        for fm in ((e["evidence"].get("fan_in_modules") or [{}])[0].get("modules") or [])[:5]:
-            top_callers.append({"module": fm, "instability": mod_by_name.get(fm, {}).get("instability")})
+    for fm in ((e["evidence"].get("fan_in_modules") or [{}])[0].get("modules") or [])[:5]:
+        top_callers.append({"module": fm, "instability": mod_by_name.get(fm, {}).get("instability")})
 
     allowed_ranges, slice_lines, cand_snippets = slice_builder(eid, e, path)
     return {
@@ -1065,8 +1012,7 @@ def _slice_file_for_candidate(worktree: Path | None, sha: str, github: str | Non
         src_text = read(worktree, path)
         src = src_text.splitlines()
         if src:
-            viol_lines = sorted({ev["line"] for k in ("boundary_breaks_out", "back_edge_imports")
-                                 for ev in (e["evidence"].get(k) or [])
+            viol_lines = sorted({ev["line"] for ev in (e["evidence"].get("back_edge_imports") or [])
                                  if isinstance(ev, dict) and isinstance(ev.get("line"), int)})
             allowed_ranges, top_methods = _ast_slice_intervals(path, src_text, e, viol_lines, max_lines)
             decl = e.get("decl")
@@ -1234,8 +1180,6 @@ def build_candidates(analysis: dict, worktree: Path | None, top_n: int = 12, max
             "weighted_churn": ch_ev.get("weighted", 0.0),
             "cyclomatic_complexity": e["facts"].get("complexity", 0),
             "loc": e.get("loc", 0),
-            "boundary_breaks_in": e["facts"].get("boundary_breaks_in", 0),
-            "boundary_breaks_out": e["facts"].get("boundary_breaks_out", 0),
             "back_edge_imports": e["facts"].get("back_edge_imports", 0),
         }
 
@@ -1252,9 +1196,6 @@ def build_candidates(analysis: dict, worktree: Path | None, top_n: int = 12, max
         }
 
         layer_violations = []
-        for ev in (e["evidence"].get("boundary_breaks_out") or [])[:8]:
-            if isinstance(ev, dict) and "line" in ev:
-                layer_violations.append({"kind": "boundary_break", "target": ev.get("entity", ""), "line": ev["line"]})
         for ev in (e["evidence"].get("back_edge_imports") or [])[:8]:
             if isinstance(ev, dict) and "line" in ev:
                 layer_violations.append({"kind": "back_edge", "target": ev.get("entity", ""),
@@ -1269,20 +1210,8 @@ def build_candidates(analysis: dict, worktree: Path | None, top_n: int = 12, max
                 })
 
         top_callers = []
-        for ev in (e["evidence"].get("boundary_breaks_in") or [])[:5]:
-            if isinstance(ev, dict) and ev.get("file"):
-                caller_id = ev.get("entity", "")
-                caller_ent = ents.get(caller_id, {})
-                caller_mod = caller_ent.get("module", "")
-                top_callers.append({
-                    "file": ev["file"],
-                    "entity": caller_id,
-                    "module": caller_mod,
-                    "instability": mod_by_name.get(caller_mod, {}).get("instability"),
-                })
-        if not top_callers:
-            for fm in ((e["evidence"].get("fan_in_modules") or [{}])[0].get("modules") or [])[:5]:
-                top_callers.append({"module": fm, "instability": mod_by_name.get(fm, {}).get("instability")})
+        for fm in ((e["evidence"].get("fan_in_modules") or [{}])[0].get("modules") or [])[:5]:
+            top_callers.append({"module": fm, "instability": mod_by_name.get(fm, {}).get("instability")})
 
         allowed_ranges, slice_lines, cand_snippets = _build_slice(eid, e, path)
 

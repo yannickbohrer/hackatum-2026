@@ -465,9 +465,9 @@ def rest_pairs(entity_node: dict[str, str], rest: dict) -> dict[tuple[str, str],
 
 def partition_graph(groups: dict[str, dict], m: dict, cfg: dict, rest: dict[tuple[str, str], int]) -> dict:
     """Node-level graph facts for a partition of entities (node id → group with members): size, fan-in/out,
-    exposure, boundary breaks, cycle membership, layer, top classes; import edges aggregated with data-only /
+    exposure, cycle membership, layer, top classes; import edges aggregated with data-only /
     utility / behaviour counts (shared-code kinds), plus client→server REST edges (kind "rest"); SCCs and the
-    feedback arc set on import edges, layers on imports + REST, boundary-break campaigns, and the entity → node map.
+    feedback arc set on import edges, layers on imports + REST, and the entity → node map.
     Deterministic, facts only."""
     from . import graphalgo
 
@@ -508,16 +508,11 @@ def partition_graph(groups: dict[str, dict], m: dict, cfg: dict, rest: dict[tupl
     entity_edges = [(a, b, 1) for edges in (m["class_edges"], m["ts_edges"]) for (a, b) in sorted(edges)]
     mod_q = graphalgo.newman_modularity(entity_edges, entity_node)
 
-    # boundary breaks: a class import across nodes that the repo rule forbids (rules.compile; Artemis: into a
-    # non-allowed subpackage), sources in the Java root package excluded (they are the application shell)
-    from . import rules as rules_mod
-    rule = rules_mod.compile(cfg)
-    breaks = defaultdict(list)
     referenced = set()
     cross = 0
     fan_in, fan_out = defaultdict(set), defaultdict(set)
     for edges in (m["class_edges"], m["ts_edges"]):
-        for (a, b), line in sorted(edges.items()):
+        for (a, b) in sorted(edges):
             ca, cb = entity_node.get(a), entity_node.get(b)
             if not ca or not cb or ca == cb:
                 continue
@@ -527,8 +522,6 @@ def partition_graph(groups: dict[str, dict], m: dict, cfg: dict, rest: dict[tupl
                 continue   # the Java root package is the application shell: not a cross-module use (as analyze)
             cross += 1
             referenced.add(b)
-            if a in classes and b in classes and rule.violates(classes[a], classes[b]):
-                breaks[cb].append((a, b, line))
     enforced = set(m.get("enforced", []))
     name_of = {**{k: v["name"] for k, v in classes.items()}, **{k: v["name"] for k, v in ts_files.items()}}
     src_nodes = defaultdict(set)
@@ -548,75 +541,48 @@ def partition_graph(groups: dict[str, dict], m: dict, cfg: dict, rest: dict[tupl
             "classes": len(mem), "loc": g["loc"], "files": g["files"], "folders": g["folders"],
             "exposure": round(sum(1 for e in mem if e in referenced) / len(mem), 4) if mem else 0.0,
             "fan_in_modules": len(fan_in[nid]), "fan_out_modules": len(fan_out[nid]),
-            "boundary_breaks_in": len(breaks[nid]), "in_largest_scc": nid in largest, "scc": scc_of.get(nid),
+            "in_largest_scc": nid in largest, "scc": scc_of.get(nid),
             "has_rule_test": g.get("lang") == "java" and bool(g["folders"]) and
                              all(f in enforced for f, _ in g["folders"]),
             "back_edge_weight": sum(w for (a, b), w in weights.items() if a == nid and (a, b) in back_set),
             "top_classes": [name_of.get(e, e) for e in sorted(mem, key=lambda e: (-len(src_nodes[e]), e))[:8]],
-            "evidence": _node_evidence(nid, breaks[nid], fan_in[nid], fan_out[nid], imports, classes, ts_files),
+            "evidence": _node_evidence(nid, fan_in[nid], fan_out[nid], imports, classes, ts_files),
         })
 
-    breaks_by_edge = Counter((entity_node[a], entity_node[b]) for nid in breaks for a, b, _ in breaks[nid])
     sdp_violations = 0
     edges_out = []
     for (a, b), w in sorted(weights.items()):
         is_back = (a, b) in back_set
-        brks = breaks_by_edge.get((a, b), 0)
         is_sdp = instab[a] < instab[b]
         if is_sdp:
             sdp_violations += 1
         flags = []
         if is_back:
             flags.append("cycle_edge")
-        if brks > 0:
-            flags.append("layer_violation")
         if is_sdp:
             flags.append("sdp_violation")
-        edges_out.append([a, b, w, {"back_edge": is_back, "breaks": brks, "sdp_violation": is_sdp,
+        edges_out.append([a, b, w, {"back_edge": is_back, "sdp_violation": is_sdp,
                                     "flags": flags, "kind": "imports",
                                     **{k: v for k, v in imports[(a, b)].items() if k != "weight"}}])
-    edges_out += [[a, b, n, {"back_edge": False, "breaks": 0, "sdp_violation": False, "flags": [], "kind": "rest"}]
+    edges_out += [[a, b, n, {"back_edge": False, "sdp_violation": False, "flags": [], "kind": "rest"}]
                   for (a, b), n in sorted(rest.items())]
 
-    by_id = {n["id"]: n for n in out_nodes}
-    campaigns = []
-    for nid in sorted(breaks):
-        items = breaks[nid]
-        src = Counter(entity_node[a][2:] for a, _, _ in items)
-        tgt = Counter(classes[b]["name"] for _, b, _ in items)
-        sub = Counter(classes[b]["subpackage"] or "(module root)" for _, b, _ in items)
-        campaigns.append({
-            "id": f"camp:{rule.campaign[0]}:{nid[2:]}", "target_module": nid[2:],
-            "title": rule.campaign[1].format(target=nid[2:]), "violations": len(items),
-            "enforced": by_id[nid]["has_rule_test"], "source_modules": len(src),
-            "top_sources": [[k, v] for k, v in sorted(src.items(), key=lambda t: (-t[1], t[0]))[:5]],
-            "top_targets": [[k, v] for k, v in sorted(tgt.items(), key=lambda t: (-t[1], t[0]))[:5]],
-            "target_subpackages": [[k, v] for k, v in sorted(sub.items(), key=lambda t: (-t[1], t[0]))[:5]],
-        })
-    campaigns.sort(key=lambda c: (-c["violations"], c["id"]))
     return {
         "nodes": out_nodes, "edges": edges_out,
         "sccs": cyc,
         "feedback_arc_set": [[a, b, weights[(a, b)]] for a, b in back],
-        "campaigns": campaigns,
         "entity_node": dict(sorted(entity_node.items())),
         "counts": {"modules": len(nodes), "import_edges": len(weights), "rest_edges": len(rest),
                    "largest_scc": max((len(s) for s in cyc), default=0),
                    "largest_scc_by_artifact": {a: len(cyc[i]) for a, i in sorted(largest_by_art.items())},
                    "back_edges": len(back), "cross_module_imports": cross,
-                   "sdp_violations": sdp_violations, "propagation_cost": prop_cost, "modularity_q": mod_q,
-                   "boundary_breaks": sum(len(v) for v in breaks.values())},
+                   "sdp_violations": sdp_violations, "propagation_cost": prop_cost, "modularity_q": mod_q},
     }
 
 
-def _node_evidence(nid, brk, fin, fout, imports, classes, ts_files) -> dict:
-    """Traceable evidence for a node's facts: breaking import lines, and the heaviest neighbours."""
-    file_of = lambda e: (classes.get(e) or ts_files.get(e) or {}).get("file")
+def _node_evidence(nid, fin, fout, imports, classes, ts_files) -> dict:
+    """Traceable evidence for a node's facts: the heaviest neighbours."""
     ev = {}
-    if brk:
-        ev["boundary_breaks_in"] = [{"entity": a, "file": file_of(a), "line": line, "target": b}
-                                    for a, b, line in sorted(brk, key=lambda t: (t[1], t[0]))[:5]] + \
-                                   [{"note": f"evidence lines are in the importing files; {len(brk)} total"}]
     if fin:
         ev["fan_in_modules"] = [{"module": x, "imports": imports[(x, nid)]["weight"]}
                                 for x in sorted(fin, key=lambda x: (-imports[(x, nid)]["weight"], x))[:8]]
@@ -681,7 +647,6 @@ def _fused_fact(artifact, c, mem, pair_lines, medges, mnodes, bf, rf, sup, file_
             pairs.append({"a": x, "b": y,
                           "behaviour_a_to_b": len(xy), "behaviour_b_to_a": len(yx),
                           "imports_a_to_b": wxy, "imports_b_to_a": wyx,
-                          "breaks_a_to_b": mxy.get("breaks", 0), "breaks_b_to_a": myx.get("breaks", 0),
                           "samples_a_to_b": _samples(xy, file_of), "samples_b_to_a": _samples(yx, file_of)})
     sccs = {mnodes.get(x, {}).get("scc") for x in mem}
     return {
@@ -689,7 +654,6 @@ def _fused_fact(artifact, c, mem, pair_lines, medges, mnodes, bf, rf, sup, file_
         "modules": mem,
         "sizes": [[x, bf["by_mod"][x][c], sum(bf["by_mod"][x].values())] for x in mem],
         "behaviour_edges_between": sum(p["behaviour_a_to_b"] + p["behaviour_b_to_a"] for p in pairs),
-        "boundary_breaks_between": sum(p["breaks_a_to_b"] + p["breaks_b_to_a"] for p in pairs),
         "same_scc": len(sccs) == 1 and None not in sccs, "pairs": pairs,
         "support": sup(lambda i: len({rf[i]["home"][x] for x in mem}) == 1)}
 
@@ -699,14 +663,14 @@ def lens(comp_view: dict, module_map: dict, m: dict, shared: dict[str, str], res
     """The clustering read against the declared modules (ADR 0018). Facts only, per clustered artifact.
 
     Inputs: `comp_view` from `build` (which artifacts are clustered and their entities), `module_map` from
-    `module_map` (entity → declared module node, edge breaks, cycles), the model `m` and the shared-code kinds.
+    `module_map` (entity → declared module node, edges, cycles), the model `m` and the shared-code kinds.
     The base run is the Louvain of `build` (sorted node order); K support runs repeat it with node orders
     sha1(f"{salt}|{id}"), salts 0..K-1, same seed and graph. A module's *home* in a run is the cluster holding
     the plurality of its members in the artifact (ties → smallest cluster label).
 
     - fused: ≥2 declared modules with the same home that are connected by behaviour edges among themselves
       (a home shared only through third parties is listed under `co_clustered_without_edges`). Evidence: behaviour import edges between every ordered
-      pair of members (count + sample lines), all import weights and boundary breaks between them (module_map
+      pair of members (count + sample lines), all import weights between them (module_map
       edges), and whether all members lie in one cycle (module_map `scc`).
     - split: a declared module that is the dominant module (plurality) of ≥2 clusters, i.e. it falls into
       several parts of its own. Evidence: every cluster holding its members, with sizes and the modules homed

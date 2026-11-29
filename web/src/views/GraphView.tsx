@@ -44,7 +44,7 @@ import { Checkbox } from "@/components/ui/checkbox"
 import { Label } from "@/components/ui/label"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import { Slider } from "@/components/ui/slider"
-import { DEFAULT_CONFIG, getFindingsForDimension, isGraphFiltered } from "@/lib/config"
+import { DEFAULT_CONFIG, dimensionLabel, getFindingsForDimension, isGraphFiltered } from "@/lib/config"
 import { fmt, instabilityLabel } from "@/lib/format"
 import { cn } from "@/lib/utils"
 import type { Artifact, Dimension, FixFirstItem, Report, UiConfig } from "@/types"
@@ -62,13 +62,12 @@ interface Props {
   onSnapshotChange: (index: number) => void
 }
 
-type RawEdge = { a: string; b: string; w: number; back: boolean; brk: number; sdp: boolean }
+type RawEdge = { a: string; b: string; w: number; back: boolean; sdp: boolean }
 
 interface CompNodeData extends Record<string, unknown> {
   label: string
   fanIn: number
   fanOut: number
-  breaks: number
   inCycle: boolean
   hasFixFirst: boolean
   dimFindingCount: number
@@ -84,7 +83,6 @@ interface ArtifactNodeData extends Record<string, unknown> {
   files: number
   componentCount: number
   cycleCount: number
-  breaks: number
   fixFirstCount: number
   drillable: boolean
 }
@@ -108,7 +106,7 @@ const ComponentNode = memo(function ComponentNode({ id, data }: NodeProps<FlowNo
   const isDimHot = data.dimFindingCount > 0
   const hasWarning =
     data.activeDimension === "coupling"
-      ? data.hasFixFirst || data.inCycle || data.breaks > 0
+      ? data.hasFixFirst || data.inCycle
       : isDimHot
 
   return (
@@ -171,8 +169,6 @@ const ComponentNode = memo(function ComponentNode({ id, data }: NodeProps<FlowNo
                 ? "co-chg"
                 : "smell"}
           </span>
-        ) : data.breaks > 0 ? (
-          <span className="text-amber-600 dark:text-amber-400">{fmt(data.breaks)} brk</span>
         ) : !hasWarning ? (
           <span className="font-sans text-emerald-700 dark:text-emerald-400">Clean</span>
         ) : null}
@@ -401,7 +397,6 @@ function GraphViewInner({
           b: b.replace(/^m:/, ""),
           w,
           back: x.back_edge,
-          brk: x.breaks,
           sdp: !!x.sdp_violation,
         })),
     [rawEdges],
@@ -468,7 +463,6 @@ function GraphViewInner({
           files: a.files,
           componentCount: mods.length,
           cycleCount: mods.filter((m) => m.in_largest_scc).length,
-          breaks: mods.reduce((s, m) => s + m.boundary_breaks_in, 0),
           fixFirstCount: fixCount,
           drillable: mods.length > 0,
         },
@@ -557,7 +551,7 @@ function GraphViewInner({
     for (const m of baseMods) {
       const hasWarning =
         config.activeDimension === "coupling"
-          ? fixFirstModules.has(m.name) || m.in_largest_scc || m.boundary_breaks_in > 0
+          ? fixFirstModules.has(m.name) || m.in_largest_scc
           : (dimFindingCounts.get(m.name) ?? 0) > 0
       if (hasWarning) problemSet.add(m.name)
     }
@@ -687,7 +681,6 @@ function GraphViewInner({
           label: mod.name,
           fanIn: mod.fan_in_modules,
           fanOut: mod.fan_out_modules,
-          breaks: mod.boundary_breaks_in,
           inCycle: mod.in_largest_scc,
           hasFixFirst: fixFirstModules.has(mod.name),
           dimFindingCount: dimFindingCounts.get(mod.name) ?? 0,
@@ -933,7 +926,7 @@ function GraphViewInner({
                       <span className="h-0.5 w-4 rounded-full bg-rose-500" /> Upward cycle back-edge
                     </li>
                     <li className="inline-flex items-center gap-1.5">
-                      <span className="h-0.5 w-4 rounded-full bg-amber-500" /> Boundary break or SDP violation
+                      <span className="h-0.5 w-4 rounded-full bg-amber-500" /> SDP violation
                     </li>
                     <li className="inline-flex items-center gap-1.5">
                       <span className="size-2 rounded-full bg-rose-500" /> Verified Fix-First issue
@@ -956,7 +949,7 @@ function GraphViewInner({
                 <span className="truncate">
                   <b>{hoveredMod.name}</b> · I={instabilityLabel(hoveredMod.instability).short} (
                   {instabilityLabel(hoveredMod.instability).label}) · {hoveredMod.fan_in_modules} in /{" "}
-                  {hoveredMod.fan_out_modules} out · {fmt(hoveredMod.boundary_breaks_in)} breaks in
+                  {hoveredMod.fan_out_modules} out
                 </span>
                 {!hover && !railHover && focusModule && (
                   <Button variant="outline" size="xs" onClick={onClearFocus} className="h-5 shrink-0 px-1.5 text-[11px]">
@@ -1089,11 +1082,6 @@ function DriftPanel({ report }: { report: Report }) {
       hint: "Upward module dependencies creating cycles.",
     },
     {
-      key: "boundary_breaks",
-      label: "Boundary breaks",
-      hint: "Cross-module imports bypassing public API packages.",
-    },
-    {
       key: "sdp_violations",
       label: "SDP violations",
       hint: "Edges where a stable module depends on a more volatile one.",
@@ -1154,14 +1142,7 @@ function FixFirstRail({
   if (!useRubric) {
     const dimList = getFindingsForDimension(report, config.activeDimension)
     const top = dimList.slice(0, 8)
-    const heading =
-      config.activeDimension === "change_risk"
-        ? "Change hotspots"
-        : config.activeDimension === "code_smells"
-          ? "Code smells & cohesion"
-          : config.activeDimension === "hidden_coupling"
-            ? "Hidden coupling (co-change)"
-            : "Top candidates"
+    const heading = dimensionLabel(config.activeDimension)
     return (
       <aside className="flex min-w-0 flex-col gap-3 xl:sticky xl:top-20 xl:self-start" aria-labelledby="top-findings-heading">
         <div className="flex min-h-7 items-center justify-between gap-2">
@@ -1239,7 +1220,7 @@ function FixFirstRail({
       <div className="flex min-h-7 items-center justify-between gap-2">
         <div className="flex items-center gap-1.5">
           <h2 id="fix-first-heading" className="text-sm font-semibold text-heading">
-            Fix first
+            {dimensionLabel(config.activeDimension)}
           </h2>
           <InfoTip title="Fix First (ADR 0017)">
             Top deterministic Stage 5 candidates evaluated against the 6-check atomic rubric. Justified hubs (H3) with 0

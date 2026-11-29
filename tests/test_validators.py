@@ -7,8 +7,8 @@ from faultline.explain import stub_judge, validate_judgment
 PAYLOAD = {
     "finding": {"rank": 1, "dimension": "coupling", "score": 1.2,
                 "entity": {"id": "c:a.b.Foo", "kind": "class", "name": "Foo", "module": "core", "file": "Foo.java"}},
-    "facts": [{"id": "boundary_breaks_in", "value": 12, "percentile": 0.99, "converging": True,
-               "label": "12 imports bypass the rule"},
+    "facts": [{"id": "exposure", "value": 12, "percentile": 0.99, "converging": True,
+               "label": "12% of its classes are used by other modules"},
               {"id": "fan_in_modules", "value": 7, "percentile": 0.98, "converging": True,
                "label": "imported from 7 other modules"}],
     "snippets": [{"id": "s1", "file": "Foo.java", "start": 10, "end": 14,

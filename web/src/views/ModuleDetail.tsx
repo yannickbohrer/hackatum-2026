@@ -1,11 +1,9 @@
 import { useEffect, useMemo, useState } from "react"
 import { ArrowLeft, ChevronDown, Network, Search } from "lucide-react"
 
-import { DimensionSelect } from "@/components/DimensionSelect"
 import { FindingDetail } from "@/components/FindingDetail"
 import { InfoTip } from "@/components/InfoTip"
 import { SubHeading } from "@/components/layout"
-import { MockRankingBadge } from "@/components/MockRanking"
 import { ModuleEgoGraph } from "@/components/ModuleEgoGraph"
 import { DimensionPill } from "@/components/Pills"
 import { Badge } from "@/components/ui/badge"
@@ -14,7 +12,7 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/component
 import { Input } from "@/components/ui/input"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
-import { getFindingsForDimension } from "@/lib/config"
+import { dimensionLabel, getFindingsForDimension } from "@/lib/config"
 import { codeSpans, fmt, instabilityLabel } from "@/lib/format"
 import { cn } from "@/lib/utils"
 import type { Finding, Module, Report, RubricJudgment, Snippet, UiConfig } from "@/types"
@@ -24,7 +22,6 @@ interface Props {
   moduleName: string
   selectedFindingId: string | null
   config: UiConfig
-  onConfigChange: (patch: Partial<UiConfig>) => void
   backLabel: string
   onBack: () => void
   onSelectModule: (name: string) => void
@@ -37,7 +34,6 @@ interface Conn {
   other: string
   weight: number
   back: boolean
-  breaks: number
   sdp: boolean
 }
 
@@ -46,7 +42,6 @@ export function ModuleDetail({
   moduleName,
   selectedFindingId,
   config,
-  onConfigChange,
   backLabel,
   onBack,
   onSelectModule,
@@ -72,8 +67,8 @@ export function ModuleDetail({
       if ((meta.kind ?? "imports") !== "imports") continue   // REST calls are not imports
       const a = aRaw.replace(/^m:/, "")
       const b = bRaw.replace(/^m:/, "")
-      if (b === moduleName) inc.push({ other: a, weight: w, back: meta.back_edge, breaks: meta.breaks, sdp: !!meta.sdp_violation })
-      if (a === moduleName) out.push({ other: b, weight: w, back: meta.back_edge, breaks: meta.breaks, sdp: !!meta.sdp_violation })
+      if (b === moduleName) inc.push({ other: a, weight: w, back: meta.back_edge, sdp: !!meta.sdp_violation })
+      if (a === moduleName) out.push({ other: b, weight: w, back: meta.back_edge, sdp: !!meta.sdp_violation })
     }
     inc.sort((x, y) => y.weight - x.weight || x.other.localeCompare(y.other))
     out.sort((x, y) => y.weight - x.weight || x.other.localeCompare(y.other))
@@ -90,10 +85,25 @@ export function ModuleDetail({
   }, [incoming, outgoing, moduleName])
   const cycleSize = useMemo(() => report.modules.filter((m) => m.in_largest_scc).length, [report.modules])
 
-  const moduleFindings = useMemo(
-    () => getFindingsForDimension(report, config.activeDimension).filter((f) => f.modules.includes(moduleName)),
-    [report, moduleName, config.activeDimension],
-  )
+  // The dimension is chosen on the previous page. If it has nothing in this module, list every
+  // finding of the module instead of an empty "No findings" next to an open finding.
+  const { moduleFindings, showingAll } = useMemo(() => {
+    const inModule = (f: Finding) => f.modules.includes(moduleName)
+    const active = getFindingsForDimension(report, config.activeDimension).filter(inModule)
+    if (active.length > 0) return { moduleFindings: active, showingAll: false }
+    const seen = new Set<string>()
+    const all: Finding[] = []
+    for (const list of [...Object.values(report.dimension_rankings ?? {}), report.findings]) {
+      for (const f of list ?? []) {
+        if (inModule(f) && !seen.has(f.id)) {
+          seen.add(f.id)
+          all.push(f)
+        }
+      }
+    }
+    return { moduleFindings: all, showingAll: true }
+  }, [report, moduleName, config.activeDimension])
+  const filterLabel = dimensionLabel(config.activeDimension)
 
   const filteredFindings = useMemo(() => {
     const q = findingQuery.trim().toLowerCase()
@@ -141,7 +151,6 @@ export function ModuleDetail({
     filteredFindings[0] ??
     null
   const roleBrief = report.module_roles[mod.id]
-  const modSummary = report.module_summaries?.[mod.name]
   const inst = instabilityLabel(mod.instability)
 
   return (
@@ -188,19 +197,6 @@ export function ModuleDetail({
               </Button>
             </CollapsibleTrigger>
           </div>
-          {modSummary && (
-            <p className="max-w-3xl text-sm leading-relaxed text-muted-foreground">
-              {codeSpans(modSummary).map((part, i) =>
-                part.code ? (
-                  <code key={i} className="rounded bg-muted px-1 py-0.5 font-mono text-xs text-foreground">
-                    {part.text}
-                  </code>
-                ) : (
-                  <span key={i}>{part.text}</span>
-                ),
-              )}
-            </p>
-          )}
           <CollapsibleContent className="flex flex-col gap-3">
             {roleBrief && (
               <p className="max-w-3xl text-sm leading-relaxed text-muted-foreground">
@@ -222,15 +218,9 @@ export function ModuleDetail({
                 { label: "incoming modules", value: String(mod.fan_in_modules), hint: "Modules that import from this one" },
                 { label: "outgoing modules", value: String(mod.fan_out_modules), hint: "Modules this one imports from" },
                 { label: "exposure", value: `${Math.round(mod.exposure * 100)}%`, hint: "Share of this module's classes that other modules use" },
-                {
-                  label: "breaks in",
-                  value: fmt(mod.boundary_breaks_in),
-                  hint: "Imports from other modules that bypass this module's api, domain or dto packages",
-                  warn: mod.boundary_breaks_in > 0,
-                },
               ].map((x) => (
                 <div key={x.label} className="flex items-baseline gap-1.5" title={x.hint}>
-                  <dd className={cn("font-semibold tabular-nums", x.warn ? "text-amber-700 dark:text-amber-300" : "text-foreground")}>
+                  <dd className="font-semibold tabular-nums text-foreground">
                     {x.value}
                   </dd>
                   <dt>{x.label}</dt>
@@ -262,14 +252,18 @@ export function ModuleDetail({
         <aside className="flex min-w-0 flex-col gap-3 lg:sticky lg:top-20 lg:max-h-[calc(100vh-6rem)] lg:self-start lg:border-l lg:border-border lg:pl-6">
           <SubHeading count={filteredFindings.length === moduleFindings.length ? moduleFindings.length : `${filteredFindings.length}/${moduleFindings.length}`}>
             Findings in {mod.name}
-            <MockRankingBadge report={report} />
+            <span
+              title="Filter chosen on the previous page"
+              className="ml-2 inline-flex items-center rounded-full border border-border bg-muted/50 px-2 py-0.5 align-middle text-[11px] font-normal text-muted-foreground"
+            >
+              {filterLabel}
+            </span>
           </SubHeading>
-          <DimensionSelect
-            size="sm"
-            value={config.activeDimension}
-            onChange={(activeDimension) => onConfigChange({ activeDimension })}
-            className="w-full"
-          />
+          {showingAll && (
+            <p className="text-xs leading-relaxed text-muted-foreground">
+              No {filterLabel} findings in this module, so all of its findings are shown.
+            </p>
+          )}
           {moduleFindings.length > 8 && (
             <div className="relative">
               <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
@@ -395,7 +389,6 @@ function ConnectionTable({
         <TableRow className="text-xs hover:bg-transparent [&>th]:font-normal [&>th]:text-muted-foreground">
           <TableHead className="pl-0">{direction === "from" ? "From module" : "To module"}</TableHead>
           <TableHead className="text-right">Imports</TableHead>
-          <TableHead className="text-right">Boundary breaks</TableHead>
           <TableHead className="text-right">SDP violation</TableHead>
           <TableHead className="pr-0 text-right">Back-edge</TableHead>
         </TableRow>
@@ -416,11 +409,6 @@ function ConnectionTable({
               </button>
             </TableCell>
             <TableCell className="text-right font-mono text-xs">{fmt(c.weight)}</TableCell>
-            <TableCell
-              className={cn("text-right font-mono text-xs", c.breaks > 0 ? "text-amber-700 dark:text-amber-400" : "text-muted-foreground")}
-            >
-              {c.breaks > 0 ? fmt(c.breaks) : "–"}
-            </TableCell>
             <TableCell className="text-right text-xs">
               {c.sdp ? <span className="font-medium text-amber-700 dark:text-amber-300">yes</span> : <span className="text-muted-foreground">–</span>}
             </TableCell>

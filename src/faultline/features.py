@@ -30,7 +30,7 @@ Features. Tiers come from the owning artifact: `web` (runtime browser), `library
   (or the library artifact's) name; a clash is resolved by suffixing the tier / artifact name.
 
 Feature edges sum the module_map edges between parts of different features: imports keep weight, data_only,
-utility, behaviour, breaks, the number of module edges that are back edges and their weight; REST edges keep the
+utility, behaviour, the number of module edges that are back edges and their weight; REST edges keep the
 calls. Imports and REST between parts of one feature are reported on the feature (`internal`). Feature cycles are
 the SCCs of the feature import graph (`graphalgo.sccs`).
 """
@@ -263,11 +263,10 @@ def build(module_map: dict, unit_view: dict, rest: dict, cfg: dict | None = None
             it["rest_calls" if kind == "rest" else "imports"] += w
             continue
         rec = agg.setdefault((fa, fb, kind), {"source": fa, "target": fb, "kind": kind, "weight": 0,
-                                              "module_edges": 0, "breaks": 0, "back_edges": 0, "back_edge_weight": 0}
+                                              "module_edges": 0, "back_edges": 0, "back_edge_weight": 0}
                              | ({"data_only": 0, "utility": 0, "behaviour": 0} if kind == "imports" else {}))
         rec["weight"] += w
         rec["module_edges"] += 1
-        rec["breaks"] += at.get("breaks", 0)
         if at.get("back_edge"):
             rec["back_edges"] += 1
             rec["back_edge_weight"] += w

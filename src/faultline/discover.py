@@ -2,7 +2,7 @@
 
 Infers the minimal language root layout needed by `model.build` purely from `git ls-tree` files,
 `deploy.discover` build facts, and `units.artifacts` — no `repos.yaml` language config, no architecture
-rules (boundary breaks are omitted), and no LLM calls. Deterministic and byte-identical across runs.
+rules, and no LLM calls. Deterministic and byte-identical across runs.
 """
 
 from __future__ import annotations

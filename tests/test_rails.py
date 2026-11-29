@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 
-from faultline import components, model_ruby, rules
+from faultline import components, model_ruby
 
 FILES = {
     "app/models/application_record.rb": "class ApplicationRecord < ActiveRecord::Base\n  self.abstract_class = true\nend\n",
@@ -45,12 +45,6 @@ CFG = {
     "name": "railsmini",
     "ruby": {"roots": ["app", "lib"], "js_root": "app/assets/javascripts", "shared_module": "application",
              "fold_namespaces": ["api"], "inflections": {}},
-    "rules": {"kind": "layers",
-              "layers": {"model": ["app/models/*"], "controller": ["app/controllers/*_controller.rb"],
-                         "helper": ["app/helpers/*"], "lib": ["lib/*"]},
-              "forbidden": [["model", "controller"], ["model", "helper"], ["controller", "controller"],
-                            ["lib", "model"]],
-              "except": ["ApplicationController", "ApiController"]},
 }
 
 
@@ -102,25 +96,18 @@ def test_association_and_reference_edges(tmp_path):
     assert st["js_directives"] == 2 and st["js_directives_resolved"] == 1
 
 
-def test_layer_rule(tmp_path):
+def test_resource_map(tmp_path):
     rb = _build(tmp_path)
-    c, rule = rb["classes"], rules.compile(CFG)
-    assert rule.violates(c["c:Changeset"], c["c:ChangesetsController"])          # model → controller
-    assert not rule.violates(c["c:ChangesetsController"], c["c:Changeset"])      # controller → model is fine
-    assert not rule.violates(c["c:Api::ChangesetsController"], c["c:ApiController"])   # excepted base
-    assert not rule.violates(c["c:ApiController"], c["c:ApplicationController"])
-    assert rule.violates(c["c:BoundingBox"], c["c:Changeset"])                    # lib → model
-    # the map counts the cross-module break, deterministically
+    c = rb["classes"]
+    # the map over the declared resource modules is deterministic
     m = {"classes": c, "class_edges": rb["class_edges"], "ts_files": rb["ts_files"], "ts_edges": rb["ts_edges"]}
     groups = components.declared_groups(m, {"artifacts": []})
     assert "m:changesets" in groups and "m:changesets (web)" in groups
     g1 = components.partition_graph(groups, m, CFG, {})
     g2 = components.partition_graph(groups, m, CFG, {})
     assert json.dumps(g1, sort_keys=True, default=str) == json.dumps(g2, sort_keys=True, default=str)
-    brk = {n["id"]: n["boundary_breaks_in"] for n in g1["nodes"]}
-    assert brk["m:changesets"] == 1                       # lib/bounding_box.rb → Changeset (cross-module)
-    # model → own controller is in the same resource module: a layer break, but not across modules
-    assert g1["counts"]["boundary_breaks"] == 1
+    fan_in = {n["id"]: n["fan_in_modules"] for n in g1["nodes"]}
+    assert fan_in["m:changesets"] >= 1                    # lib/bounding_box.rb → Changeset (cross-module)
 
 
 def test_inflection():

@@ -14,13 +14,13 @@ def _node(nid: str, art: str, n: int = 2, loc: int = 10):
     return {"id": nid, "name": nid[2:], "artifact": art, "classes": n, "files": n, "loc": loc}
 
 
-def _imp(a, b, w, data=0, util=0, brk=0, back=False):
+def _imp(a, b, w, data=0, util=0, back=False):
     return [a, b, w, {"kind": "imports", "data_only": data, "utility": util, "behaviour": w - data - util,
-                      "breaks": brk, "back_edge": back}]
+                      "back_edge": back}]
 
 
 def _rest(a, b, w):
-    return [a, b, w, {"kind": "rest", "breaks": 0, "back_edge": False}]
+    return [a, b, w, {"kind": "rest", "back_edge": False}]
 
 
 def _cand(name, a=False, b=False, c=False, fw=None, lang="java"):
@@ -39,7 +39,7 @@ def _map():
     edges = [_rest("m:exam (web)", "m:exam", 9), _rest("m:exam (web)", "m:grading", 1),
              _rest("m:dashboard (web)", "m:grading", 3), _rest("m:dashboard (web)", "m:billing", 2),
              _rest("m:split (web)", "m:grading", 2), _rest("m:split (web)", "m:billing", 2),
-             _imp("m:exam", "m:grading", 5, data=2, util=1, brk=1), _imp("m:exam_items", "m:grading", 3, back=True),
+             _imp("m:exam", "m:grading", 5, data=2, util=1), _imp("m:exam_items", "m:grading", 3, back=True),
              _imp("m:grading", "m:exam", 2, back=True), _imp("m:exam (web)", "m:ui:button (web)", 4),
              _imp("m:exam (web)", "m:ui:table (web)", 1), _imp("m:ui:button (web)", "m:ui:table (web)", 7)]
     return {"nodes": nodes, "edges": edges, "entity_node": {}}
@@ -102,8 +102,8 @@ def test_feature_edges_are_summed():
     out = features.build(_map(), _units(), {}, {})
     e = {(x["source"], x["target"], x["kind"]): x for x in out["feature_edges"]}
     eg = e[("feat:exam", "feat:grading", "imports")]
-    assert (eg["weight"], eg["data_only"], eg["utility"], eg["behaviour"], eg["breaks"], eg["module_edges"]) == \
-        (5, 2, 1, 2, 1, 1)
+    assert (eg["weight"], eg["data_only"], eg["utility"], eg["behaviour"], eg["module_edges"]) == \
+        (5, 2, 1, 2, 1)
     assert e[("feat:exam", "feat:ui", "imports")]["weight"] == 5      # two module edges into one library feature
     assert e[("feat:exam", "feat:ui", "imports")]["module_edges"] == 2
     assert e[("feat:exam", "feat:grading", "rest")]["weight"] == 1

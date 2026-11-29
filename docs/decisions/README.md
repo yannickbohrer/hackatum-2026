@@ -22,3 +22,4 @@ Short ADRs: context, decision, consequences. Add a new numbered file instead of 
 | [0016](0016-clustering-as-data-foundation.md) | The clustering is the data foundation of every view (Graph, Modules, KPIs, Components) | Superseded by 0018 |
 | [0017](0017-llm-judge-rubric-and-verification.md) | Grounded LLM-as-a-Judge rubric, verification, and Stage 5→6 contract | Accepted |
 | [0018](0018-declared-map-clustering-lens.md) | Declared structure is the map (roles → cross-tier features → modules); clustering is a lens (fused / split / misplaced with support); 3 repos | Accepted |
+| [0019](0019-no-boundary-breaks.md) | No boundary breaks, architecture rules or campaigns | Accepted |

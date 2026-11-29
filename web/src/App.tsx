@@ -445,7 +445,6 @@ export default function App() {
             moduleName={selectedModule}
             selectedFindingId={selectedFindingId}
             config={config}
-            onConfigChange={updateConfig}
             backLabel={VIEW_LABELS[view]}
             onBack={() => navigate({ view })}
             onSelectModule={(name) => openModule(name)}

@@ -24,7 +24,6 @@ CONFIG = {
     "name": "fixture",
     "github": None,
     "java": {"main_root": "src/main/java", "test_root": "src/test/java", "root_package": ROOT_PKG},
-    "rules": {"kind": "allowed_subpackages", "allowed": ["api", "domain", "dto"]},
     "window_days": 365,
 }
 
@@ -75,16 +74,11 @@ MUTANTS = {
     # billing and shipping did not know each other; now they use each other's api
     "new_cycle": {"billing/service/InvoiceService": ["shipping.api.ShippingApi"],
                   "shipping/service/ShippingService": ["billing.api.BillingApi"]},
-    # orders reaches into catalog's internal service package
-    "boundary_break": {"orders/web/OrderResource": ["catalog.service.PriceCalculator"],
-                       "billing/service/InvoiceService": ["catalog.service.PriceCalculator"]},
 }
 MUTANT_EDGES = {
     "upward_import": [("core/api/AuditApi", "billing/api/BillingApi")],
     "new_cycle": [("billing/service/InvoiceService", "shipping/api/ShippingApi"),
                   ("shipping/service/ShippingService", "billing/api/BillingApi")],
-    "boundary_break": [("orders/web/OrderResource", "catalog/service/PriceCalculator"),
-                       ("billing/service/InvoiceService", "catalog/service/PriceCalculator")],
 }
 DTO = "core/dto/MoneyDTO"
 

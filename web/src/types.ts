@@ -41,8 +41,6 @@ export interface StructuralContext {
     weighted_churn?: number
     cyclomatic_complexity: number
     loc: number
-    boundary_breaks_in?: number
-    boundary_breaks_out?: number
     back_edge_imports?: number
   }
   scc_context: {
@@ -179,29 +177,17 @@ export interface Module {
   exposure: number
   fan_in_modules: number
   fan_out_modules: number
-  boundary_breaks_in: number
   has_rule_test: boolean
   in_largest_scc: boolean
   top_classes: string[]
   deployable_unit?: string
 }
 
-export interface Campaign {
-  id: string
-  title: string
-  target_module: string
-  violations: number
-  enforced: boolean
-  source_modules: number
-  top_sources: [string, number][]
-  top_targets: [string, number][]
-}
-
 export type ModuleEdge = [
   string,
   string,
   number,
-  { back_edge: boolean; breaks: number; sdp_violation?: boolean; flags?: string[]; kind?: "imports" | "rest" },
+  { back_edge: boolean; sdp_violation?: boolean; flags?: string[]; kind?: "imports" | "rest" },
 ]
 
 export interface MonthlyChurnPoint {
@@ -221,7 +207,7 @@ export interface DriftDiff {
   s1: { sha: string; committed_at: string }
   kpis: Record<string, KpiDelta>
   D1_NEW_CYCLES_INTRODUCED: { largest_scc_delta: number; back_edges_delta: number; new_modules_in_largest_scc: string[]; new_back_edges: [string, string][]; triggered: boolean }
-  D2_CROSS_MODULE_EROSION: { boundary_breaks_delta: number; sdp_violations_delta: number; top_eroded_modules: { module: string; delta: number }[]; triggered: boolean }
+  D2_CROSS_MODULE_EROSION: { sdp_violations_delta: number; triggered: boolean }
   D3_CONCENTRATED_HOTSPOT_GROWTH: { top_growing_hotspots: { entity_id: string; name: string; module: string; churn_delta: number; complexity_delta: number }[]; triggered: boolean }
 }
 
@@ -260,7 +246,6 @@ export interface Report {
     module_edges: number
     largest_scc: number
     cross_module_imports: number
-    boundary_breaks: number
     back_edges: number
     sdp_violations?: number
     propagation_cost?: number
@@ -296,7 +281,6 @@ export interface Report {
   module_edges: ModuleEdge[]
   module_roles: Record<string, string>
   dsm: { order: string[] }
-  campaigns: Campaign[]
   findings: Finding[]
   /** Deterministic multi-dimension rankings (Phase 1: coupling, change_risk, code_smells) */
   dimension_rankings?: Partial<Record<Dimension, Finding[]>>
@@ -442,7 +426,7 @@ export interface Components {
   client_server_pairs: [string, string, number][]
 }
 
-export type EdgeMode = "back" | "breaks" | "sdp" | "all"
+export type EdgeMode = "back" | "sdp" | "all"
 export type ArtifactFilter = "all" | "server" | "web"
 export type TimelineMode = "date_range" | "commits"
 
@@ -495,7 +479,6 @@ export interface FeatureEdge {
   target: string
   kind: "imports" | "rest"
   weight: number
-  breaks: number
   back_edges: number
 }
 
@@ -536,7 +519,7 @@ export interface LensFinding {
   artifact: string
   modules: string[]
   support: number
-  facts: { behaviour_edges_between?: number; boundary_breaks_between?: number; same_scc?: boolean; edges_inside_parts?: number; edges_between_parts?: number }
+  facts: { behaviour_edges_between?: number; same_scc?: boolean; edges_inside_parts?: number; edges_between_parts?: number }
   detail: Record<string, unknown>
   mock: boolean
   snippets?: LensSnippet[]

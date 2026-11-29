@@ -10,19 +10,19 @@ from fixture import CONFIG, make_fixture
 
 # keys web/src/types.ts declares as required on Report / counts / receipt / Module / Finding / Fact
 REPORT_KEYS = {"schema", "repo", "window", "analysis", "counts", "receipt", "modules", "module_edges",
-               "module_roles", "dsm", "campaigns", "findings"}
+               "module_roles", "dsm", "findings"}
 COUNTS = {"java_main_files", "java_loc", "ts_files", "ts_loc", "class_edges", "modules", "module_edges",
-          "largest_scc", "cross_module_imports", "boundary_breaks", "back_edges", "sdp_violations",
+          "largest_scc", "cross_module_imports", "back_edges", "sdp_violations",
           "propagation_cost", "modularity_q", "findings"}
 RECEIPT = {"loc", "static_runtime_s", "llm_backend", "model", "llm_calls", "cache_hits", "cost_eur",
            "citations_verified", "judged", "abstained", "dropped", "parse_coverage"}
 MODULE = {"id", "name", "layer", "classes", "loc", "exposure", "fan_in_modules", "fan_out_modules",
-          "boundary_breaks_in", "has_rule_test", "in_largest_scc", "top_classes"}
+          "has_rule_test", "in_largest_scc", "top_classes"}
 FINDING = {"id", "dimension", "downweight", "entity", "facts", "modules"}
 FACT = {"id", "dimension", "value", "label"}
 
 
-def _report(tmp_path, mutants=("boundary_break", "new_cycle")):
+def _report(tmp_path, mutants=("upward_import", "new_cycle")):
     fx = make_fixture(tmp_path / "repo", mutants)
     a = analyze_snapshot(CONFIG, repos.load_weights(), fx["worktree"], fx["git_dir"], fx["sha"], fx["committed_at"])
     return a, build_report(a, "0" * 64, {"static_runtime_s": 1.5}, fx["worktree"])
@@ -37,7 +37,7 @@ def test_report_contract(tmp_path):
     assert set(r["receipt"]["parse_coverage"]) == {"files", "files_ok"}
     assert all(MODULE <= set(m) for m in r["modules"])
     assert set(r["module_roles"]) == {m["id"] for m in r["modules"]}
-    assert all(isinstance(e, list) and len(e) == 4 and {"back_edge", "breaks"} <= set(e[3]) for e in r["module_edges"])
+    assert all(isinstance(e, list) and len(e) == 4 and {"back_edge", "sdp_violation"} <= set(e[3]) for e in r["module_edges"])
     assert r["findings"], "the planted flaws must produce findings"
     for f in r["findings"]:
         assert FINDING <= set(f) and f["dimension"] in ("coupling", "change_risk")
@@ -70,7 +70,7 @@ def test_foundation_is_declared_modules_fallback(tmp_path):
     assert r["foundation"] == "declared_modules"
     java = {m["name"] for m in a["modules"]}
     assert java <= {m["name"] for m in r["modules"]}   # every declared Java module is a map node
-    assert r["counts"]["boundary_breaks"] == a["counts"]["boundary_breaks"]   # nothing absorbed
+    assert r["counts"]["back_edges"] >= a["counts"]["back_edges"] > 0   # the planted cycle is on the map
 
 
 def test_dimension_rankings_structure_and_determinism(tmp_path):
@@ -136,16 +136,16 @@ def test_stratified_candidates_filters_cap_and_backfill():
         entities[f"c:A{i}"] = {
             "kind": "class", "name": f"A{i}", "module": "modA", "file": f"src/A{i}.java",
             "loc": 100, "data_class": False, "type_kind": "class", "worst_fn": None,
-            "facts": {"boundary_breaks_out": 10 - i, "back_edge_imports": 5},
-            "evidence": {"boundary_breaks_out": [], "back_edge_imports": []},
+            "facts": {"back_edge_weight": 10 - i, "back_edge_imports": 5},
+            "evidence": {"back_edge_weight": [], "back_edge_imports": []},
             "modules": ["modA"],
         }
     for i in range(3):
         entities[f"c:B{i}"] = {
             "kind": "class", "name": f"B{i}", "module": "modB", "file": f"src/B{i}.java",
             "loc": 120, "data_class": False, "type_kind": "class", "worst_fn": None,
-            "facts": {"boundary_breaks_out": 8 - i, "back_edge_imports": 3},
-            "evidence": {"boundary_breaks_out": [], "back_edge_imports": []},
+            "facts": {"back_edge_weight": 8 - i, "back_edge_imports": 3},
+            "evidence": {"back_edge_weight": [], "back_edge_imports": []},
             "modules": ["modB"],
         }
     # 4 change_risk candidates across modC and modD
@@ -163,22 +163,22 @@ def test_stratified_candidates_filters_cap_and_backfill():
     entities["c:Tiny"] = {
         "kind": "class", "name": "Tiny", "module": "modE", "file": "src/Tiny.java",
         "loc": 12, "data_class": False, "type_kind": "class", "worst_fn": None,
-        "facts": {"boundary_breaks_out": 99}, "evidence": {}, "modules": ["modE"],
+        "facts": {"back_edge_weight": 99}, "evidence": {}, "modules": ["modE"],
     }
     entities["c:Dto"] = {
         "kind": "class", "name": "Dto", "module": "modE", "file": "src/Dto.java",
         "loc": 200, "data_class": True, "type_kind": "class", "worst_fn": None,
-        "facts": {"boundary_breaks_out": 99}, "evidence": {}, "modules": ["modE"],
+        "facts": {"back_edge_weight": 99}, "evidence": {}, "modules": ["modE"],
     }
     entities["c:Barrel"] = {
         "kind": "ts_file", "name": "index", "module": "modE", "file": "src/index.ts",
         "loc": 100, "data_class": False, "type_kind": "file", "worst_fn": None,
-        "facts": {"boundary_breaks_out": 99}, "evidence": {}, "modules": ["modE"],
+        "facts": {"back_edge_weight": 99}, "evidence": {}, "modules": ["modE"],
     }
     entities["c:Gen"] = {
         "kind": "class", "name": "Gen", "module": "modE", "file": "src/Gen.java",
         "loc": 100, "generated": True, "data_class": False, "type_kind": "class", "worst_fn": None,
-        "facts": {"boundary_breaks_out": 99}, "evidence": {}, "modules": ["modE"],
+        "facts": {"back_edge_weight": 99}, "evidence": {}, "modules": ["modE"],
     }
 
     # 4 code_smells candidates across modF and modG (LCOM4 >= 2)
@@ -198,7 +198,7 @@ def test_stratified_candidates_filters_cap_and_backfill():
         "modules": [{"id": f"m:{m}", "name": m, "classes": 5, "loc": 500}
                     for m in ("modA", "modB", "modC", "modD", "modE", "modF", "modG")],
         "module_edges": [],
-        "fact_dimensions": {"boundary_breaks_out": "coupling", "back_edge_imports": "coupling",
+        "fact_dimensions": {"back_edge_weight": "coupling", "back_edge_imports": "coupling",
                             "churn": "change_risk", "complexity": "change_risk"},
         "entities": entities,
         "facts_extra": {"lcom4": lcom4_map, "lcom4_ts": {}},
@@ -259,7 +259,7 @@ def test_diff_analyses_and_drift_judge_and_determinism(tmp_path, monkeypatch):
 
     monkeypatch.setenv("FAULTLINE_LLM", "stub")
     fx0 = make_fixture(tmp_path / "r0", mutants=())
-    fx1 = make_fixture(tmp_path / "r1", mutants=("boundary_break", "new_cycle"))
+    fx1 = make_fixture(tmp_path / "r1", mutants=("upward_import", "new_cycle"))
     w = repos.load_weights()
     a0 = analyze_snapshot(CONFIG, w, fx0["worktree"], fx0["git_dir"], fx0["sha"], fx0["committed_at"])
     a1 = analyze_snapshot(CONFIG, w, fx1["worktree"], fx1["git_dir"], fx1["sha"], fx1["committed_at"])
@@ -269,8 +269,8 @@ def test_diff_analyses_and_drift_judge_and_determinism(tmp_path, monkeypatch):
 
     diff = report.diff_analyses(a0, a1)
     assert diff["D1_NEW_CYCLES_INTRODUCED"]["triggered"] is True
-    assert diff["D2_CROSS_MODULE_EROSION"]["triggered"] is True
-    assert diff["kpis"]["boundary_breaks"]["delta"] > 0
+    assert "boundary_breaks_delta" not in diff["D2_CROSS_MODULE_EROSION"]
+    assert diff["kpis"]["back_edges"]["delta"] > 0
 
     rep = explain.build_explained_report(a1, "sha1", {"static_runtime_s": 0.2}, fx1["worktree"],
                                          top_n=4, weights=w, s0_analysis=a0)
@@ -328,7 +328,7 @@ def test_lazy_on_demand_judge_persists_rubric_without_touching_analysis(tmp_path
 
     monkeypatch.setenv("FAULTLINE_LLM", "stub")
     monkeypatch.setattr(web, "OUT", tmp_path / "out")
-    fx = make_fixture(tmp_path / "repo", mutants=("boundary_break", "new_cycle"))
+    fx = make_fixture(tmp_path / "repo", mutants=("upward_import", "new_cycle"))
     monkeypatch.setattr(repos, "worktree", lambda _r, _s: fx["worktree"])
 
     w = repos.load_weights()
@@ -359,7 +359,7 @@ def test_lazy_on_demand_judge_persists_rubric_without_touching_analysis(tmp_path
 
 def test_foundation_uses_component_map_when_present(tmp_path):
     import subprocess
-    fx = make_fixture(tmp_path / "repo", ("boundary_break", "new_cycle"))
+    fx = make_fixture(tmp_path / "repo", ("upward_import", "new_cycle"))
     # Commit a Gradle build file so deploy/units detect an executable artifact and build component_map
     (fx["worktree"] / "build.gradle").write_text("plugins { id 'java' }\n")
     env = {"GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t", "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@t"}
@@ -414,11 +414,11 @@ def test_score_is_mean_of_present_facts_not_padded_to_three():
 
     cands = {
         "a": {"kind": "class", "name": "A", "module": "m", "file": "A.java", "modules": ["m"],
-              "facts": {"boundary_breaks_out": 10}, "evidence": {}},
+              "facts": {"back_edge_weight": 10}, "evidence": {}},
         "b": {"kind": "class", "name": "B", "module": "m", "file": "B.java", "modules": ["m"],
-              "facts": {"boundary_breaks_out": 5, "back_edge_imports": 5, "sdp_violation": 5}, "evidence": {}},
+              "facts": {"back_edge_weight": 5, "back_edge_imports": 5, "sdp_violation": 5}, "evidence": {}},
     }
-    out = _score_dimension("coupling", cands, {"boundary_breaks_out": 1.0, "back_edge_imports": 1.0,
+    out = _score_dimension("coupling", cands, {"back_edge_weight": 1.0, "back_edge_imports": 1.0,
                                                "sdp_violation": 1.0}, {})
     by = {f["entity"]["id"]: f["score"] for f in out}
     assert by["a"] == 1.0  # a lone maximal fact is not diluted by two empty slots

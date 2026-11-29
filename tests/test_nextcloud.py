@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from faultline import deploy, model_js, model_php, rules
+from faultline import deploy, model_js, model_php
 
 MODULES = [
     {"match": "apps/*", "module": "apps/{id}", "id_xml": "appinfo/info.xml"},
@@ -17,8 +17,6 @@ MODULES = [
 CFG = {
     "php": {"roots": ["apps", "core", "lib"], "modules": MODULES},
     "js": {"roots": ["apps/*/src", "core/src"], "paths": {"~/*": ["*"]}},
-    "rules": {"kind": "forbidden_namespace", "sources": ["apps/*"], "forbidden": ["OC\\", "OC_"],
-              "except": ["OC\\Core\\Command\\Base"]},
     "non_product": ["apps/*/tests/*"],
 }
 
@@ -58,13 +56,6 @@ def _repo(tmp_path: Path) -> list[str]:
     return sorted(FILES)
 
 
-def _breaks(php: dict) -> set[tuple[str, str]]:
-    rule = rules.compile(CFG)
-    cls = php["classes"]
-    return {(a, b) for (a, b) in php["class_edges"]
-            if cls[a]["module"] != cls[b]["module"] and rule.violates(cls[a], cls[b])}
-
-
 def test_php_modules_and_edges(tmp_path):
     files = _repo(tmp_path)
     php = model_php.build(CFG, tmp_path, files, deploy.non_product_globs(CFG))
@@ -86,13 +77,12 @@ def test_php_modules_and_edges(tmp_path):
     assert php["stats"]["internal"] == php["stats"]["resolved"] == 3
 
 
-def test_forbidden_namespace_breaks(tmp_path):
+def test_cross_module_uses_resolved(tmp_path):
     php = model_php.build(CFG, tmp_path, _repo(tmp_path), deploy.non_product_globs(CFG))
-    assert _breaks(php) == {
-        ("c:OCA\\X\\Service\\UsesPrivate", "c:OC\\Foo"),     # apps/x uses OC\Foo → violation
-        ("c:OCA\\X\\Service\\Inline", "c:OC"),               # global \OC service locator
-        ("c:OCA\\X\\Service\\Inline", "c:OC_Util"),          # legacy OC_* class
-    }                                                        # OCP\Bar and the excepted OC\Core\Command\Base: none
+    e = php["class_edges"]
+    assert ("c:OCA\\X\\Service\\UsesPrivate", "c:OC\\Foo") in e   # apps/x uses OC\Foo
+    assert ("c:OCA\\X\\Service\\Inline", "c:OC") in e             # global \OC service locator
+    assert ("c:OCA\\X\\Service\\Inline", "c:OC_Util") in e        # legacy OC_* class
 
 
 def test_js_and_vue_files(tmp_path):

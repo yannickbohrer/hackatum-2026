@@ -112,7 +112,7 @@ def test_retry_then_abstain_downgrade(monkeypatch):
 
 def test_end_to_end_stub_explain_on_fixture(tmp_path, monkeypatch):
     monkeypatch.setenv("FAULTLINE_LLM", "stub")
-    fx = make_fixture(tmp_path / "repo", mutants=("boundary_break", "new_cycle"))
+    fx = make_fixture(tmp_path / "repo", mutants=("upward_import", "new_cycle"))
     weights = repos.load_weights()
     a = analyze_snapshot(CONFIG, weights, fx["worktree"], fx["git_dir"], fx["sha"], fx["committed_at"])
     assert "propagation_cost" in a["counts"]
@@ -143,9 +143,9 @@ def test_stage7_tactic_preconditions_and_citation_validation():
     ctx = {
         "module": "exam",
         "stage5_rank": 1,
-        "metrics": {"boundary_breaks_out": 2, "back_edge_imports": 0, "cyclomatic_complexity": 25, "fan_out": 4},
+        "metrics": {"back_edge_imports": 0, "cyclomatic_complexity": 25, "fan_out": 4},
         "scc_context": {"in_cycle": False, "cycle_path": [], "cycle_imports": []},
-        "layer_violations": [{"kind": "boundary_break", "target": "assessment", "line": 56}],
+        "layer_violations": [{"kind": "back_edge", "target": "assessment", "line": 56}],
     }
     cand = {
         "stage5_rank": 1,
@@ -270,7 +270,7 @@ def test_stage7_rejects_hallucinated_numbers_and_identifiers_with_single_retry(m
         "score": 0.9,
         "file_path": "src/Foo.java",
         "node_id": "core.Foo",
-        "structural_context": {"module": "core", "metrics": {"boundary_breaks_out": 2}},
+        "structural_context": {"module": "core", "metrics": {"fan_out": 2}},
         "allowed_ranges": [[1, 30]],
         "slice_text": "10: import other.InternalRepo;",
         "snippets": [],
@@ -290,9 +290,9 @@ def test_stage7_rejects_hallucinated_numbers_and_identifiers_with_single_retry(m
 def test_stage7_summary_verifier_drops_ungrounded_claims():
     facts = {
         "repo": "artemis",
-        "counts": {"modules": 34, "largest_scc": 33, "boundary_breaks": 120},
+        "counts": {"modules": 34, "largest_scc": 33},
         "declared_modules": ["exam", "assessment"],
-        "judged_modules": [{"name": "exam", "instability": 0.49, "in_largest_scc": True, "boundary_breaks_in": 10}],
+        "judged_modules": [{"name": "exam", "instability": 0.49, "in_largest_scc": True}],
         "top_findings": [
             {
                 "stage5_rank": 1,
@@ -309,7 +309,7 @@ def test_stage7_summary_verifier_drops_ungrounded_claims():
     }
     raw = {
         "repo_summary": {
-            "headline": "33 of 34 modules sit in one cycle with 120 boundary breaks.",
+            "headline": "33 of 34 modules sit in one dependency cycle.",
             "bullets": [
                 "`ExamService` (#1) confirmed 3 of 5 structural checks.",
                 "Hallucinated claim with 9999 bugs in `NonExistentService`.",

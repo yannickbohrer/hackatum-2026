@@ -104,15 +104,13 @@ def test_module_map_matches_declared_java_facts(tmp_path):
     from faultline import repos
     from faultline.analyze import analyze_snapshot
     from fixture import CONFIG, make_fixture
-    fx = make_fixture(tmp_path / "repo", ("boundary_break", "new_cycle"))
+    fx = make_fixture(tmp_path / "repo", ("upward_import", "new_cycle"))
     a = analyze_snapshot(CONFIG, repos.load_weights(), fx["worktree"], fx["git_dir"], fx["sha"], fx["committed_at"])
     nodes = {n["id"]: n for n in a["module_map"]["nodes"]}
     for mod in a["modules"]:
         n = nodes[mod["id"]]
-        for k in ("classes", "loc", "exposure", "fan_in_modules", "fan_out_modules", "boundary_breaks_in",
-                  "in_largest_scc"):
+        for k in ("classes", "loc", "exposure", "fan_in_modules", "fan_out_modules", "in_largest_scc"):
             assert n[k] == mod[k], (mod["id"], k, n[k], mod[k])
-    assert a["module_map"]["counts"]["boundary_breaks"] == a["counts"]["boundary_breaks"]
     assert a["module_map"]["counts"]["cross_module_imports"] == a["counts"]["cross_module_imports"]
 
 

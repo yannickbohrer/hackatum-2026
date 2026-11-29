@@ -1,4 +1,4 @@
-"""Config-free deterministic discovery and remote URL fetching (no repos.yaml, no boundary breaks)."""
+"""Config-free deterministic discovery and remote URL fetching (no repos.yaml)."""
 
 from __future__ import annotations
 
@@ -56,7 +56,7 @@ def test_discover_php_and_ruby(tmp_path: Path):
 
 
 def test_zero_config_analyze_and_report_are_deterministic(tmp_path: Path):
-    fx = make_fixture(tmp_path / "repo", ("boundary_break", "new_cycle"))
+    fx = make_fixture(tmp_path / "repo", ("upward_import", "new_cycle"))
     (fx["worktree"] / "build.gradle").write_text("plugins { id 'java' }\n")
     env = {"GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t", "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@t"}
     subprocess.run(["git", "add", "build.gradle"], cwd=fx["worktree"], check=True)
@@ -68,13 +68,10 @@ def test_zero_config_analyze_and_report_are_deterministic(tmp_path: Path):
     a2 = analyze_snapshot(bare_cfg, repos.load_weights(), fx["worktree"], fx["git_dir"], sha, fx["committed_at"])
     assert jsonio.dumps(a1) == jsonio.dumps(a2)
     assert a1["counts"]["java_main_files"] > 0
-    assert a1["counts"]["boundary_breaks"] == 0
     assert a1["component_map"]["nodes"]
-    assert a1["component_map"]["counts"]["boundary_breaks"] == 0
 
     r = build_report(a1, "0" * 64, {"static_runtime_s": 1.0}, fx["worktree"])
     assert r["foundation"] == "components"
-    assert r["counts"]["boundary_breaks"] == 0
     assert r["findings"]
 
 

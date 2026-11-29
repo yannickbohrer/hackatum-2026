@@ -26,6 +26,10 @@ export const DIMENSION_OPTIONS = [
   ["hidden_coupling", "Hidden Coupling"],
 ] as const satisfies readonly (readonly [Dimension, string])[]
 
+export function dimensionLabel(dim: Dimension): string {
+  return DIMENSION_OPTIONS.find(([d]) => d === dim)?.[1] ?? dim
+}
+
 export const DEFAULT_CONFIG: UiConfig = {
   repo: "artemis",
   customRepoUrl: "",
