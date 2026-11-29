@@ -565,6 +565,8 @@ export interface ScheduleView {
   github: string | null
   branch: string | null
   shallow_since: string
+  /** a single analysis looks at the last commit on or before this date; null = the newest commit */
+  history_until: string | null
   window_days: number
   schedule: Schedule | null
   cloned: boolean

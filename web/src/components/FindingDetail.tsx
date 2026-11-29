@@ -1,6 +1,5 @@
 import { useEffect, useState } from "react"
 import {
-  BadgeCheck,
   CheckCircle2,
   ChevronDown,
   ChevronRight,
@@ -48,6 +47,9 @@ interface Props {
   judgedTop: number
   onSelectModule?: (name: string) => void
   onShowInGraph?: () => void
+  /** Module findings are judged through the module's files: all findings, to pick those that carry a judgment. */
+  siblings?: Finding[]
+  onSelectFinding?: (id: string) => void
   onRubricLoaded?: (
     findingId: string,
     filePath: string | null,
@@ -68,6 +70,8 @@ export function FindingDetail({
   judgedTop,
   onSelectModule,
   onShowInGraph,
+  siblings,
+  onSelectFinding,
   onRubricLoaded,
 }: Props) {
   const [openSnippets, setOpenSnippets] = useState<Record<string, boolean>>({})
@@ -78,7 +82,8 @@ export function FindingDetail({
   const j = f.judgment
   const snippets = f.snippets ?? []
 
-  const canEvaluate = Boolean(f.entity.file && repoName && repoSha && onRubricLoaded)
+  const isModule = !f.entity.file && f.entity.kind === "module"
+  const canEvaluate = Boolean((f.entity.file || isModule) && repoName && repoSha && onRubricLoaded)
 
   const runOnDemandJudge = async () => {
     if (!canEvaluate || judging) return
@@ -91,6 +96,17 @@ export function FindingDetail({
         body: JSON.stringify({ repo: repoName, sha: repoSha, finding_id: f.id }),
       })
       const data = await res.json().catch(() => null)
+      if (isModule) {
+        const files = (data?.files ?? []) as { finding_id: string; file: string | null; rubric: RubricJudgment; snippets?: Snippet[] }[]
+        if (!res.ok || files.length === 0) throw new Error(data?.error || `HTTP ${res.status}`)
+        files.forEach((x, i) =>
+          onRubricLoaded!(x.finding_id, x.file, x.rubric, x.snippets ?? [], i === files.length - 1 ? data.receipt : undefined),
+        )
+        if (files.every((x) => String(x.rubric.model ?? "").startsWith("stub"))) {
+          setJudgeError("No LLM key is configured on the server, so these are still placeholder judgments.")
+        }
+        return
+      }
       if (!res.ok || !data?.rubric) throw new Error(data?.error || `HTTP ${res.status}`)
       if (String(data.rubric.model ?? "").startsWith("stub")) {
         setJudgeError("No LLM key is configured on the server, so this is still a placeholder judgment.")
@@ -150,9 +166,12 @@ export function FindingDetail({
     })
   }
 
+  /** Open the code evidence that holds these lines; lines outside every snippet open on GitHub instead. */
   const jumpToLines = (start: number, end: number) => {
     const match = findSnippetForRange(snippets, start, end)
-    if (match) jumpToSnippet(match.id)
+    if (match) return jumpToSnippet(match.id)
+    const base = snippets.find((x) => x.permalink && x.file === f.entity.file)?.permalink?.replace(/#.*$/, "")
+    if (base) window.open(`${base}#L${start}${end !== start ? `-L${end}` : ""}`, "_blank", "noopener")
   }
 
   const allOpen = snippets.length > 0 && snippets.every((s) => openSnippets[s.id])
@@ -207,10 +226,22 @@ export function FindingDetail({
           </Button>
         </div>
       )}
-      {rubric ? (
+      {isModule ? (
+        <ModuleJudgment
+          module={f.entity.module}
+          files={(siblings ?? [])
+            .filter((x) => x.entity.module === f.entity.module && x.entity.file && x.rubric?.rank_rationale)
+            .filter((x, i, all) => all.findIndex((y) => y.entity.file === x.entity.file) === i)
+            .sort((a, b) => (a.rank ?? 1e9) - (b.rank ?? 1e9))}
+          canEvaluate={canEvaluate}
+          judging={judging}
+          error={judgeError}
+          onEvaluate={runOnDemandJudge}
+          onSelectFinding={onSelectFinding}
+        />
+      ) : rubric ? (
         <RubricSection
           rubric={rubric}
-          rank={f.rank}
           onCiteLines={jumpToLines}
         />
       ) : j ? (
@@ -322,6 +353,64 @@ export function FindingDetail({
   )
 }
 
+function ModuleJudgment({
+  module,
+  files,
+  canEvaluate,
+  judging,
+  error,
+  onEvaluate,
+  onSelectFinding,
+}: {
+  module: string
+  files: Finding[]
+  canEvaluate: boolean
+  judging: boolean
+  error: string | null
+  onEvaluate: () => void
+  onSelectFinding?: (id: string) => void
+}) {
+  if (files.length === 0) {
+    return (
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-muted/30 px-4 py-3 text-sm text-muted-foreground">
+        <div className="min-w-0">
+          <p>Not evaluated yet.</p>
+          {error && <p className="mt-1 text-xs text-destructive">{error}</p>}
+        </div>
+        {canEvaluate && (
+          <Button variant="outline" size="sm" onClick={onEvaluate} disabled={judging} className="shrink-0">
+            {judging ? <Loader2 className="animate-spin" /> : <Sparkles />}
+            {judging ? "Evaluating…" : "Evaluate top files"}
+          </Button>
+        )}
+      </div>
+    )
+  }
+  return (
+    <section aria-label={`Judged files in ${module}`} className="flex flex-col gap-2">
+      <h3 className="text-base font-semibold text-heading">Judged files in {module}</h3>
+      <ul className="flex flex-col divide-y divide-border">
+        {files.map((x) => (
+          <li key={x.id} className="flex flex-col gap-1 py-3 first:pt-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => onSelectFinding?.(x.id)}
+                className="cursor-pointer text-left font-semibold text-heading hover:text-link hover:underline"
+              >
+                {x.entity.name}
+              </button>
+              {x.rubric && <SeverityBadge severity={x.rubric.severity} justifiedHub={x.rubric.justified_hub} />}
+              <span className="font-mono text-xs break-all text-muted-foreground">{x.entity.file}</span>
+            </div>
+            <p className="text-sm leading-relaxed text-foreground">{x.rubric?.rank_rationale}</p>
+          </li>
+        ))}
+      </ul>
+    </section>
+  )
+}
+
 function SeverityBadge({ severity, justifiedHub }: { severity: "HIGH" | "MEDIUM" | "LOW"; justifiedHub: boolean }) {
   if (justifiedHub) {
     return (
@@ -344,7 +433,36 @@ function SeverityBadge({ severity, justifiedHub }: { severity: "HIGH" | "MEDIUM"
   )
 }
 
-function InlineCodeText({ text }: { text: string }) {
+/** "lines 96-114", "line 31", "lines 634–653": a line reference inside LLM prose. */
+const LINE_REF = /\blines?\s+(\d+)(?:\s*(?:[-–]|to)\s*(\d+))?/gi
+
+/** Plain text with its line references as buttons (when `onLines` is given). */
+export function LineRefText({ text, onLines }: { text: string; onLines?: (start: number, end: number) => void }) {
+  if (!onLines) return <>{text}</>
+  const out: React.ReactNode[] = []
+  let last = 0
+  for (const m of text.matchAll(LINE_REF)) {
+    const start = Number(m[1])
+    const end = Number(m[2] ?? m[1])
+    if (m.index > last) out.push(text.slice(last, m.index))
+    out.push(
+      <button
+        key={m.index}
+        type="button"
+        onClick={() => onLines(start, end)}
+        title={`Show ${lines(start, end)}`}
+        className="inline cursor-pointer whitespace-nowrap text-link underline decoration-link/40 underline-offset-2 hover:decoration-link"
+      >
+        {m[0]}
+      </button>,
+    )
+    last = m.index + m[0].length
+  }
+  if (last < text.length) out.push(text.slice(last))
+  return <>{out}</>
+}
+
+function InlineCodeText({ text, onLines }: { text: string; onLines?: (start: number, end: number) => void }) {
   return (
     <>
       {codeSpans(text).map((part, i) =>
@@ -353,7 +471,9 @@ function InlineCodeText({ text }: { text: string }) {
             {part.text}
           </code>
         ) : (
-          <span key={i}>{part.text}</span>
+          <span key={i}>
+            <LineRefText text={part.text} onLines={onLines} />
+          </span>
         ),
       )}
     </>
@@ -362,11 +482,9 @@ function InlineCodeText({ text }: { text: string }) {
 
 function RubricSection({
   rubric,
-  rank,
   onCiteLines,
 }: {
   rubric: NonNullable<Finding["rubric"]>
-  rank?: number
   onCiteLines: (start: number, end: number) => void
 }) {
   const [showClean, setShowClean] = useState(false)
@@ -381,81 +499,51 @@ function RubricSection({
 
   return (
     <section className="flex min-w-0 flex-col gap-4">
-      {/* The judgment: measured facts, so a consequence; a hedged cause with the cited lines */}
-      {rubric.rank_rationale && (
-        <div className="flex flex-col gap-1.5">
-          <p className="flex items-center gap-1.5 text-xs font-semibold tracking-wide text-heading uppercase">
-            <BadgeCheck className="size-3.5" />
-            Judgment
-            {rank !== undefined && <span className="font-mono font-normal text-muted-foreground normal-case">· rank #{rank}</span>}
-          </p>
-          <p className="text-base leading-relaxed text-foreground">
-            <InlineCodeText text={rubric.rank_rationale} />
-          </p>
-        </div>
-      )}
-
-      {/* Highlighted Hero Action — verified first-cut refactor, else derived deterministically from the verified checks */}
-      {actionText ? (
-        <div
-          className={cn(
-            "rounded-lg border px-4 py-3.5",
-            rubric.justified_hub
-              ? "border-emerald-600/30 bg-emerald-500/5"
-              : rubric.severity === "HIGH"
-                ? "border-rose-500/30 bg-rose-500/5"
-                : "border-primary/25 bg-primary/5",
-          )}
-        >
-          <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2 text-xs">
-            <span className="inline-flex flex-wrap items-center gap-2">
-              <span className="font-semibold uppercase tracking-wide text-heading">
-                {rubric.justified_hub ? "Dismissed as justified hub" : "Recommended action"}
-              </span>
-              {fc?.tactic && (
-                <Badge variant="outline" className="font-mono text-[10px] font-medium">
-                  {fc.tactic_label ?? fc.tactic}
-                </Badge>
-              )}
-              {fc?.target_module && (
-                <span className="font-mono text-[11px] text-muted-foreground">→ {fc.target_module}</span>
-              )}
-            </span>
-            <span className="inline-flex items-center gap-2 text-muted-foreground">
+      {/* One verdict: the judgment sentence, then the fix, in the same voice; checks below are the evidence */}
+      {(rubric.rank_rationale || actionText) && (
+        <div className="flex flex-col gap-2">
+          <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+            <h3 className="text-base font-semibold text-heading">
+              {rubric.justified_hub ? "Dismissed as justified hub" : "Verdict"}
+            </h3>
+            <span className="flex flex-wrap items-center gap-x-3 text-xs text-muted-foreground">
               {verifiedTotal > 0 && (
-                <span className="inline-flex items-center gap-1 text-emerald-700 dark:text-emerald-400">
-                  <BadgeCheck className="size-3.5" />
-                  {verifiedTotal} verified
+                <span>
+                  <span className="font-mono text-foreground/80">{verifiedTotal}</span> verified citations
                 </span>
               )}
-              <span className="font-mono text-[11px]">{rubric.model}</span>
+              <span className="font-mono">{rubric.model}</span>
             </span>
           </div>
-          <p className="text-sm font-medium leading-relaxed text-foreground">
-            <InlineCodeText text={actionText} />
-          </p>
-          {fc && fc.citations.length > 0 && (
-            <div className="mt-2 flex flex-wrap gap-1">
-              {fc.citations.map((c, i) => (
+          {rubric.rank_rationale && (
+            <p className="max-w-[75ch] text-sm leading-relaxed text-foreground">
+              <InlineCodeText text={rubric.rank_rationale} onLines={onCiteLines} />
+            </p>
+          )}
+          {actionText && (
+            <p className="max-w-[75ch] text-sm leading-relaxed text-foreground">
+              <span className="font-semibold text-heading">{rubric.justified_hub ? "Why: " : "Fix: "}</span>
+              <InlineCodeText text={actionText} onLines={onCiteLines} />
+              {fc?.tactic && <span className="text-muted-foreground"> ({fc.tactic_label ?? fc.tactic}{fc.target_module ? ` → ${fc.target_module}` : ""})</span>}
+              {fc?.citations.map((c, i) => (
                 <button
                   key={i}
                   type="button"
                   onClick={() => onCiteLines(c.start_line, c.end_line)}
                   title="Jump to verified lines in Code evidence"
-                  className="inline-flex items-center gap-1 rounded bg-accent px-1.5 py-0.5 font-mono text-[11px] text-accent-foreground transition-colors hover:bg-primary/15"
+                  className="ml-1.5 rounded bg-muted px-1.5 py-0.5 font-mono text-xs text-link hover:underline"
                 >
-                  <BadgeCheck className="size-3 text-emerald-600 dark:text-emerald-400" />
                   {lines(c.start_line, c.end_line)}
                 </button>
               ))}
-            </div>
+            </p>
           )}
         </div>
-      ) : null}
+      )}
 
       {/* Only Failed Checks visible by default */}
       {failed.length > 0 ? (
-        <div className="flex flex-col divide-y divide-border rounded-lg border border-border bg-card">
+        <div className="flex flex-col divide-y divide-border border-y border-border">
           {failed.map((chk) => (
             <RubricCheckRow key={chk.check_id} check={chk} onCiteLines={onCiteLines} />
           ))}
@@ -476,7 +564,7 @@ function RubricSection({
             {showClean ? "Hide" : "Show"} {rest.length} passed / clean checks
           </button>
           {showClean && (
-            <div className="mt-2 flex flex-col divide-y divide-border rounded-lg border border-border/70 bg-muted/20">
+            <div className="mt-2 flex flex-col divide-y divide-border border-y border-border">
               {rest.map((chk) => (
                 <RubricCheckRow
                   key={chk.check_id}
@@ -520,7 +608,7 @@ function RubricCheckRow({
   )
 
   return (
-    <div className="flex gap-3 px-4 py-3 text-sm">
+    <div className="flex gap-3 py-3 text-sm">
       {icon}
       <div className="min-w-0 flex-1">
         <div className="flex flex-wrap items-center gap-1.5">
@@ -536,16 +624,15 @@ function RubricCheckRow({
                   type="button"
                   onClick={() => onCiteLines(c.start_line, c.end_line)}
                   title="Jump to verified lines in Code evidence"
-                  className="inline-flex items-center gap-1 rounded bg-accent px-1.5 py-0.5 font-mono text-[11px] text-accent-foreground transition-colors hover:bg-primary/15"
+                  className="rounded bg-muted px-1.5 py-0.5 font-mono text-xs text-link hover:underline"
                 >
-                  <BadgeCheck className="size-3 text-emerald-600 dark:text-emerald-400" />
                   {lines(c.start_line, c.end_line)}
                 </button>
               ))}
             </span>
           )}
         </div>
-        {check.reasoning && <p className="mt-1 text-xs leading-relaxed text-muted-foreground">{check.reasoning}</p>}
+        {check.reasoning && <p className="mt-1 max-w-[75ch] text-sm leading-relaxed text-muted-foreground">{check.reasoning}</p>}
       </div>
     </div>
   )

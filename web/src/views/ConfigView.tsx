@@ -1,13 +1,11 @@
-import { BadgeCheck, ChevronDown } from "lucide-react"
+import { BadgeCheck } from "lucide-react"
 
 import type { PastRun } from "@/App"
 import { InfoTip } from "@/components/InfoTip"
 import { PageHeader, SettingsSection } from "@/components/layout"
 import { RepoTable } from "@/components/RepoTable"
-import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible"
 import { fmt } from "@/lib/format"
 import type { Report } from "@/types"
-import { ComponentsView } from "@/views/Components"
 
 interface Props {
   report: Report
@@ -15,16 +13,15 @@ interface Props {
   activeRunId: string | null
   onSelectRun: (run: PastRun) => void
   onLoadReportFile: (file: File) => void
-  onSelectModule?: (name: string) => void
   onOpenTimeline?: (repo: string) => void
   onRepoRemoved?: (repo: string) => void
 }
 
-export function ConfigView({ report, pastRuns, activeRunId, onSelectRun, onLoadReportFile, onSelectModule, onOpenTimeline, onRepoRemoved }: Props) {
+export function ConfigView({ report, pastRuns, activeRunId, onSelectRun, onLoadReportFile, onOpenTimeline, onRepoRemoved }: Props) {
   const rc = report.receipt
 
   return (
-    <div className="mx-auto flex max-w-5xl flex-col gap-8">
+    <div className="flex flex-col gap-8">
       <PageHeader title="Runs & Receipt" />
 
       <div>
@@ -69,17 +66,6 @@ export function ConfigView({ report, pastRuns, activeRunId, onSelectRun, onLoadR
           </dl>
         </SettingsSection>
 
-        <SettingsSection title="Debug: Components & Artifacts">
-          <Collapsible>
-            <CollapsibleTrigger className="group inline-flex items-center gap-1.5 text-sm font-medium text-muted-foreground transition-colors hover:text-foreground">
-              <ChevronDown className="size-4 transition-transform group-data-[state=closed]:-rotate-90" />
-              Inspect build artifacts, role candidates &amp; clustering details
-            </CollapsibleTrigger>
-            <CollapsibleContent className="mt-6 border-t border-border pt-6">
-              <ComponentsView report={report} onSelectModule={onSelectModule} />
-            </CollapsibleContent>
-          </Collapsible>
-        </SettingsSection>
       </div>
     </div>
   )

@@ -53,6 +53,17 @@ export async function saveSchedule(repo: string, s: Schedule): Promise<ScheduleV
   return data as ScheduleView
 }
 
+export async function saveUntil(repo: string, until: string): Promise<ScheduleView> {
+  const res = await fetch(`/api/until/${encodeURIComponent(repo)}`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ history_until: until || null }),
+  })
+  const data = await res.json()
+  if (!res.ok) throw new Error(data?.error ?? `HTTP ${res.status}`)
+  return data as ScheduleView
+}
+
 export async function startTimeline(repo: string): Promise<ScheduleView> {
   const res = await fetch(`/api/timeline/${encodeURIComponent(repo)}/run`, { method: "POST" })
   const data = await res.json()
@@ -74,6 +85,8 @@ export interface RepoDraft {
   name?: string
   branch: string
   shallow_since: string
+  /** empty = analyse the newest commit */
+  history_until: string
   window_days: number
   schedule: Schedule
 }

@@ -36,7 +36,7 @@ export function StartView({
   onRepoRemoved,
 }: Props) {
   return (
-    <div className="mx-auto grid max-w-6xl gap-x-12 gap-y-10 pt-4 sm:pt-10 lg:grid-cols-[minmax(0,1fr)_21rem]">
+    <div className="grid gap-x-12 gap-y-10 pt-4 sm:pt-6 lg:grid-cols-[minmax(0,1fr)_22rem]">
       <section className="flex min-w-0 flex-col gap-4">
         <h1 className="text-2xl font-semibold tracking-tight text-heading">Repositories</h1>
         <RepoTable

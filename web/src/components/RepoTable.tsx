@@ -10,7 +10,7 @@ import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet"
-import { type RepoDraft, deleteRepo, describeSchedule, estimatePoints, saveRepo, saveSchedule, shortUrl, startTimeline } from "@/lib/timeline"
+import { type RepoDraft, deleteRepo, describeSchedule, estimatePoints, saveRepo, saveSchedule, shortUrl, startTimeline, saveUntil } from "@/lib/timeline"
 import { cn } from "@/lib/utils"
 import type { ScheduleView } from "@/types"
 
@@ -157,7 +157,7 @@ function RepoRow({
         {/* actions */}
         <div className="col-start-3 row-start-1 flex items-center gap-1 md:col-start-auto md:row-start-auto">
           {onAnalyze && view?.configured && (
-            <Button variant="outline" size="sm" onClick={() => onAnalyze(row.repo)} disabled={analyzing} title="Analyse the newest commit">
+            <Button variant="outline" size="sm" onClick={() => onAnalyze(row.repo)} disabled={analyzing} title={row.view?.history_until ? `Analyse the last commit up to ${row.view.history_until}` : "Analyse the newest commit"}>
               {analyzing ? <Loader2 className="animate-spin" /> : <Play />}
               <span className="hidden lg:inline">Analyse</span>
             </Button>
@@ -244,6 +244,7 @@ function RepoEditor({ view, onClose, onSaved, onRemoved }: { view: ScheduleView;
     name: view.repo,
     branch: view.branch ?? "",
     shallow_since: view.shallow_since,
+    history_until: view.history_until ?? "",
     window_days: view.window_days,
     schedule: view.schedule ?? DEFAULT_SCHEDULE,
   })
@@ -257,7 +258,8 @@ function RepoEditor({ view, onClose, onSaved, onRemoved }: { view: ScheduleView;
     setBusy(run ? "run" : "save")
     setError(null)
     try {
-      const saved = view.added ? await saveRepo(draft) : await saveSchedule(view.repo, draft.schedule)
+      let saved = view.added ? await saveRepo(draft) : await saveSchedule(view.repo, draft.schedule)
+      if (!view.added && draft.history_until !== (view.history_until ?? "")) saved = await saveUntil(view.repo, draft.history_until)
       await onSaved(saved, run)
     } catch (e) {
       setError(errorText(e))
@@ -321,12 +323,15 @@ function RepoEditor({ view, onClose, onSaved, onRemoved }: { view: ScheduleView;
           <Field label="Git URL" htmlFor="re-url">
             <Input id="re-url" value={draft.url} onChange={(e) => patch({ url: e.target.value })} disabled={gitLocked} className="font-mono" />
           </Field>
-          <div className="grid gap-4 sm:grid-cols-3">
+          <div className="grid gap-4 sm:grid-cols-2">
             <Field label="Branch" htmlFor="re-branch">
               <Input id="re-branch" value={draft.branch} onChange={(e) => patch({ branch: e.target.value })} disabled={gitLocked} placeholder="default branch" className="font-mono" />
             </Field>
-            <Field label="History since" htmlFor="re-since">
+            <Field label="History from" htmlFor="re-since">
               <Input id="re-since" type="date" value={draft.shallow_since} onChange={(e) => patch({ shallow_since: e.target.value })} disabled={gitLocked} className="font-mono tabular-nums dark:[color-scheme:dark]" />
+            </Field>
+            <Field label="Until (empty = newest commit)" htmlFor="re-until">
+              <Input id="re-until" type="date" value={draft.history_until} min={draft.shallow_since} onChange={(e) => patch({ history_until: e.target.value })} className="font-mono tabular-nums dark:[color-scheme:dark]" />
             </Field>
             <Field label="Churn window (days)" htmlFor="re-window">
               <Input id="re-window" type="number" min={7} max={1095} value={draft.window_days} onChange={(e) => patch({ window_days: Number(e.target.value) || 365 })} disabled={!view.added} className="font-mono tabular-nums" />

@@ -246,6 +246,8 @@ export function ModuleDetail({
               judgedTop={report.receipt.judged}
               onSelectModule={onSelectModule}
               onShowInGraph={() => onShowInGraph(activeFinding.entity.module || mod.name)}
+              siblings={allReportFindings}
+              onSelectFinding={onSelectFinding}
               onRubricLoaded={onRubricLoaded}
             />
           ) : (

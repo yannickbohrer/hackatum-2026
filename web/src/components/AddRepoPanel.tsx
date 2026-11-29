@@ -27,7 +27,7 @@ interface Props {
   onAdded: (repo: string) => void
 }
 
-const EMPTY: RepoDraft = { url: "", name: "", branch: "", shallow_since: "2024-03-01", window_days: 365, schedule: DEFAULT_SCHEDULE }
+const EMPTY: RepoDraft = { url: "", name: "", branch: "", shallow_since: "2024-03-01", history_until: "", window_days: 365, schedule: DEFAULT_SCHEDULE }
 
 /** Add any Git repository: it is cloned on first use, its source roots are discovered by the analysis. */
 export function AddRepoPanel({ config, onConfigChange, onAnalyze, analyzingRepo, analysisStatus, onAdded }: Props) {
@@ -109,9 +109,14 @@ export function AddRepoPanel({ config, onConfigChange, onAnalyze, analyzingRepo,
               <Input id="ar-window" type="number" min={7} max={1095} value={draft.window_days} onChange={(e) => patch({ window_days: Number(e.target.value) || 365 })} className="font-mono tabular-nums" />
             </Field>
           </div>
-          <Field label="History since (clone depth)" htmlFor="ar-since">
-            <Input id="ar-since" type="date" value={draft.shallow_since} onChange={(e) => patch({ shallow_since: e.target.value })} className="font-mono tabular-nums dark:[color-scheme:dark]" />
-          </Field>
+          <div className="grid grid-cols-2 gap-3">
+            <Field label="History from" htmlFor="ar-since">
+              <Input id="ar-since" type="date" value={draft.shallow_since} onChange={(e) => patch({ shallow_since: e.target.value })} className="font-mono tabular-nums dark:[color-scheme:dark]" />
+            </Field>
+            <Field label="Until (empty = newest)" htmlFor="ar-until">
+              <Input id="ar-until" type="date" value={draft.history_until} min={draft.shallow_since} onChange={(e) => patch({ history_until: e.target.value })} className="font-mono tabular-nums dark:[color-scheme:dark]" />
+            </Field>
+          </div>
         </CollapsibleContent>
       </Collapsible>
 
@@ -119,7 +124,7 @@ export function AddRepoPanel({ config, onConfigChange, onAnalyze, analyzingRepo,
         <div className="flex items-center gap-2">
           <Checkbox id="ar-analyze" checked={analyzeNow} onCheckedChange={(v) => setAnalyzeNow(v === true)} />
           <Label htmlFor="ar-analyze" className="text-sm font-normal">
-            Analyse the newest commit
+            {draft.history_until ? `Analyse the last commit up to ${draft.history_until}` : "Analyse the newest commit"}
           </Label>
         </div>
         {analyzeNow && (

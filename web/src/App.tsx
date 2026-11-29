@@ -561,7 +561,6 @@ export default function App() {
                 activeRunId={activeRunId}
                 onSelectRun={loadPastRun}
                 onLoadReportFile={loadReportFile}
-                onSelectModule={(name) => openModule(name)}
                 onOpenTimeline={openTimeline}
                 onRepoRemoved={(repo) => {
                   setPastRuns((prev) => prev.filter((r) => r.repo !== repo))
