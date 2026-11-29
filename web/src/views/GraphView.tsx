@@ -1,5 +1,4 @@
 import { createContext, memo, useContext, useEffect, useMemo, useState } from "react"
-import ELK from "elkjs/lib/elk.bundled.js"
 import {
   Background,
   BaseEdge,
@@ -19,6 +18,7 @@ import {
 import "@xyflow/react/dist/style.css"
 import {
   AlertTriangle,
+  ArrowDown,
   ArrowRight,
   BadgeCheck,
   CheckCircle2,
@@ -46,6 +46,15 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { Slider } from "@/components/ui/slider"
 import { DEFAULT_CONFIG, dimensionLabel, getFindingsForDimension, isGraphFiltered } from "@/lib/config"
 import { fmt, instabilityLabel } from "@/lib/format"
+import {
+  buildCurvedFallbackEdge,
+  buildRoundedOrthogonalPath,
+  layoutGraphWithElk,
+  polylineLabelPosition,
+  type LayoutDirection,
+  type Pt,
+  type RoutedEdgeGeometry,
+} from "@/lib/graphLayout"
 import { cn } from "@/lib/utils"
 import type { Artifact, Dimension, FixFirstItem, Report, UiConfig } from "@/types"
 
@@ -97,7 +106,7 @@ const COMP_H = 52
 const ART_W = 300
 const ART_H = 112
 const LIMITS = [12, 30, Infinity] as const
-const elk = new ELK()
+const MAX_ELK_ROUTED_EDGES = 150
 
 const ComponentNode = memo(function ComponentNode({ id, data }: NodeProps<FlowNode<CompNodeData>>) {
   const { active, linked } = useContext(FocusContext)
@@ -237,76 +246,100 @@ const ArtifactNode = memo(function ArtifactNode({ id, data }: NodeProps<FlowNode
 
 const nodeTypes = { component: ComponentNode, artifact: ArtifactNode }
 
-type Pt = { x: number; y: number }
-type FloatingEdgeData = { offset?: number } & Record<string, unknown>
+type RoutedEdgeData = {
+  route?: RoutedEdgeGeometry
+  curveOffset?: number
+  dimmed?: boolean
+  highlighted?: boolean
+} & Record<string, unknown>
 
-/** Point where the ray from a rectangle's centre towards `to` leaves the rectangle (plus a small gap). */
-function borderPoint(cx: number, cy: number, w: number, h: number, to: Pt, gap: number): Pt {
-  const dx = to.x - cx
-  const dy = to.y - cy
-  if (dx === 0 && dy === 0) return { x: cx, y: cy }
-  const t = Math.min((w / 2 + gap) / Math.abs(dx || 1e-9), (h / 2 + gap) / Math.abs(dy || 1e-9))
-  return { x: cx + dx * t, y: cy + dy * t }
-}
-
-/** Straight edge from border to border between two nodes; a reverse pair is offset so both stay visible. */
-const FloatingEdge = memo(function FloatingEdge(props: EdgeProps<FlowEdge<FloatingEdgeData>>) {
-  const { source, target, data, markerEnd, style, label, labelStyle, labelBgStyle, labelBgPadding } = props
+/**
+ * Routed edge that follows ELK's orthogonal bend points (with rounded corners and a subtle
+ * crossing halo so overlapping segments stay traceable), falling back to a curved Bezier
+ * path for hover-only edges outside the base ELK layout.
+ */
+const RoutedEdge = memo(function RoutedEdge(props: EdgeProps<FlowEdge<RoutedEdgeData>>) {
+  const {
+    id,
+    source,
+    target,
+    data,
+    markerEnd,
+    style,
+    label,
+    labelStyle,
+    labelBgStyle,
+    labelBgPadding,
+    labelBgBorderRadius,
+    interactionWidth,
+  } = props
   const s = useInternalNode(source)
   const t = useInternalNode(target)
-  if (!s || !t) return null
-  const sw = s.measured.width ?? COMP_W
-  const sh = s.measured.height ?? COMP_H
-  const tw = t.measured.width ?? COMP_W
-  const th = t.measured.height ?? COMP_H
-  const sc = { x: s.internals.positionAbsolute.x + sw / 2, y: s.internals.positionAbsolute.y + sh / 2 }
-  const tc = { x: t.internals.positionAbsolute.x + tw / 2, y: t.internals.positionAbsolute.y + th / 2 }
-  const len = Math.hypot(tc.x - sc.x, tc.y - sc.y) || 1
-  const off = data?.offset ?? 0
-  const nx = (-(tc.y - sc.y) / len) * off
-  const ny = ((tc.x - sc.x) / len) * off
-  // Same-row edges that skip over other nodes bow upwards instead of running through them.
-  const sameRow = Math.abs(tc.y - sc.y) < 8 && Math.abs(tc.x - sc.x) - (sw + tw) / 2 > COMP_W
-  if (sameRow) {
-    const lift = 34 + Math.abs(tc.x - sc.x) * 0.06 + Math.abs(off) * 2
-    const dir = tc.x > sc.x ? 1 : -1
-    const ctrl = { x: (sc.x + tc.x) / 2, y: Math.min(sc.y, tc.y) - lift * 2 * (dir > 0 ? 1 : 1.25) }
-    const a = borderPoint(sc.x, sc.y, sw, sh, ctrl, 2)
-    const b = borderPoint(tc.x, tc.y, tw, th, ctrl, 4)
-    return (
+
+  const route = data?.route
+  let path = ""
+  let labelX = 0
+  let labelY = 0
+
+  if (route && route.points.length >= 2) {
+    path = buildRoundedOrthogonalPath(route.points, 10, 2)
+    const lp = route.labelPos ?? polylineLabelPosition(route.points)
+    labelX = lp.x
+    labelY = lp.y
+  } else {
+    if (!s || !t) return null
+    const sw = s.measured.width ?? COMP_W
+    const sh = s.measured.height ?? COMP_H
+    const tw = t.measured.width ?? COMP_W
+    const th = t.measured.height ?? COMP_H
+    const fallback = buildCurvedFallbackEdge(
+      { x: s.internals.positionAbsolute.x, y: s.internals.positionAbsolute.y, w: sw, h: sh },
+      { x: t.internals.positionAbsolute.x, y: t.internals.positionAbsolute.y, w: tw, h: th },
+      data?.curveOffset ?? 0,
+    )
+    path = fallback.path
+    labelX = fallback.labelX
+    labelY = fallback.labelY
+  }
+
+  if (!path) return null
+
+  const baseWidth = typeof style?.strokeWidth === "number" ? style.strokeWidth : 1.75
+  const showHalo = !data?.dimmed
+
+  return (
+    <g>
+      {showHalo && (
+        <path
+          d={path}
+          fill="none"
+          stroke="var(--card)"
+          strokeWidth={baseWidth + 3.5}
+          strokeOpacity={data?.highlighted ? 0.95 : 0.8}
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          className="pointer-events-none"
+        />
+      )}
       <BaseEdge
-        path={`M ${a.x} ${a.y} Q ${ctrl.x} ${ctrl.y} ${b.x} ${b.y}`}
+        id={id}
+        path={path}
         markerEnd={markerEnd}
         style={style}
         label={label}
-        labelX={(a.x + 2 * ctrl.x + b.x) / 4}
-        labelY={(a.y + 2 * ctrl.y + b.y) / 4}
+        labelX={labelX}
+        labelY={labelY}
         labelStyle={labelStyle}
         labelBgStyle={labelBgStyle}
         labelBgPadding={labelBgPadding}
-        interactionWidth={0}
+        labelBgBorderRadius={labelBgBorderRadius ?? 4}
+        interactionWidth={interactionWidth ?? 14}
       />
-    )
-  }
-  const a = borderPoint(sc.x + nx, sc.y + ny, sw, sh, { x: tc.x + nx, y: tc.y + ny }, 2)
-  const b = borderPoint(tc.x + nx, tc.y + ny, tw, th, { x: sc.x + nx, y: sc.y + ny }, 4)
-  return (
-    <BaseEdge
-      path={`M ${a.x} ${a.y} L ${b.x} ${b.y}`}
-      markerEnd={markerEnd}
-      style={style}
-      label={label}
-      labelX={(a.x + b.x) / 2}
-      labelY={(a.y + b.y) / 2}
-      labelStyle={labelStyle}
-      labelBgStyle={labelBgStyle}
-      labelBgPadding={labelBgPadding}
-      interactionWidth={0}
-    />
+    </g>
   )
 })
 
-const edgeTypes = { floating: FloatingEdge }
+const edgeTypes = { routed: RoutedEdge }
 
 export function GraphView(props: Props) {
   return (
@@ -333,10 +366,15 @@ function GraphViewInner({
 
   // null = top-level Artifacts view; string = drilled into that artifact ID; "__all__" = all components flat
   const [selectedArtifactId, setSelectedArtifactId] = useState<string | null>(() => (hasArtifacts ? null : "__all__"))
+  const [layoutDirection, setLayoutDirection] = useState<LayoutDirection>("DOWN")
   const [diffMode, setDiffMode] = useState<DiffMode>("B")
   const [hover, setHover] = useState<string | null>(null)
+  const [hoverEdgeId, setHoverEdgeId] = useState<string | null>(null)
   const [railHover, setRailHover] = useState<string | null>(null)
-  const [positions, setPositions] = useState<Record<string, { x: number; y: number }>>({})
+  const [positions, setPositions] = useState<Record<string, Pt>>({})
+  const [edgeRoutes, setEdgeRoutes] = useState<Record<string, RoutedEdgeGeometry>>({})
+  const [artPositions, setArtPositions] = useState<Record<string, Pt>>({})
+  const [artEdgeRoutes, setArtEdgeRoutes] = useState<Record<string, RoutedEdgeGeometry>>({})
   const [isDark, setIsDark] = useState(() =>
     typeof document !== "undefined" && document.documentElement.classList.contains("dark"),
   )
@@ -382,10 +420,11 @@ function GraphViewInner({
     document.getElementById("module-graph")?.scrollIntoView({ block: "start" })
   }, [focusModule, rawModules])
 
-  // Clear hover when switching drill-down level
+  // Clear hover when switching drill-down level or layout direction
   useEffect(() => {
     setHover(null)
-  }, [selectedArtifactId])
+    setHoverEdgeId(null)
+  }, [selectedArtifactId, layoutDirection])
 
   const allEdges = useMemo<RawEdge[]>(
     () =>
@@ -425,9 +464,15 @@ function GraphViewInner({
 
   const isArtifactLevel = hasArtifacts && selectedArtifactId === null
 
-  // ---- Level 1: Artifact graph data ----
-  const { artifactNodes, artifactEdges } = useMemo(() => {
-    if (!isArtifactLevel) return { artifactNodes: [] as FlowNode<ArtifactNodeData>[], artifactEdges: [] as FlowEdge[] }
+  // ---- Level 1: Artifact graph topology ----
+  const artifactTopology = useMemo(() => {
+    if (!isArtifactLevel) {
+      return {
+        ordered: [] as Artifact[],
+        modsByArt: new Map<string, typeof rawModules>(),
+        rawArtEdges: [] as { id: string; source: string; target: string; label: string; kind: "uses" | "imports" | "rest" }[],
+      }
+    }
 
     const modsByArt = new Map<string, typeof rawModules>()
     for (const m of rawModules) {
@@ -443,39 +488,11 @@ function GraphViewInner({
       ? artifacts.filter((a) => a.type === "executable" || (modsByArt.get(a.id)?.length ?? 0) > 0)
       : artifacts
 
-    // Order left-to-right: browser/client -> server -> libraries (or clean ELK layout)
+    // Order left-to-right: browser/client -> server -> libraries
     const rankOf = (a: Artifact) => (a.runtime === "browser" ? 0 : a.type === "executable" ? 1 : 2)
     const ordered = [...visibleArtifacts].sort((a, b) => rankOf(a) - rankOf(b) || b.loc - a.loc)
 
-    // Simple deterministic spacious horizontal/staggered layout for 2-6 artifacts
-    const nodes: FlowNode<ArtifactNodeData>[] = ordered.map((a, idx) => {
-      const mods = modsByArt.get(a.id) ?? []
-      const fixCount = mods.filter((m) => fixFirstModules.has(m.name)).length
-      const col = idx % 3
-      const row = Math.floor(idx / 3)
-      // Put browser on left, server on right, library bottom-left for crisp readability
-      const x = a.type === "library" && ordered.length === 3 ? 0 : col * (ART_W + 110)
-      const y = a.type === "library" && ordered.length === 3 ? ART_H + 84 : row * (ART_H + 84)
-      return {
-        id: a.id,
-        type: "artifact",
-        position: { x, y },
-        data: {
-          name: a.name,
-          runtime: a.runtime,
-          kind: a.kind,
-          type: a.type,
-          loc: a.loc,
-          files: a.files,
-          componentCount: mods.length,
-          cycleCount: mods.filter((m) => m.in_largest_scc).length,
-          fixFirstCount: fixCount,
-          drillable: mods.length > 0,
-        },
-      }
-    })
-
-    const edges: FlowEdge[] = []
+    const rawArtEdges: { id: string; source: string; target: string; label: string; kind: "uses" | "imports" | "rest" }[] = []
     const artIds = new Set(ordered.map((a) => a.id))
     const seenPairs = new Set<string>()
 
@@ -484,21 +501,7 @@ function GraphViewInner({
       for (const tgt of a.uses_in_repo ?? []) {
         if (artIds.has(tgt) && tgt !== a.id) {
           seenPairs.add(`${a.id}>${tgt}`)
-          edges.push({
-            id: `uses:${a.id}>${tgt}`,
-            type: "floating",
-            source: a.id,
-            target: tgt,
-            selectable: false,
-            focusable: false,
-            interactionWidth: 0,
-            label: "uses",
-            labelStyle: { fontSize: 11, fontFamily: "monospace", fill: "#64748b", fontWeight: 500 },
-            labelBgStyle: { fill: "var(--card)", fillOpacity: 0.95 },
-            labelBgPadding: [4, 2],
-            style: { stroke: "#94a3b8", strokeWidth: 1.75 },
-            markerEnd: { type: MarkerType.ArrowClosed, color: "#94a3b8", width: 15, height: 15 },
-          })
+          rawArtEdges.push({ id: `uses:${a.id}>${tgt}`, source: a.id, target: tgt, label: "uses", kind: "uses" })
         }
       }
     }
@@ -519,21 +522,7 @@ function GraphViewInner({
     }
     for (const [key, w] of crossArt.entries()) {
       const [sa, ta] = key.split(">")
-      edges.push({
-        id: `imports:${key}`,
-        type: "floating",
-        source: sa,
-        target: ta,
-        selectable: false,
-        focusable: false,
-        interactionWidth: 0,
-        label: `${fmt(w)} imports`,
-        labelStyle: { fontSize: 11, fontFamily: "monospace", fill: "#64748b", fontWeight: 500 },
-        labelBgStyle: { fill: "var(--card)", fillOpacity: 0.95 },
-        labelBgPadding: [4, 2],
-        style: { stroke: "#94a3b8", strokeWidth: 1.75 },
-        markerEnd: { type: MarkerType.ArrowClosed, color: "#94a3b8", width: 15, height: 15 },
-      })
+      rawArtEdges.push({ id: `imports:${key}`, source: sa, target: ta, label: `${fmt(w)} imports`, kind: "imports" })
     }
 
     // Aggregated REST edges between browser & server artifacts
@@ -542,32 +531,73 @@ function GraphViewInner({
     const browserArt = artifacts.find((a) => a.runtime === "browser")
     const serverArt = artifacts.find((a) => a.runtime === "server")
     if (browserArt && serverArt && totalRest > 0) {
-      edges.push({
+      rawArtEdges.push({
         id: `rest:${browserArt.id}>${serverArt.id}`,
-        type: "floating",
         source: browserArt.id,
         target: serverArt.id,
-        selectable: false,
-        focusable: false,
-        interactionWidth: 0,
         label: `${fmt(totalRest)} REST calls`,
-        labelStyle: { fontSize: 11, fontFamily: "monospace", fill: "#022d94", fontWeight: 600 },
-        labelBgStyle: { fill: "var(--card)", fillOpacity: 0.95 },
-        labelBgPadding: [5, 2],
-        style: { stroke: "#3b82f6", strokeWidth: 2.25 },
-        markerEnd: { type: MarkerType.ArrowClosed, color: "#3b82f6", width: 16, height: 16 },
+        kind: "rest",
       })
     }
 
-    return { artifactNodes: nodes, artifactEdges: edges }
-  }, [isArtifactLevel, artifacts, rawModules, fixFirstModules, report.components?.client_server_pairs])
+    return { ordered, modsByArt, rawArtEdges }
+  }, [isArtifactLevel, artifacts, rawModules, allEdges, report.components?.client_server_pairs])
 
-  // Fit view smoothly when switching to Artifact level
+  // Run ELK orthogonal layout for Level 1 artifacts
   useEffect(() => {
-    if (isArtifactLevel) {
-      requestAnimationFrame(() => fitView({ padding: 0.28, maxZoom: 1.1, duration: 220 }))
+    let cancelled = false
+    if (!isArtifactLevel || artifactTopology.ordered.length === 0) {
+      setArtPositions({})
+      setArtEdgeRoutes({})
+      return
     }
-  }, [isArtifactLevel, fitView])
+    layoutGraphWithElk({
+      nodes: artifactTopology.ordered.map((a) => ({ id: a.id, width: ART_W, height: ART_H })),
+      edges: artifactTopology.rawArtEdges.map((e) => ({
+        id: e.id,
+        source: e.source,
+        target: e.target,
+        label: e.label,
+      })),
+      direction: "RIGHT",
+      nodeSpacing: 56,
+      layerSpacing: 120,
+    }).then((res) => {
+      if (cancelled) return
+      setArtPositions(res.positions)
+      setArtEdgeRoutes(res.edgeRoutes)
+      requestAnimationFrame(() => fitView({ padding: 0.24, maxZoom: 1.1, duration: 220 }))
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [isArtifactLevel, artifactTopology, fitView])
+
+  const artifactNodes = useMemo<FlowNode<ArtifactNodeData>[]>(() => {
+    if (!isArtifactLevel) return []
+    return artifactTopology.ordered.map((a, idx) => {
+      const mods = artifactTopology.modsByArt.get(a.id) ?? []
+      const fixCount = mods.filter((m) => fixFirstModules.has(m.name)).length
+      const fallback = { x: (idx % 3) * (ART_W + 110), y: Math.floor(idx / 3) * (ART_H + 84) }
+      return {
+        id: a.id,
+        type: "artifact",
+        position: artPositions[a.id] ?? fallback,
+        data: {
+          name: a.name,
+          runtime: a.runtime,
+          kind: a.kind,
+          type: a.type,
+          loc: a.loc,
+          files: a.files,
+          componentCount: mods.length,
+          cycleCount: mods.filter((m) => m.in_largest_scc).length,
+          fixFirstCount: fixCount,
+          drillable: mods.length > 0,
+        },
+      }
+    })
+  }, [isArtifactLevel, artifactTopology, artPositions, fixFirstModules])
 
   // ---- Level 2: Component graph data (drilled into an artifact or __all__) ----
   const { filteredModules, pool, hiddenHealthyCount } = useMemo(() => {
@@ -627,56 +657,46 @@ function GraphViewInner({
     focusModule,
   ])
 
-  // Run ELKjs layered layout whenever drilled-down component topology changes
+  const baseVisibleCompEdges = useMemo(
+    () => pool.filter((e) => e.a !== e.b).slice(0, config.edgeLimit),
+    [pool, config.edgeLimit],
+  )
+
+  // Run ELKjs layered layout with orthogonal edge routing whenever component topology or direction changes
   useEffect(() => {
     let cancelled = false
     if (isArtifactLevel || filteredModules.length === 0) {
       setPositions({})
+      setEdgeRoutes({})
       return
     }
-    // Dense cycles make a layered layout of every edge very tall, so lay out the strongest
-    // edges only (each component's heaviest in- and out-edge plus the overall top ones).
-    const nonSelf = pool.filter((e) => e.a !== e.b)
-    const keep = new Set(nonSelf.slice(0, 30))
-    const seenOut = new Set<string>()
-    const seenIn = new Set<string>()
-    for (const e of nonSelf) {
-      if (!seenOut.has(e.a)) {
-        seenOut.add(e.a)
-        keep.add(e)
-      }
-      if (!seenIn.has(e.b)) {
-        seenIn.add(e.b)
-        keep.add(e)
-      }
-    }
-    const graph = {
-      id: "root",
-      layoutOptions: {
-        "elk.algorithm": "layered",
-        "elk.direction": "DOWN",
-        "elk.spacing.nodeNode": "56",
-        "elk.layered.spacing.nodeNodeBetweenLayers": "96",
-        "elk.layered.crossingMinimization.strategy": "LAYER_SWEEP",
-        "elk.layered.nodePlacement.strategy": "BRANDES_KOEPF",
-        "elk.layered.cycleBreaking.strategy": "GREEDY",
-      },
-      children: filteredModules.map((m) => ({ id: m.name, width: COMP_W, height: COMP_H })),
-      edges: [...keep].map((e) => ({ id: `${e.a}>${e.b}`, sources: [e.a], targets: [e.b] })),
-    }
-    elk.layout(graph).then((res) => {
+    const edgesForElk = baseVisibleCompEdges.slice(0, MAX_ELK_ROUTED_EDGES)
+    const showLabels = edgesForElk.length <= 24
+    layoutGraphWithElk({
+      nodes: filteredModules.map((m) => ({ id: m.name, width: COMP_W, height: COMP_H })),
+      edges: edgesForElk.map((e) => {
+        const id = `${e.a}>${e.b}`
+        const isDiffNew = diffMode === "diff" && hasMultiSnapshots && !snapAEdgeKeys.has(id)
+        return {
+          id,
+          source: e.a,
+          target: e.b,
+          label: isDiffNew ? `+${e.w}` : showLabels ? String(e.w) : undefined,
+        }
+      }),
+      direction: layoutDirection,
+      nodeSpacing: 52,
+      layerSpacing: 84,
+    }).then((res) => {
       if (cancelled) return
-      const next: Record<string, { x: number; y: number }> = {}
-      for (const child of res.children ?? []) {
-        next[child.id] = { x: child.x ?? 0, y: child.y ?? 0 }
-      }
-      setPositions(next)
-      requestAnimationFrame(() => fitView({ padding: 0.08, maxZoom: 1.2, duration: 220 }))
+      setPositions(res.positions)
+      setEdgeRoutes(res.edgeRoutes)
+      requestAnimationFrame(() => fitView({ padding: 0.1, maxZoom: 1.15, duration: 220 }))
     })
     return () => {
       cancelled = true
     }
-  }, [isArtifactLevel, filteredModules, pool, fitView])
+  }, [isArtifactLevel, filteredModules, baseVisibleCompEdges, layoutDirection, diffMode, hasMultiSnapshots, snapAEdgeKeys, fitView])
 
   useEffect(() => {
     if (!isArtifactLevel && focusModule && positions[focusModule]) {
@@ -693,22 +713,77 @@ function GraphViewInner({
     return filteredModules.some((m) => m.name === railHover) ? railHover : null
   }, [railHover, isArtifactLevel, rawModules, filteredModules])
 
-  const active =
+  const activeNode =
     hover ??
     railTargetId ??
     (!isArtifactLevel && focusModule && filteredModules.some((m) => m.name === focusModule) ? focusModule : null)
 
   const visibleCompEdges = useMemo(
-    () => (active ? pool.filter((e) => e.a !== e.b && (e.a === active || e.b === active)) : pool.filter((e) => e.a !== e.b).slice(0, config.edgeLimit)),
-    [active, pool, config.edgeLimit],
+    () => (activeNode ? pool.filter((e) => e.a !== e.b && (e.a === activeNode || e.b === activeNode)) : baseVisibleCompEdges),
+    [activeNode, pool, baseVisibleCompEdges],
+  )
+
+  const hoveredArtEdge = useMemo(
+    () => (isArtifactLevel && hoverEdgeId ? artifactTopology.rawArtEdges.find((e) => e.id === hoverEdgeId) ?? null : null),
+    [isArtifactLevel, hoverEdgeId, artifactTopology.rawArtEdges],
+  )
+
+  const hoveredCompEdge = useMemo(
+    () => (!isArtifactLevel && hoverEdgeId ? visibleCompEdges.find((e) => `${e.a}>${e.b}` === hoverEdgeId) ?? null : null),
+    [isArtifactLevel, hoverEdgeId, visibleCompEdges],
   )
 
   const linked = useMemo(() => {
+    if (hoveredArtEdge) return new Set([hoveredArtEdge.source, hoveredArtEdge.target])
+    if (hoveredCompEdge) return new Set([hoveredCompEdge.a, hoveredCompEdge.b])
     if (isArtifactLevel) {
-      return new Set(artifactEdges.filter((e) => e.source === active || e.target === active).flatMap((e) => [e.source, e.target]))
+      return new Set(
+        artifactTopology.rawArtEdges
+          .filter((e) => e.source === activeNode || e.target === activeNode)
+          .flatMap((e) => [e.source, e.target]),
+      )
     }
     return new Set(visibleCompEdges.flatMap((e) => [e.a, e.b]))
-  }, [isArtifactLevel, artifactEdges, visibleCompEdges, active])
+  }, [hoveredArtEdge, hoveredCompEdge, isArtifactLevel, artifactTopology.rawArtEdges, visibleCompEdges, activeNode])
+
+  const artifactEdges = useMemo<FlowEdge[]>(() => {
+    if (!isArtifactLevel) return []
+    return artifactTopology.rawArtEdges.map((e) => {
+      const isHovered = hoverEdgeId === e.id
+      const isNodeLinked = activeNode !== null && (e.source === activeNode || e.target === activeNode)
+      const dimmed = (hoverEdgeId !== null && !isHovered) || (activeNode !== null && !isNodeLinked)
+      const isRest = e.kind === "rest"
+      const stroke = isRest ? "#3b82f6" : isDark ? "#94a3b8" : "#64748b"
+      const labelFill = isRest ? (isDark ? "#60a5fa" : "#022d94") : isDark ? "#cbd5e1" : "#475569"
+      const baseStrokeW = isRest ? 2.25 : 1.75
+      return {
+        id: e.id,
+        type: "routed",
+        data: {
+          route: artEdgeRoutes[e.id],
+          dimmed,
+          highlighted: isHovered || isNodeLinked,
+        },
+        source: e.source,
+        target: e.target,
+        selectable: false,
+        focusable: false,
+        interactionWidth: 14,
+        zIndex: isHovered ? 1000 : isNodeLinked ? 500 : isRest ? 10 : 0,
+        label: dimmed ? undefined : e.label,
+        labelStyle: { fontSize: 11, fontFamily: "monospace", fill: labelFill, fontWeight: isRest || isHovered ? 600 : 500 },
+        labelBgStyle: { fill: "var(--card)", fillOpacity: 0.95 },
+        labelBgPadding: [5, 2],
+        labelBgBorderRadius: 4,
+        style: {
+          stroke,
+          strokeWidth: isHovered ? baseStrokeW + 1 : baseStrokeW,
+          opacity: dimmed ? 0.14 : 1,
+        },
+        markerEnd: { type: MarkerType.ArrowClosed, color: stroke, width: isRest ? 16 : 15, height: isRest ? 16 : 15 },
+      }
+    })
+  }, [isArtifactLevel, artifactTopology.rawArtEdges, artEdgeRoutes, hoverEdgeId, activeNode, isDark])
 
   const maxW = useMemo(() => Math.max(1, ...pool.map((e) => e.w)), [pool])
 
@@ -733,37 +808,83 @@ function GraphViewInner({
 
   const compEdges = useMemo<FlowEdge[]>(() => {
     const visibleKeys = new Set(visibleCompEdges.map((e) => `${e.a}>${e.b}`))
-    return visibleCompEdges.map((e) => {
-        const id = `${e.a}>${e.b}`
-        const isDiffNew = diffMode === "diff" && hasMultiSnapshots && !snapAEdgeKeys.has(id)
-        const stroke = isDiffNew ? "#f43f5e" : "#94a3b8"
-        return {
-          id,
-          type: "floating",
-          data: { offset: visibleKeys.has(`${e.b}>${e.a}`) ? 5 : 0 },
-          source: e.a,
-          target: e.b,
-          selectable: false,
-          focusable: false,
-          interactionWidth: 0,
-          label: isDiffNew ? `+${e.w}` : visibleCompEdges.length <= 24 ? String(e.w) : undefined,
-          labelStyle: { fontSize: 10, fontFamily: "monospace", fill: isDiffNew ? "#e11d48" : "#64748b", fontWeight: 600 },
-          labelBgStyle: { fill: "var(--card)", fillOpacity: 0.9 },
-          labelBgPadding: [3, 2],
-          style: {
-            stroke,
-            strokeWidth: (isDiffNew ? 2.0 : 1.25) + 2.25 * Math.sqrt(e.w / maxW),
-            opacity: active ? 0.9 : isDiffNew ? 0.9 : 0.65,
-          },
-          markerEnd: { type: MarkerType.ArrowClosed, color: stroke, width: 14, height: 14 },
-        }
-      })
-  }, [visibleCompEdges, maxW, active, diffMode, hasMultiSnapshots, snapAEdgeKeys])
+    const showDefaultLabels = visibleCompEdges.length <= 24
+    return visibleCompEdges.map((e, idx) => {
+      const id = `${e.a}>${e.b}`
+      const isDiffNew = diffMode === "diff" && hasMultiSnapshots && !snapAEdgeKeys.has(id)
+      const isHovered = hoverEdgeId === id
+      const dimmed = hoverEdgeId !== null && !isHovered
+      const isMutual = visibleKeys.has(`${e.b}>${e.a}`)
 
-  const focusCtx = useMemo(() => ({ active, linked }), [active, linked])
+      const stroke = isDiffNew
+        ? "#f43f5e"
+        : e.back
+          ? isDark
+            ? "#fb7185"
+            : "#e11d48"
+          : e.sdp
+            ? isDark
+              ? "#fbbf24"
+              : "#d97706"
+            : isDark
+              ? "#94a3b8"
+              : "#64748b"
+
+      const labelFill = isDiffNew || e.back
+        ? isDark
+          ? "#fda4af"
+          : "#be123c"
+        : e.sdp
+          ? isDark
+            ? "#fcd34d"
+            : "#b45309"
+          : isDark
+            ? "#cbd5e1"
+            : "#475569"
+
+      const baseStrokeW = (isDiffNew ? 2.0 : 1.3) + 1.8 * Math.sqrt(e.w / maxW)
+      const route = edgeRoutes[id]
+      // Spread hover-only fallback edges that weren't in the base ELK layout so they never pile up
+      const curveOffset = route ? 0 : isMutual ? 28 : ((idx % 2 === 0 ? 1 : -1) * (20 + (idx % 3) * 14))
+      const showLabel = !dimmed && (isHovered || isDiffNew || showDefaultLabels)
+
+      return {
+        id,
+        type: "routed",
+        data: {
+          route,
+          curveOffset,
+          dimmed,
+          highlighted: isHovered || activeNode !== null,
+        },
+        source: e.a,
+        target: e.b,
+        selectable: false,
+        focusable: false,
+        interactionWidth: 14,
+        zIndex: isHovered ? 1000 : activeNode ? 500 : isDiffNew || e.back ? 20 : e.sdp ? 10 : 0,
+        label: showLabel ? (isDiffNew ? `+${e.w}` : String(e.w)) : undefined,
+        labelStyle: { fontSize: 10, fontFamily: "monospace", fill: labelFill, fontWeight: 600 },
+        labelBgStyle: { fill: "var(--card)", fillOpacity: 0.94 },
+        labelBgPadding: [4, 2],
+        labelBgBorderRadius: 4,
+        style: {
+          stroke,
+          strokeWidth: isHovered ? baseStrokeW + 1.1 : baseStrokeW,
+          opacity: dimmed ? 0.1 : isHovered ? 1 : activeNode ? 0.92 : isDiffNew || e.back ? 0.85 : 0.72,
+        },
+        markerEnd: { type: MarkerType.ArrowClosed, color: stroke, width: 14, height: 14 },
+      }
+    })
+  }, [visibleCompEdges, edgeRoutes, maxW, activeNode, hoverEdgeId, diffMode, hasMultiSnapshots, snapAEdgeKeys, isDark])
+
+  const focusCtx = useMemo(
+    () => ({ active: hoveredArtEdge || hoveredCompEdge ? "__edge__" : activeNode, linked }),
+    [hoveredArtEdge, hoveredCompEdge, activeNode, linked],
+  )
   const selectedArtifact = artifacts.find((a) => a.id === selectedArtifactId) ?? null
-  const hoveredMod = !isArtifactLevel && active ? filteredModules.find((m) => m.name === active) : null
-  const hoveredArt = isArtifactLevel && active ? artifacts.find((a) => a.id === active) : null
+  const hoveredMod = !isArtifactLevel && activeNode ? filteredModules.find((m) => m.name === activeNode) : null
+  const hoveredArt = isArtifactLevel && activeNode ? artifacts.find((a) => a.id === activeNode) : null
   const filtered = isGraphFiltered(config)
 
   const resetGraphFilters = () =>
@@ -941,6 +1062,41 @@ function GraphViewInner({
                   ]}
                 />
               )}
+
+              {!isArtifactLevel && (
+                <div className="inline-flex h-7 items-center rounded-md border border-border bg-muted/40 p-0.5 text-xs">
+                  <button
+                    type="button"
+                    onClick={() => setLayoutDirection("DOWN")}
+                    title="Top-down layered layout"
+                    aria-pressed={layoutDirection === "DOWN"}
+                    className={cn(
+                      "inline-flex h-6 items-center gap-1 rounded-sm px-2 transition-colors",
+                      layoutDirection === "DOWN"
+                        ? "bg-background font-medium text-foreground shadow-2xs"
+                        : "text-muted-foreground hover:text-foreground",
+                    )}
+                  >
+                    <ArrowDown className="size-3" />
+                    <span className="hidden sm:inline">Top-down</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setLayoutDirection("RIGHT")}
+                    title="Left-to-right layered layout"
+                    aria-pressed={layoutDirection === "RIGHT"}
+                    className={cn(
+                      "inline-flex h-6 items-center gap-1 rounded-sm px-2 transition-colors",
+                      layoutDirection === "RIGHT"
+                        ? "bg-background font-medium text-foreground shadow-2xs"
+                        : "text-muted-foreground hover:text-foreground",
+                    )}
+                  >
+                    <ArrowRight className="size-3" />
+                    <span className="hidden sm:inline">Left-right</span>
+                  </button>
+                </div>
+              )}
             </div>
 
             <div className="flex shrink-0 items-center gap-2">
@@ -960,8 +1116,8 @@ function GraphViewInner({
                   <ul className="flex flex-col gap-2 text-xs text-muted-foreground">
                     <li>
                       {isArtifactLevel
-                        ? "Top-level deployable artifacts. Click an executable artifact to drill down into its internal components."
-                        : "Components laid out top-down (ELK layered). Hover for Focus+Context, click a card to inspect findings."}
+                        ? "Top-level deployable artifacts routed orthogonally. Hover an edge to trace it, or click an executable artifact to drill down."
+                        : "Components routed orthogonally (ELK layered). Hover a node or edge to isolate & trace it, or click a card to inspect findings."}
                     </li>
                     <li className="inline-flex items-center gap-1.5">
                       <span className="h-0.5 w-4 rounded-full bg-rose-500" /> Upward cycle back-edge
@@ -980,7 +1136,23 @@ function GraphViewInner({
 
           {/* Fixed-height status strip */}
           <div className="flex h-6 items-center justify-between gap-3 text-xs text-muted-foreground">
-            {hoveredArt ? (
+            {hoveredArtEdge ? (
+              <span className="truncate text-foreground">
+                <b>{artifacts.find((a) => a.id === hoveredArtEdge.source)?.name ?? hoveredArtEdge.source}</b> →{" "}
+                <b>{artifacts.find((a) => a.id === hoveredArtEdge.target)?.name ?? hoveredArtEdge.target}</b> ·{" "}
+                <span className="font-mono">{hoveredArtEdge.label}</span>
+              </span>
+            ) : hoveredCompEdge ? (
+              <span className="truncate text-foreground">
+                <b>{hoveredCompEdge.a}</b> → <b>{hoveredCompEdge.b}</b> ·{" "}
+                <span className="font-mono">{fmt(hoveredCompEdge.w)} imports</span>
+                {hoveredCompEdge.back ? (
+                  <span className="ml-1.5 font-medium text-rose-600 dark:text-rose-400">· cycle back-edge</span>
+                ) : hoveredCompEdge.sdp ? (
+                  <span className="ml-1.5 font-medium text-amber-600 dark:text-amber-400">· SDP violation</span>
+                ) : null}
+              </span>
+            ) : hoveredArt ? (
               <span className="truncate text-foreground">
                 <b>{hoveredArt.name}</b> ({hoveredArt.runtime} · {hoveredArt.kind}) · {fmt(hoveredArt.loc)} LOC ·{" "}
                 {fmt(hoveredArt.files)} files
@@ -1002,7 +1174,7 @@ function GraphViewInner({
               <span className="truncate">
                 {isArtifactLevel
                   ? "Click an executable artifact (e.g. Artemis server or artemis web) to drill down into its components."
-                  : "Hover a component for Focus+Context, or click to inspect findings & verified code."}
+                  : "Hover a component or edge to trace dependencies, or click a card to inspect findings & verified code."}
               </span>
             )}
           </div>
@@ -1027,15 +1199,20 @@ function GraphViewInner({
                   className={isDark ? "dark" : "light"}
                   style={{ colorScheme: isDark ? "dark" : "light", backgroundColor: "var(--card)" }}
                   fitView
-                  fitViewOptions={{ padding: 0.2, maxZoom: 1.1 }}
+                  fitViewOptions={{ padding: 0.14, maxZoom: 1.15 }}
                   minZoom={0.25}
                   maxZoom={1.75}
                   nodesDraggable={false}
                   nodesConnectable={false}
                   elementsSelectable={false}
                   proOptions={{ hideAttribution: true }}
-                  onNodeMouseEnter={(_, node) => setHover(node.id)}
+                  onNodeMouseEnter={(_, node) => {
+                    setHoverEdgeId(null)
+                    setHover(node.id)
+                  }}
                   onNodeMouseLeave={() => setHover(null)}
+                  onEdgeMouseEnter={(_, edge) => setHoverEdgeId(edge.id)}
+                  onEdgeMouseLeave={() => setHoverEdgeId(null)}
                   onNodeClick={(_, node) => {
                     if (isArtifactLevel) {
                       const d = node.data as ArtifactNodeData

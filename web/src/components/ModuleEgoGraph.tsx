@@ -92,6 +92,7 @@ export function ModuleEgoGraph({ moduleName, incoming, outgoing, onSelectModule 
           {/* Left -> Center edges */}
           {left.map((c, i) => {
             const y = yOf(i, left.length)
+            const cy = left.length > 1 ? centerY - 11 + (i / (left.length - 1)) * 22 : centerY
             const x1 = LEFT_X + NODE_W
             const x2 = CENTER_X
             const mx = (x1 + x2) / 2
@@ -100,7 +101,7 @@ export function ModuleEgoGraph({ moduleName, incoming, outgoing, onSelectModule 
             return (
               <path
                 key={`in-${c.other}`}
-                d={`M${x1},${y} C${mx},${y} ${mx},${centerY} ${x2},${centerY}`}
+                d={`M${x1},${y} C${mx},${y} ${mx},${cy} ${x2},${cy}`}
                 fill="none"
                 strokeWidth={1 + 4.5 * Math.sqrt(c.weight / maxW)}
                 className={cn(
@@ -119,6 +120,7 @@ export function ModuleEgoGraph({ moduleName, incoming, outgoing, onSelectModule 
           {/* Center -> Right edges */}
           {right.map((c, i) => {
             const y = yOf(i, right.length)
+            const cy = right.length > 1 ? centerY - 11 + (i / (right.length - 1)) * 22 : centerY
             const x1 = CENTER_X + NODE_W
             const x2 = RIGHT_X
             const mx = (x1 + x2) / 2
@@ -127,7 +129,7 @@ export function ModuleEgoGraph({ moduleName, incoming, outgoing, onSelectModule 
             return (
               <path
                 key={`out-${c.other}`}
-                d={`M${x1},${centerY} C${mx},${centerY} ${mx},${y} ${x2},${y}`}
+                d={`M${x1},${cy} C${mx},${cy} ${mx},${y} ${x2},${y}`}
                 fill="none"
                 strokeWidth={1 + 4.5 * Math.sqrt(c.weight / maxW)}
                 className={cn(
