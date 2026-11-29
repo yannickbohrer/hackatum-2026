@@ -108,6 +108,7 @@ def test_point_row_ignores_mock_findings_and_ranking():
 
 def test_added_repo_validation_listing_and_removal(tmp_path, monkeypatch):
     monkeypatch.setattr(repos, "CUSTOM_PATH", tmp_path / "custom.json")
+    monkeypatch.setattr(repos, "HIDDEN_PATH", tmp_path / "hidden.json")
     monkeypatch.setattr(repos, "SCHEDULE_PATH", tmp_path / "sched.json")
     monkeypatch.setattr(repos, "CACHE", tmp_path / "cache")
     for bad in ({"url": "file:///etc"}, {"url": "http://example.org/x.git"}, {"url": "https://github.com/a/b.git", "branch": "x y"},
@@ -122,3 +123,36 @@ def test_added_repo_validation_listing_and_removal(tmp_path, monkeypatch):
     assert name in repos.listed_repos(tmp_path / "out")
     repos.remove_repo(name)
     assert name not in repos.listed_repos(tmp_path / "out")
+
+
+def test_sync_out_repos_soft_and_hard_delete(tmp_path, monkeypatch):
+    import json
+    monkeypatch.setattr(repos, "CUSTOM_PATH", tmp_path / "custom.json")
+    monkeypatch.setattr(repos, "HIDDEN_PATH", tmp_path / "hidden.json")
+    monkeypatch.setattr(repos, "SCHEDULE_PATH", tmp_path / "sched.json")
+    monkeypatch.setattr(repos, "CACHE", tmp_path / "cache")
+    out_dir = tmp_path / "out"
+    rdir = out_dir / "WebKit-WebKit-ec8fe2" / "b0a65b7bfa68"
+    rdir.mkdir(parents=True)
+    (rdir / "report.json").write_text(json.dumps({"repo": {"name": "WebKit-WebKit-ec8fe2", "sha": "b0a65b7bfa68", "github": "WebKit/WebKit"}}))
+
+    adopted = repos.sync_out_repos(out_dir)
+    assert adopted == ["WebKit-WebKit-ec8fe2"]
+    cfg = repos.load_config("WebKit-WebKit-ec8fe2")
+    assert cfg["url"] == "https://github.com/WebKit/WebKit"
+    assert cfg["github"] == "WebKit/WebKit"
+
+    # Soft delete hides from list but keeps out/ files on disk
+    repos.remove_repo("WebKit-WebKit-ec8fe2", delete_runs=False, out_dir=out_dir)
+    assert "WebKit-WebKit-ec8fe2" not in repos.listed_repos(out_dir)
+    assert (rdir / "report.json").exists()
+    assert repos.sync_out_repos(out_dir) == []   # stays hidden
+
+    # Re-adding unhides it
+    repos.save_custom({"url": "https://github.com/WebKit/WebKit", "name": "webkit-webkit-ec8fe2"})
+    assert "webkit-webkit-ec8fe2" in repos.listed_repos(out_dir)
+
+    # Hard delete removes out/<repo>/ from disk
+    repos.remove_repo("WebKit-WebKit-ec8fe2", delete_runs=True, out_dir=out_dir)
+    assert not (out_dir / "WebKit-WebKit-ec8fe2").exists()
+    assert "WebKit-WebKit-ec8fe2" not in repos.read_hidden()

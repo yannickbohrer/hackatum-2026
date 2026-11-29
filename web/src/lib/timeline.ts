@@ -90,8 +90,9 @@ export async function saveRepo(draft: RepoDraft): Promise<ScheduleView> {
   return data as ScheduleView
 }
 
-export async function deleteRepo(repo: string): Promise<void> {
-  const res = await fetch(`/api/repos/${encodeURIComponent(repo)}`, { method: "DELETE" })
+export async function deleteRepo(repo: string, deleteRuns = false): Promise<void> {
+  const qs = deleteRuns ? "?delete_runs=1" : ""
+  const res = await fetch(`/api/repos/${encodeURIComponent(repo)}${qs}`, { method: "DELETE" })
   if (!res.ok) throw new Error((await res.json().catch(() => null))?.error ?? `HTTP ${res.status}`)
 }
 

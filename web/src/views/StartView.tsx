@@ -17,6 +17,7 @@ interface Props {
   onOpenTimeline: (repo: string) => void
   refreshKey: number
   onReposChanged: () => void
+  onRepoRemoved?: (repo: string) => void
 }
 
 export function StartView({
@@ -32,6 +33,7 @@ export function StartView({
   onOpenTimeline,
   refreshKey,
   onReposChanged,
+  onRepoRemoved,
 }: Props) {
   return (
     <div className="mx-auto grid max-w-6xl gap-x-12 gap-y-10 pt-4 sm:pt-10 lg:grid-cols-[minmax(0,1fr)_21rem]">
@@ -46,6 +48,7 @@ export function StartView({
           onAnalyze={onAnalyze}
           analyzingRepo={analyzingRepo}
           refreshKey={refreshKey}
+          onRepoRemoved={onRepoRemoved}
         />
       </section>
 

@@ -7,6 +7,7 @@ import { Field } from "@/components/form"
 import { DEFAULT_SCHEDULE, ScheduleFields, duration, sameSchedule } from "@/components/ScheduleFields"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet"
 import { type RepoDraft, deleteRepo, describeSchedule, estimatePoints, saveRepo, saveSchedule, shortUrl, startTimeline } from "@/lib/timeline"
@@ -266,11 +267,11 @@ function RepoEditor({ view, onClose, onSaved, onRemoved }: { view: ScheduleView;
   }
 
   const [confirmRemove, setConfirmRemove] = useState(false)
-  const remove = async () => {
+  const remove = async (deleteRuns: boolean) => {
     setConfirmRemove(false)
     setBusy("remove")
     try {
-      await deleteRepo(view.repo)
+      await deleteRepo(view.repo, deleteRuns)
       onRemoved(view.repo)
     } catch (e) {
       setError(errorText(e))
@@ -280,15 +281,35 @@ function RepoEditor({ view, onClose, onSaved, onRemoved }: { view: ScheduleView;
 
   return (
     <div className="flex h-full flex-col">
-      <ConfirmDialog
-        open={confirmRemove}
-        title={`Remove ${view.repo} from the list?`}
-        description="Its clone and its results stay on disk; adding the same URL again brings it back."
-        confirmLabel="Remove"
-        destructive
-        onConfirm={remove}
-        onCancel={() => setConfirmRemove(false)}
-      />
+      <Dialog open={confirmRemove} onOpenChange={(o) => !o && setConfirmRemove(false)}>
+        <DialogContent>
+          <DialogTitle>Remove {view.repo}?</DialogTitle>
+          <DialogDescription asChild>
+            <div className="flex flex-col gap-2">
+              <p>Choose how to remove this repository:</p>
+              <ul className="list-disc space-y-1 pl-4 text-xs text-muted-foreground">
+                <li>
+                  <strong className="font-medium text-foreground">Soft delete:</strong> hides the repository from the list. Its clone and saved run files stay on disk and return if you add it again.
+                </li>
+                <li>
+                  <strong className="font-medium text-foreground">Delete all run files:</strong> removes the repository and permanently deletes all saved runs and timelines from disk.
+                </li>
+              </ul>
+            </div>
+          </DialogDescription>
+          <div className="flex flex-wrap justify-end gap-2">
+            <Button variant="ghost" size="sm" onClick={() => setConfirmRemove(false)}>
+              Cancel
+            </Button>
+            <Button variant="outline" size="sm" onClick={() => void remove(false)}>
+              Soft delete
+            </Button>
+            <Button variant="destructive" size="sm" onClick={() => void remove(true)}>
+              Delete all run files
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
       <header className="flex flex-col gap-1 border-b border-border px-6 pt-5 pb-4">
         <SheetTitle className="pr-8">{view.repo}</SheetTitle>
         <SheetDescription className="font-mono text-xs">{shortUrl(view.url)}</SheetDescription>
@@ -365,10 +386,11 @@ interface Props {
   analyzingRepo?: string | null
   /** bump to reload the repo list (e.g. after the add form saved one) */
   refreshKey?: number
+  onRepoRemoved?: (repo: string) => void
 }
 
 /** Repositories and their runs in one table: status, newest run, timeline, actions; each row expands to its runs. */
-export function RepoTable({ pastRuns, loading, activeRunId, onSelectRun, onLoadReportFile, onOpenTimeline, onAnalyze, analyzingRepo, refreshKey = 0 }: Props) {
+export function RepoTable({ pastRuns, loading, activeRunId, onSelectRun, onLoadReportFile, onOpenTimeline, onAnalyze, analyzingRepo, refreshKey = 0, onRepoRemoved }: Props) {
   const [views, setViews] = useState<ScheduleView[] | null>(null)
   const [editing, setEditing] = useState<ScheduleView | null>(null)
   const [query, setQuery] = useState("")
@@ -540,6 +562,7 @@ export function RepoTable({ pastRuns, loading, activeRunId, onSelectRun, onLoadR
               onRemoved={(repo) => {
                 setViews((prev) => prev?.filter((x) => x.repo !== repo) ?? prev)
                 setEditing(null)
+                onRepoRemoved?.(repo)
                 refresh()
               }}
             />

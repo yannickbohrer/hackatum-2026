@@ -17,9 +17,10 @@ interface Props {
   onLoadReportFile: (file: File) => void
   onSelectModule?: (name: string) => void
   onOpenTimeline?: (repo: string) => void
+  onRepoRemoved?: (repo: string) => void
 }
 
-export function ConfigView({ report, pastRuns, activeRunId, onSelectRun, onLoadReportFile, onSelectModule, onOpenTimeline }: Props) {
+export function ConfigView({ report, pastRuns, activeRunId, onSelectRun, onLoadReportFile, onSelectModule, onOpenTimeline, onRepoRemoved }: Props) {
   const rc = report.receipt
 
   return (
@@ -28,7 +29,7 @@ export function ConfigView({ report, pastRuns, activeRunId, onSelectRun, onLoadR
 
       <div>
         <SettingsSection title="Repositories">
-          <RepoTable pastRuns={pastRuns} activeRunId={activeRunId} onSelectRun={onSelectRun} onLoadReportFile={onLoadReportFile} onOpenTimeline={onOpenTimeline} />
+          <RepoTable pastRuns={pastRuns} activeRunId={activeRunId} onSelectRun={onSelectRun} onLoadReportFile={onLoadReportFile} onOpenTimeline={onOpenTimeline} onRepoRemoved={onRepoRemoved} />
         </SettingsSection>
 
         <SettingsSection title="Verification receipt">

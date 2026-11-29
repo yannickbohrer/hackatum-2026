@@ -61,5 +61,19 @@
       }
     },
     "url": "https://github.com/openstreetmap/openstreetmap-website.git"
+  },
+  "wordpress": {
+    "branch": "master",
+    "shallow_since": "2024-03-01",
+    "snapshots": {
+      "S1": {
+        "committed_at": "2026-11-28T14:52:52Z",
+        "sha": "f211ec4f2f7fc4162ec7ec572809591a5a39aa48",
+        "spec": {
+          "ref": "HEAD"
+        }
+      }
+    },
+    "url": "https://github.com/WordPress/WordPress.git"
   }
 }

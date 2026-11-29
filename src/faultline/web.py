@@ -39,7 +39,8 @@ def _list_runs() -> list[dict]:
     runs = []
     if not OUT.exists():
         return runs
-    run_dirs = [p for p in OUT.glob("*/*") if p.is_dir() and ((p / "report.json").exists() or (p / "run.json").exists())]
+    hidden = repos.read_hidden()
+    run_dirs = [p for p in OUT.glob("*/*") if p.is_dir() and p.parent.name not in hidden and ((p / "report.json").exists() or (p / "run.json").exists())]
     run_dirs.sort(key=lambda p: (p / "report.json").stat().st_mtime if (p / "report.json").exists() else (p / "run.json").stat().st_mtime, reverse=True)
     for rdir in run_dirs:
         # timeline points are reached through the scrubber, not listed one by one (pinned S0 / S1 stay listed)
@@ -123,8 +124,10 @@ def _run_analysis(payload: dict, site_dir: Path) -> tuple[dict, str | None]:
     except (TypeError, ValueError):
         raise ValueError("`top` must be a non-negative integer")
     if repo_url:
-        cfg, snap = repos.fetch_custom(repo_url)
-        repo_name = cfg["name"]
+        clean_url = repos.validate_custom_url(repo_url)
+        repo_name = repos.find_custom_by_url(clean_url) or repos.save_custom({"url": clean_url})
+        cfg = repos.load_config(repo_name)
+        snap = repos.latest_snapshot(repo_name)
     else:
         repo_name = str(payload.get("repo") or "").strip()
         if repo_name == "custom":
@@ -132,7 +135,7 @@ def _run_analysis(payload: dict, site_dir: Path) -> tuple[dict, str | None]:
         if not repo_name or not SAFE_SEG.match(repo_name):
             raise ValueError("Invalid repository name")
         cfg = repos.load_config(repo_name)
-        snap = repos.snapshot(repo_name, "S1")
+        snap = repos.latest_snapshot(repo_name)
 
     t0 = time.perf_counter()
     result = analyze_snapshot(cfg, weights, snap["worktree"], snap["git_dir"], snap["sha"], snap["committed_at"])
@@ -327,6 +330,7 @@ def _make_handler(site_dir: Path):
                 self._send_json(200, _list_runs())
                 return
             if parsed.path == "/api/schedules":
+                repos.sync_out_repos(OUT)
                 self._send_json(200, [_schedule_view(n) for n in repos.listed_repos(OUT)])
                 return
             if parsed.path.startswith("/api/timeline/"):
@@ -382,11 +386,13 @@ def _make_handler(site_dir: Path):
                 self._send_json(404, {"error": "Not found"})
                 return
             name = parsed.path.removeprefix("/api/repos/").strip("/")
+            qs = urllib.parse.parse_qs(parsed.query)
+            delete_runs = (qs.get("delete_runs", [""])[0] or "").lower() in ("1", "true", "yes")
             try:
                 if JOBS.get(name, {}).get("state") in ("resolving", "running"):
                     raise ValueError("a timeline job is running for this repo")
-                repos.remove_repo(name)
-                self._send_json(200, {"ok": True})
+                repos.remove_repo(name, delete_runs=delete_runs, out_dir=OUT)
+                self._send_json(200, {"ok": True, "deleted_runs": delete_runs})
             except ValueError as exc:
                 self._send_json(400, {"error": str(exc)})
 

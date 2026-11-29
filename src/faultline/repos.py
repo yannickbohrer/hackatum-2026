@@ -88,7 +88,9 @@ def load_config(spec: str) -> dict:
 # ---- repos added on the runs page (ADR 0020) ------------------------------------------------------------------
 # Git metadata only (source roots are discovered by analyze), kept in out/custom_repos.json, which git ignores.
 CUSTOM_PATH = PROJECT_ROOT / "out" / "custom_repos.json"
+HIDDEN_PATH = PROJECT_ROOT / "out" / "hidden_repos.json"
 NAME_RE = re.compile(r"^[a-z0-9][a-z0-9._-]{0,63}$")
+EXISTING_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
 
 
 def read_custom() -> dict:
@@ -100,14 +102,45 @@ def _write_custom(custom: dict) -> None:
     CUSTOM_PATH.write_text(json.dumps(custom, indent=1, sort_keys=True) + "\n")
 
 
+def read_hidden() -> set[str]:
+    return set(json.loads(HIDDEN_PATH.read_text())) if HIDDEN_PATH.exists() else set()
+
+
+def _write_hidden(hidden: set[str]) -> None:
+    if not hidden:
+        if HIDDEN_PATH.exists():
+            HIDDEN_PATH.unlink()
+        return
+    HIDDEN_PATH.parent.mkdir(parents=True, exist_ok=True)
+    HIDDEN_PATH.write_text(json.dumps(sorted(hidden), indent=1) + "\n")
+
+
+def _norm_url(url: str) -> str:
+    return url.rstrip("/").removesuffix(".git").lower()
+
+
+def find_custom_by_url(url: str) -> str | None:
+    """Return an existing custom repo name matching `url` (ignoring trailing .git / slash), or None."""
+    target = _norm_url(url)
+    for name, meta in read_custom().items():
+        if _norm_url(str(meta.get("url") or "")) == target:
+            return name
+    return None
+
+
 def save_custom(raw: dict) -> str:
     """Add or update a repo from the page: {url, name?, branch?, shallow_since?, window_days?}. Returns its name."""
     url = validate_custom_url(str(raw.get("url") or ""))
-    name = str(raw.get("name") or "").strip().lower() or parse_remote(url)[0]
-    if not NAME_RE.match(name):
-        raise ValueError("name: lowercase letters, digits, '.', '_' or '-', starting with a letter or digit")
+    custom = read_custom()
+    raw_name = str(raw.get("name") or "").strip()
+    if raw_name and raw_name in custom and EXISTING_NAME_RE.match(raw_name):
+        name = raw_name
+    else:
+        name = raw_name.lower() or parse_remote(url)[0]
+        if not NAME_RE.match(name):
+            raise ValueError("name: lowercase letters, digits, '.', '_' or '-', starting with a letter or digit")
     yaml_entry = _yaml_repos().get(name)
-    if yaml_entry and yaml_entry.get("url") != url and yaml_entry.get("url", "").removesuffix(".git") != url.removesuffix(".git"):
+    if yaml_entry and _norm_url(yaml_entry.get("url", "")) != _norm_url(url):
         raise ValueError(f"the name {name!r} is taken by another repository; choose a different name")
     branch = str(raw.get("branch") or "").strip() or None
     if branch and not re.match(r"^[\w./-]+$", branch):
@@ -119,26 +152,113 @@ def save_custom(raw: dict) -> str:
         raise ValueError("churn window must be a whole number of days") from None
     if not 7 <= window <= 1095:
         raise ValueError("churn window: 7 to 1095 days")
-    custom = read_custom()
     old = custom.get(name)
     if old and bare_path(name).exists() and (old["url"], old.get("branch"), old["shallow_since"]) != (url, branch, since):
         raise ValueError("URL, branch and history are fixed once the repository is cloned; remove it and add it again")
     github = parse_remote(url)[2]
     custom[name] = {"url": url, "github": github, "branch": branch, "shallow_since": since, "window_days": window}
     _write_custom(custom)
+    hidden = read_hidden()
+    if name in hidden:
+        hidden.discard(name)
+        _write_hidden(hidden)
     return name
 
 
-def remove_repo(name: str) -> None:
-    """Take a repo off the list: forget a page-added repo and its schedule. Clone and results stay on disk."""
+def recover_out_repo(name: str, out_dir: Path) -> dict | None:
+    """Recover git metadata for an existing out/<name>/ repo from its bare clone remote or report.json."""
+    url: str | None = None
+    branch: str | None = None
+    bare = bare_path(name)
+    if bare.exists():
+        try:
+            remote = git(bare, "config", "--get", "remote.origin.url").strip()
+            if remote:
+                url = validate_custom_url(remote)
+        except (subprocess.CalledProcessError, ValueError):
+            pass
+        try:
+            b = git(bare, "symbolic-ref", "--short", "HEAD").strip()
+            if b and re.match(r"^[\w./-]+$", b):
+                branch = b
+        except subprocess.CalledProcessError:
+            pass
+    if not url:
+        repo_out = out_dir / name
+        reports = sorted(repo_out.glob("*/report.json"), key=lambda p: p.stat().st_mtime, reverse=True)
+        for rpath in reports:
+            try:
+                repo_meta = (json.loads(rpath.read_text()).get("repo") or {})
+                cand = repo_meta.get("url") or (f"https://github.com/{repo_meta['github']}" if repo_meta.get("github") else None)
+                if cand:
+                    url = validate_custom_url(cand)
+                    break
+            except Exception:
+                continue
+    if not url:
+        return None
+    return {
+        "url": url,
+        "github": parse_remote(url)[2],
+        "branch": branch,
+        "shallow_since": DEFAULT_SHALLOW_SINCE,
+        "window_days": 365,
+    }
+
+
+def sync_out_repos(out_dir: Path) -> list[str]:
+    """Retroactively register existing out/<repo>/ directories into out/custom_repos.json when their URL can be recovered."""
+    if not out_dir.exists():
+        return []
+    known = set(_yaml_repos()) | set(read_lock())
+    custom = read_custom()
+    hidden = read_hidden()
+    adopted: list[str] = []
+    out_names = {p.parent.parent.name for p in out_dir.glob("*/*/report.json")} | {
+        p.parent.parent.name for p in out_dir.glob("*/*/run.json")
+    }
+    for name in sorted(out_names):
+        if name in known or name in custom or name in hidden:
+            continue
+        if not EXISTING_NAME_RE.match(name):
+            continue
+        meta = recover_out_repo(name, out_dir)
+        if meta:
+            custom[name] = meta
+            adopted.append(name)
+    if adopted:
+        _write_custom(custom)
+    return adopted
+
+
+def remove_repo(name: str, *, delete_runs: bool = False, out_dir: Path | None = None) -> None:
+    """Remove a repo from the list.
+
+    - delete_runs=False (soft delete): forgets the custom entry & schedule and hides the repo from the list;
+      clone and out/<name>/ files stay on disk and return if the repo is added again.
+    - delete_runs=True (hard delete): also deletes out/<name>/ run files and timelines from disk.
+    """
+    import shutil
     custom = read_custom()
     sched = read_schedules()
-    if name not in custom and name not in sched:
+    has_out = bool(out_dir and (out_dir / name).exists())
+    if name not in custom and name not in sched and not has_out:
         raise ValueError(f"{name} is not on the list")
     if custom.pop(name, None) is not None:
         _write_custom(custom)
     if sched.pop(name, None) is not None:
         SCHEDULE_PATH.write_text(json.dumps(sched, indent=1, sort_keys=True) + "\n")
+    hidden = read_hidden()
+    if delete_runs:
+        if out_dir and (out_dir / name).exists():
+            shutil.rmtree(out_dir / name, ignore_errors=True)
+        if name in hidden:
+            hidden.discard(name)
+            _write_hidden(hidden)
+    else:
+        if has_out:
+            hidden.add(name)
+            _write_hidden(hidden)
 
 
 def listed_repos(out_dir: Path) -> list[str]:
@@ -146,6 +266,7 @@ def listed_repos(out_dir: Path) -> list[str]:
     names = set(read_custom()) | set(read_schedules())
     if out_dir.exists():
         names |= {p.parent.parent.name for p in out_dir.glob("*/*/report.json")}
+    names -= read_hidden()
     return sorted(names)
 
 
@@ -220,6 +341,57 @@ def worktree(name: str, sha: str) -> Path:
         path.parent.mkdir(parents=True, exist_ok=True)
         git(bare_path(name), "worktree", "add", "--detach", str(path), sha)
     return path
+
+
+def ensure_clone(name: str, cfg: dict | None = None, *, deepen: bool = False, update: bool = False) -> tuple[Path, str]:
+    """Ensure bare clone exists in ~/.cache/faultline/repos/<name>.git and return (bare_path, branch).
+
+    Never mutates repos.lock.json. When `update=True` or when `deepen=True` on a shallow clone, fetches
+    from `origin` using `--shallow-since` (if configured) so history and branch head are up to date.
+    """
+    cfg = cfg or load_config(name)
+    bare = bare_path(name)
+    branch = cfg.get("branch")
+    shallow_since = cfg.get("shallow_since", DEFAULT_SHALLOW_SINCE)
+    url = str(cfg.get("url") or "")
+    if not bare.exists():
+        if not url:
+            raise ValueError(f"Repository {name!r} has no URL configured")
+        bare.parent.mkdir(parents=True, exist_ok=True)
+        cmd = ["git", "clone", "--bare", "--single-branch"]
+        if branch:
+            cmd += ["--branch", branch]
+        if shallow_since and not url.startswith("file://"):
+            cmd.append(f"--shallow-since={shallow_since}")
+        cmd += [url, str(bare)]
+        subprocess.run(cmd, check=True)
+    if not branch:
+        try:
+            branch = git(bare, "symbolic-ref", "--short", "HEAD").strip()
+        except subprocess.CalledProcessError:
+            branch = "HEAD"
+    is_shallow = (bare / "shallow").exists()
+    if branch != "HEAD" and (update or (deepen and is_shallow)):
+        try:
+            remote_url = git(bare, "config", "--get", "remote.origin.url").strip()
+        except subprocess.CalledProcessError:
+            remote_url = ""
+        if remote_url:
+            fetch_args = ["fetch", "origin"]
+            if shallow_since and not remote_url.startswith("file://"):
+                fetch_args.append(f"--shallow-since={shallow_since}")
+            fetch_args.append(f"+{branch}:{branch}")
+            git(bare, *fetch_args)
+    return bare, branch
+
+
+def latest_snapshot(name: str) -> dict:
+    """Fetch the newest commit on the repo's branch without modifying repos.lock.json."""
+    cfg = load_config(name)
+    bare, branch = ensure_clone(name, cfg, deepen=True, update=True)
+    sha = git(bare, "rev-parse", branch).strip()
+    committed_at = git(bare, "log", "-1", "--format=%cI", sha).strip()
+    return {"sha": sha, "committed_at": committed_at, "worktree": worktree(name, sha), "git_dir": bare}
 
 
 def snapshot(spec: str, label: str) -> dict:
@@ -421,9 +593,10 @@ def timeline_points(name: str, sched: dict) -> list[dict]:
     SHAs; consecutive duplicates are dropped. `partial_window` marks points whose churn window starts before
     the clone's history (shallow_since), where churn is understated."""
     cfg, bare = load_config(name), bare_path(name)
-    if not bare.exists():
-        fetch(name)   # clones and pins S1 in repos.lock.json
-    branch = cfg.get("branch") or git(bare, "symbolic-ref", "--short", "HEAD").strip()
+    if not bare.exists() or (bare / "shallow").exists():
+        bare, branch = ensure_clone(name, cfg, deepen=True, update=False)
+    else:
+        branch = cfg.get("branch") or git(bare, "symbolic-ref", "--short", "HEAD").strip()
     head = git(bare, "rev-parse", branch).strip()
     head_at = git(bare, "log", "-1", "--format=%cI", head).strip()
     since = cfg.get("shallow_since") or DEFAULT_SHALLOW_SINCE

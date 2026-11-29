@@ -474,7 +474,19 @@ export default function App() {
             onLoadReportFile={loadReportFile}
             onOpenTimeline={openTimeline}
             refreshKey={repoRefresh}
-            onReposChanged={() => setRepoRefresh((n) => n + 1)}
+            onReposChanged={() => {
+              setRepoRefresh((n) => n + 1)
+              fetch("/api/runs")
+                .then((res) => (res.ok ? res.json() : null))
+                .then((list) => {
+                  if (Array.isArray(list)) setPastRuns(list)
+                })
+                .catch(() => {})
+            }}
+            onRepoRemoved={(repo) => {
+              setPastRuns((prev) => prev.filter((r) => r.repo !== repo))
+              setRepoRefresh((n) => n + 1)
+            }}
           />
         ) : selectedModule ? (
           <ModuleDetail
@@ -526,6 +538,10 @@ export default function App() {
                 onLoadReportFile={loadReportFile}
                 onSelectModule={(name) => openModule(name)}
                 onOpenTimeline={openTimeline}
+                onRepoRemoved={(repo) => {
+                  setPastRuns((prev) => prev.filter((r) => r.repo !== repo))
+                  setRepoRefresh((n) => n + 1)
+                }}
               />
             )}
           </>
