@@ -94,6 +94,8 @@ export function FindingDetail({
       if (!res.ok || !data?.rubric) throw new Error(data?.error || `HTTP ${res.status}`)
       if (String(data.rubric.model ?? "").startsWith("stub")) {
         setJudgeError("No LLM key is configured on the server, so this is still a placeholder judgment.")
+      } else if (!data.rubric.rank_rationale) {
+        setJudgeError("The LLM's judgment sentence did not pass the fact checks (numbers or names it could not back up), so it was dropped.")
       }
       onRubricLoaded!(f.id, f.entity.file, data.rubric as RubricJudgment, (data.snippets ?? []) as Snippet[], data.receipt)
     } catch (err) {
@@ -189,10 +191,14 @@ export function FindingDetail({
       </header>
 
       {/* Primary Section: Action + Failed Rubric Checks (passed checks collapsed) */}
-      {rubric && rubric.model?.startsWith("stub") && canEvaluate && (
+      {rubric && (rubric.model?.startsWith("stub") || !rubric.rank_rationale) && canEvaluate && (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-amber-500/30 bg-amber-500/5 px-4 py-3 text-sm">
           <div className="min-w-0">
-            <p className="text-foreground">Placeholder judgment: no LLM was configured when this was evaluated.</p>
+            <p className="text-foreground">
+              {rubric.model?.startsWith("stub")
+                ? "Placeholder judgment: no LLM was configured when this was evaluated."
+                : "No one-sentence judgment for this file yet."}
+            </p>
             {judgeError && <p className="mt-1 text-xs text-destructive">{judgeError}</p>}
           </div>
           <Button variant="outline" size="sm" onClick={runOnDemandJudge} disabled={judging} className="shrink-0">
@@ -375,13 +381,17 @@ function RubricSection({
 
   return (
     <section className="flex min-w-0 flex-col gap-4">
-      {/* Stage 7: Why this finding sits at its deterministic rank */}
+      {/* The judgment: measured facts, so a consequence; a hedged cause with the cited lines */}
       {rubric.rank_rationale && (
-        <div className="rounded-lg border border-border bg-muted/30 px-4 py-2.5 text-xs leading-relaxed text-muted-foreground">
-          <span className="mr-1.5 font-mono font-semibold text-heading">
-            Why {rank !== undefined ? `#${rank}` : "ranked"}:
-          </span>
-          <InlineCodeText text={rubric.rank_rationale} />
+        <div className="flex flex-col gap-1.5">
+          <p className="flex items-center gap-1.5 text-xs font-semibold tracking-wide text-heading uppercase">
+            <BadgeCheck className="size-3.5" />
+            Judgment
+            {rank !== undefined && <span className="font-mono font-normal text-muted-foreground normal-case">· rank #{rank}</span>}
+          </p>
+          <p className="text-base leading-relaxed text-foreground">
+            <InlineCodeText text={rubric.rank_rationale} />
+          </p>
         </div>
       )}
 

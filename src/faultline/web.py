@@ -216,8 +216,12 @@ def add_judgment_to_receipt(rep: dict, meta: dict, stats: llm.Stats) -> dict:
 
 
 def needs_rejudge(rubric: dict) -> bool:
-    """A placeholder judgment (stub backend, no key at the time) is not kept once a real backend is configured."""
-    return str(rubric.get("model", "")).startswith("stub") and llm.backend() != "stub"
+    """A stored judgment is redone when it is a placeholder (stub backend, no key at the time) and a real backend
+    is configured now, or when it was made with an older rubric prompt."""
+    if str(rubric.get("model", "")).startswith("stub") and llm.backend() != "stub":
+        return True
+    # judged with an older rubric prompt (before the one-sentence judgment): judge again
+    return rubric.get("rubric_version") != explain.RUBRIC_VERSION
 
 
 def _judge_finding_on_demand(payload: dict, site_dir: Path) -> dict:
@@ -281,6 +285,8 @@ def _judge_finding_on_demand(payload: dict, site_dir: Path) -> dict:
         "failed_check_count": entry["failed_check_count"],
         "checks": entry["checks"],
         "failed_checks": entry["failed_checks"],
+        "rank_rationale": entry["rank_rationale"],
+        "first_cut_refactor": entry["first_cut_refactor"],
         "recommended_action": entry["recommended_action"],
         "structural_context": entry["structural_context"],
         "allowed_ranges": entry["allowed_ranges"],

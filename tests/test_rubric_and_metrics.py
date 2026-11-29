@@ -127,6 +127,9 @@ def test_end_to_end_stub_explain_on_fixture(tmp_path, monkeypatch):
         assert item["severity"] in ("HIGH", "MEDIUM", "LOW")
         assert isinstance(item["justified_hub"], bool)
         assert isinstance(item["rank_rationale"], str) and item["rank_rationale"]
+        # the judgment's shape: measured facts, "so" a consequence, then a hedged cause or "no structural cause"
+        assert ", so " in item["rank_rationale"]
+        assert "It appears to" in item["rank_rationale"] or "No structural cause" in item["rank_rationale"]
         if item["first_cut_refactor"] is not None:
             assert item["first_cut_refactor"]["tactic"] in explain.TACTICS
             assert item["recommended_action"] == item["first_cut_refactor"]["action"]

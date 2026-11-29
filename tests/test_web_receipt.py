@@ -35,9 +35,13 @@ def test_receipt_counts_on_demand_judgments(monkeypatch):
     assert (r["judged"], r["llm_calls"], r["citations_verified"]) == (2, 4, "5/6")
 
 
-def test_stub_judgment_is_redone_once_a_real_backend_exists(monkeypatch):
+def test_stub_or_outdated_judgment_is_redone(monkeypatch):
+    from faultline import explain
+
+    cur = explain.RUBRIC_VERSION
     monkeypatch.setattr(llm, "backend", lambda: "gateway")
-    assert needs_rejudge({"model": "stub/1"})
-    assert not needs_rejudge({"model": "claude-haiku-5-5"})       # real judgments stay cached
+    assert needs_rejudge({"model": "stub/1", "rubric_version": cur})
+    assert not needs_rejudge({"model": "claude-haiku-5-5", "rubric_version": cur})   # real, current: stays cached
+    assert needs_rejudge({"model": "claude-haiku-5-5", "rubric_version": "rubric/3"})  # older prompt: no judgment sentence
     monkeypatch.setattr(llm, "backend", lambda: "stub")
-    assert not needs_rejudge({"model": "stub/1"})                 # without a key there is nothing better to do
+    assert not needs_rejudge({"model": "stub/1", "rubric_version": cur})      # without a key there is nothing better to do

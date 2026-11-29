@@ -18,7 +18,7 @@ from pathlib import Path
 
 from . import jsonio, llm, report
 
-RUBRIC_VERSION = "rubric/3"
+RUBRIC_VERSION = "rubric/5"
 DEFAULT_TOP_N = 12
 
 
@@ -181,7 +181,7 @@ STRICT RULES:
 3. Every check with verdict "true" MUST include at least one citation `{{"file": "{file_path}", "start_line": <int>, "end_line": <int>}}` whose `[start_line, end_line]` falls strictly inside one of the `allowed_ranges` shown below. Never cite omitted lines or other files.
 4. If the slice does not show enough code to decide a check confidently, set its verdict to "abstain".
 5. Keep reasoning concise (1-2 sentences) and grounded ONLY in the Structural Context Card and the shown lines.
-6. `rank_rationale`: 1-2 grounded sentences explaining WHY this file sits at deterministic Rank #{stage5_rank}, explicitly linking its deterministic metric facts (churn, complexity, fan-in/fan-out, or SCC membership) with the checks that evaluated to "true". Use ONLY exact numbers from STRUCTURAL_CONTEXT_CARD / `allowed_ranges` and ONLY backticked identifiers that appear verbatim in CODE_SLICE or STRUCTURAL_CONTEXT_CARD.
+6. `rank_rationale` is THE JUDGMENT: exactly 2 sentences in this shape. (1) The 2-3 strongest measured facts from STRUCTURAL_CONTEXT_CARD with their exact numbers (e.g. commits in the window, bug-fix commits, cyclomatic complexity, fan-in/fan-out, upward back-edge imports, cycle membership) and their consequence for anyone changing this file, joined with "so" (e.g. "..., so every change ripples into other modules."). (2) The most important cause from a check whose verdict is "true", phrased as a hedged hypothesis starting with "It appears to" and ending with that check's cited line range in parentheses (e.g. "It appears to mix save orchestration and validation (lines 947-1000)."). If no structural check is "true", sentence (2) says that no structural cause was confirmed in the shown code. Write for a CTO in plain words: name the file by its name in backticks, and never use card field names such as churn_90d, fix_commits, fan_in, fan_out or cyclomatic_complexity (say "42 commits in the analysis window, 3 of them bug fixes", "imports from 14 other modules", "cyclomatic complexity 456"). No refactoring advice here (that is `first_cut_refactor`). Use ONLY exact numbers from STRUCTURAL_CONTEXT_CARD / `allowed_ranges` and ONLY backticked identifiers that appear verbatim in CODE_SLICE or STRUCTURAL_CONTEXT_CARD.
 7. `first_cut_refactor`: concrete first refactoring step chosen from the closed tactic list (`extract_api_facade`, `invert_dependency`, `replace_call_with_event`, `split_class`, `move_class`, `accept_as_intentional`):
    - `tactic`: must match the verified facts/checks (`accept_as_intentional` ONLY if H3_JUSTIFIED_HUB is "true" and all structural checks are "false"/"abstain"; `extract_api_facade` requires layer violations or C3_LAYER_LEAKAGE; `invert_dependency` requires cycle/back-edge facts or C2_AVOIDABLE_CYCLE_LINK; `split_class` requires C1_MIXED_RESPONSIBILITY / H1_MONOLITHIC_METHOD or high complexity/fan-out; `move_class` requires a `target_module` from KNOWN_MODULES different from the current module).
    - `action`: 1-2 concrete sentences naming exact methods/dependencies from CODE_SLICE and exact line ranges from `allowed_ranges` (same specificity as: "Extract the per-exercise count aggregation in `getStatsForChecklist` (lines 1418-1453) into a dedicated exam statistics component, and route the assessment repository dependencies on lines 56-59 through the assessment module's service API.").
@@ -498,6 +498,43 @@ def verify_first_cut_refactor(
     }, [], cite_stats
 
 
+_CAUSE = {
+    "C1_MIXED_RESPONSIBILITY": "mix several responsibilities",
+    "C2_AVOIDABLE_CYCLE_LINK": "call a peer module directly where an interface would break the cycle",
+    "C3_LAYER_LEAKAGE": "reach past another module's API",
+    "H1_MONOLITHIC_METHOD": "hold a long method with several sub-workflows",
+    "H2_HIGH_BLAST_RADIUS_STATE": "expose state that many callers depend on",
+}
+
+
+def stub_judgment(name: str, m: dict, scc: dict, failed_ids: list[str], line_span: str) -> str:
+    """Deterministic judgment in the reference shape: measured facts, so a consequence; a hedged cause with lines."""
+    facts = []
+    if m.get("churn_90d"):
+        fixes = f" ({m['fix_commits']} bug fixes)" if m.get("fix_commits") else ""
+        facts.append(f"{m['churn_90d']} commits in the window{fixes}")
+    if m.get("fan_in"):
+        facts.append(f"imports from {m['fan_in']} other modules point at it")
+    if m.get("back_edge_imports"):
+        facts.append(f"{m['back_edge_imports']} of its imports run upward against the layering")
+    elif scc.get("in_cycle"):
+        facts.append("its module sits in a dependency cycle")
+    if m.get("cyclomatic_complexity"):
+        facts.append(f"cyclomatic complexity {m['cyclomatic_complexity']}")
+    facts = facts[:3] or [f"fan-out {m.get('fan_out', 0)}"]
+    consequence = (
+        "so every change ripples into other modules"
+        if m.get("fan_in") or m.get("back_edge_imports") or scc.get("in_cycle")
+        else "so changing it safely takes care"
+    )
+    first = f"`{name}` has " + (", ".join(facts[:-1]) + " and " + facts[-1] if len(facts) > 1 else facts[0])
+    if failed_ids:
+        second = f"It appears to {_CAUSE.get(failed_ids[0], 'have a structural problem')} ({line_span})."
+    else:
+        second = "No structural cause was confirmed in the shown code."
+    return f"{first}, {consequence}. {second}"
+
+
 def stub_rubric(payload: dict) -> dict:
     """Deterministic schema-valid fallback for offline/test runs (FAULTLINE_LLM=stub)."""
     ctx = payload["structural_context"]
@@ -505,7 +542,6 @@ def stub_rubric(payload: dict) -> dict:
     ranges = payload["allowed_ranges"]
     m = ctx.get("metrics") or {}
     scc = ctx.get("scc_context") or {}
-    rank = ctx.get("stage5_rank", 1)
     entity_name = payload.get("entity_name") or Path(file_path).stem
     cite = [{"file": file_path, "start_line": ranges[0][0], "end_line": min(ranges[0][1], ranges[0][0] + 5)}] if ranges else []
 
@@ -543,17 +579,7 @@ def stub_rubric(payload: dict) -> dict:
         action = f"Review `{entity_name}` ({line_span}) for responsibility boundaries before further growth."
         fc_cites = cite
 
-    if failed_ids:
-        checks_str = ", ".join(f"`{cid}`" for cid in failed_ids)
-        rationale = (
-            f"Ranked #{rank} because `{entity_name}` combines fan-out {m.get('fan_out', 0)} and "
-            f"CCN {m.get('cyclomatic_complexity', 0)} with {len(failed_ids)} verified check(s) ({checks_str})."
-        )
-    else:
-        rationale = (
-            f"Ranked #{rank} by deterministic metrics (fan-in {m.get('fan_in', 0)}, fan-out {m.get('fan_out', 0)}, "
-            f"CCN {m.get('cyclomatic_complexity', 0)}); 0 structural rubric checks failed."
-        )
+    rationale = stub_judgment(entity_name, m, scc, failed_ids, line_span)
 
     return {
         **checks_out,
