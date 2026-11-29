@@ -25,7 +25,7 @@ from collections import defaultdict
 import json
 from pathlib import Path
 
-from . import jsonio
+from . import jsonio, runlog
 
 SCHEMA = "faultline.report/2"
 MOCK_NOTE = "placeholder until the ranking is designed (ADR 0009); scores are not a judgment"
@@ -672,7 +672,8 @@ def build_report(analysis: dict, analysis_sha256: str, run_meta: dict, worktree:
                             else c["java_loc"] + c.get("php_loc", 0) + c["ts_loc"], "static_runtime_s": run_meta.get("static_runtime_s"),
                     "llm_backend": "none", "model": "none", "llm_calls": 0, "cache_hits": 0, "cost_eur": 0.0,
                     "citations_verified": "0/0", "judged": 0, "abstained": 0, "dropped": 0,
-                    "parse_coverage": {"files": pc["files"], "files_ok": pc["files_ok"]}},
+                    "parse_coverage": {"files": pc["files"], "files_ok": pc["files_ok"]},
+                    "reproducibility": runlog.reproducibility(run_meta, analysis_sha256)},
         "modules": modules,
         "module_edges": module_edges,
         "module_roles": roles,

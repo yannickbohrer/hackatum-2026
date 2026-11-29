@@ -18,7 +18,7 @@ import time
 from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
-from . import analyze, jsonio, repos
+from . import analyze, jsonio, repos, runlog
 from . import report as report_mod
 
 SCHEMA = "faultline.timeline/1"
@@ -117,8 +117,8 @@ def analyze_point(name: str, label: str, sha: str, committed_at: str, force: boo
         t0 = time.perf_counter()
         result = analyze.analyze_snapshot(cfg, weights, wt, repos.bare_path(name), sha, committed_at)
         runtime = time.perf_counter() - t0
-        jsonio.write(d / "analysis.json", result)
-        (d / "run.json").write_text(json.dumps({"static_runtime_s": round(runtime, 2), "snapshot": label}, indent=1) + "\n")
+        digest = jsonio.write(d / "analysis.json", result)
+        runlog.record_analysis(d, digest, runtime, label)
         rpath = report_mod.write_report(d, wt, weights)
     row = {**point_row(json.loads(rpath.read_text()), result), "config": digest}
     jsonio.write(pj, row)

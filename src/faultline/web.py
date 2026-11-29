@@ -27,7 +27,7 @@ import time
 import urllib.parse
 from pathlib import Path
 
-from . import explain, jsonio, llm, report as report_mod, repos, timeline
+from . import explain, jsonio, llm, report as report_mod, repos, runlog, timeline
 from .analyze import analyze_snapshot
 
 DIST = repos.PROJECT_ROOT / "web" / "dist"
@@ -141,8 +141,8 @@ def _run_analysis(payload: dict, site_dir: Path) -> tuple[dict, str | None]:
     result = analyze_snapshot(cfg, weights, snap["worktree"], snap["git_dir"], snap["sha"], snap["committed_at"])
     runtime = time.perf_counter() - t0
     out_dir = OUT / repo_name / snap["sha"]
-    jsonio.write(out_dir / "analysis.json", result)
-    (out_dir / "run.json").write_text(json.dumps({"static_runtime_s": round(runtime, 2), "snapshot": "S1"}, indent=1) + "\n")
+    digest = jsonio.write(out_dir / "analysis.json", result)
+    runlog.record_analysis(out_dir, digest, runtime, "S1")
 
     note: str | None = None
     try:
@@ -162,14 +162,27 @@ def _run_analysis(payload: dict, site_dir: Path) -> tuple[dict, str | None]:
 
     shutil.copyfile(rpath, site_dir / "report.json")
     rep = json.loads(rpath.read_text())
-    run_record = {
-        "static_runtime_s": round(runtime, 2),
-        "snapshot": "S1",
-        "status": "ok",
-        "status_note": note or f"Completed ({rep['receipt'].get('llm_backend', 'none')}, {rep['receipt'].get('judged', 0)} judged)",
-    }
-    (out_dir / "run.json").write_text(json.dumps(run_record, indent=1) + "\n")
+    runlog.write(
+        out_dir,
+        status="ok",
+        status_note=note or f"Completed ({rep['receipt'].get('llm_backend', 'none')}, {rep['receipt'].get('judged', 0)} judged)",
+    )
     return {"ok": True, "id": f"{repo_name}@{snap['sha'][:10]}", "report": rep, "note": note}, note
+
+
+def _report_with_runlog(path: Path) -> bytes:
+    """A run's report.json with its reproducibility taken live from run.json: analyses that ran after the
+    report was built (re-runs at the same commit) count too."""
+    try:
+        rep = json.loads(path.read_text())
+        repo, sha = (rep.get("repo") or {}).get("name", ""), (rep.get("repo") or {}).get("sha", "")
+        run_dir = OUT / repo / sha if SAFE_SEG.match(repo or "-") and SAFE_SEG.match(sha or "-") else path.parent
+        meta = runlog.read(run_dir)
+        current = (rep.get("analysis") or {}).get("sha256") or ""
+        rep.setdefault("receipt", {})["reproducibility"] = runlog.reproducibility(meta, current)
+        return json.dumps(rep).encode()
+    except (ValueError, OSError):
+        return path.read_bytes()
 
 
 def _citations(receipt: dict) -> tuple[int, int]:
@@ -386,6 +399,15 @@ def _make_handler(site_dir: Path):
             if parsed.path == "/api/runs":
                 self._send_json(200, _list_runs())
                 return
+            if parsed.path == "/report.json" and (site_dir / "report.json").is_file():
+                body = _report_with_runlog(site_dir / "report.json")
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json; charset=utf-8")
+                self.send_header("Content-Length", str(len(body)))
+                self.send_header("Cache-Control", "no-store")
+                self.end_headers()
+                self.wfile.write(body)
+                return
             if parsed.path == "/api/schedules":
                 repos.sync_out_repos(OUT)
                 self._send_json(200, [_schedule_view(n) for n in repos.listed_repos(OUT)])
@@ -403,7 +425,7 @@ def _make_handler(site_dir: Path):
                 if len(parts) == 2 and all(SAFE_SEG.match(p) for p in parts):
                     target = OUT / parts[0] / parts[1] / "report.json"
                     if target.is_file():
-                        body = target.read_bytes()
+                        body = _report_with_runlog(target)
                         self.send_response(200)
                         self.send_header("Content-Type", "application/json; charset=utf-8")
                         self.send_header("Content-Length", str(len(body)))

@@ -6,7 +6,7 @@ import argparse
 import json
 import time
 
-from . import jsonio, repos
+from . import jsonio, repos, runlog
 
 OUT = repos.PROJECT_ROOT / "out"
 
@@ -30,8 +30,8 @@ def cmd_analyze(a):
     runtime = time.perf_counter() - t0
     d = out_dir(name, snap["sha"])
     digest = jsonio.write(d / "analysis.json", result)
-    # run metadata (timings) lives outside analysis.json so the analysis stays byte-identical
-    (d / "run.json").write_text(json.dumps({"static_runtime_s": round(runtime, 2), "snapshot": a.snapshot}, indent=1) + "\n")
+    # run metadata (timings, hash history) lives outside analysis.json so the analysis stays byte-identical
+    runlog.record_analysis(d, digest, runtime, a.snapshot)
     c = result["counts"]
     print(f"{name}@{snap['sha'][:10]} ({a.snapshot}) analysed in {runtime:.1f}s")
     langs = ", ".join(f"{lg} {v['entities']}" for lg, v in c.get("languages", {}).items())
