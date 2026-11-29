@@ -39,6 +39,8 @@ if [ ! -f /etc/faultline/env ]; then
 # One of these; the CHECK24 gateway key wins when both are set.
 #LLM_API_KEY=
 #GEMINI_API_KEY=
+# Timeline points analysed in parallel (default: half the cores, at most 4; each needs a few GB of RAM)
+#FAULTLINE_TIMELINE_JOBS=3
 ENV
   echo "put the LLM key into /etc/faultline/env, then: systemctl restart faultline"
 fi

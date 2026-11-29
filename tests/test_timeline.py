@@ -1,5 +1,6 @@
 """Timeline: schedule → commits, changes between points, series with absent modules (no analysis run needed)."""
 
+import json
 import os
 import subprocess
 from datetime import date
@@ -169,3 +170,23 @@ def test_sync_out_repos_soft_and_hard_delete(tmp_path, monkeypatch):
     repos.remove_repo("WebKit-WebKit-ec8fe2", delete_runs=True, out_dir=out_dir)
     assert not (out_dir / "WebKit-WebKit-ec8fe2").exists()
     assert "WebKit-WebKit-ec8fe2" not in repos.read_hidden()
+
+
+def test_points_are_reused_and_a_timeline_shows_every_stored_point(tmp_path, monkeypatch):
+    from faultline import analyze, report as report_mod, timeline
+    monkeypatch.setattr(repos, "load_config", lambda name: {"name": name, "shallow_since": "2025-01-01", "window_days": 90})
+    monkeypatch.setattr(timeline, "out_dir", lambda name: tmp_path)
+    digest = timeline.config_digest(repos.load_config("toy"))
+    base = {"analysis_schema": analyze.SCHEMA, "report_schema": report_mod.SCHEMA}
+    assert timeline._row_is_current({**base, "config": digest}, digest)
+    assert timeline._row_is_current({**base, "config": "a" * 64}, digest)       # written before the digest fix
+    assert not timeline._row_is_current({**base, "config": "0" * 16}, digest)   # another config
+    assert not timeline._row_is_current({**base, "analysis_schema": "old", "config": digest}, digest)
+    for sha, at in (("b" * 40, "2025-06-01T00:00:00Z"), ("a" * 40, "2024-12-01T00:00:00Z")):
+        (tmp_path / sha).mkdir()
+        (tmp_path / sha / "point.json").write_text(json.dumps({**base, "config": digest, "sha": sha, "committed_at": at}))
+    (tmp_path / ("c" * 40)).mkdir()
+    (tmp_path / ("c" * 40) / "point.json").write_text(json.dumps({**base, "config": "0" * 16, "committed_at": "2025-03-01"}))
+    pts = timeline.stored_points("toy")
+    assert [p["committed_at"][:10] for p, _ in pts] == ["2024-12-01", "2025-06-01"]   # oldest first, stale one left out
+    assert [p["partial_window"] for p, _ in pts] == [True, False]                    # before history from

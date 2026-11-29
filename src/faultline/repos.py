@@ -348,11 +348,27 @@ def fetch(spec: str, update: bool = False) -> dict:
     return lock[name]
 
 
+@contextlib.contextmanager
+def _worktree_lock():
+    """Serialise `git worktree add/remove` across processes: parallel timeline points share one clone, and git's
+    own lock files make concurrent worktree changes fail."""
+    import fcntl
+    lock = CACHE / "trees" / ".lock"
+    lock.parent.mkdir(parents=True, exist_ok=True)
+    with open(lock, "w") as fh:
+        fcntl.flock(fh, fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            fcntl.flock(fh, fcntl.LOCK_UN)
+
+
 def worktree(name: str, sha: str) -> Path:
     path = CACHE / "trees" / f"{name}@{sha[:12]}"
     if not path.exists():
-        path.parent.mkdir(parents=True, exist_ok=True)
-        git(bare_path(name), "worktree", "add", "--detach", str(path), sha)
+        with _worktree_lock():
+            if not path.exists():
+                git(bare_path(name), "worktree", "add", "--detach", str(path), sha)
     return path
 
 
@@ -686,7 +702,8 @@ def checkout(name: str, sha: str):
     finally:
         if not existed:
             try:
-                git(bare_path(name), "worktree", "remove", "--force", str(path))
+                with _worktree_lock():
+                    git(bare_path(name), "worktree", "remove", "--force", str(path))
             except subprocess.CalledProcessError:
                 pass
 

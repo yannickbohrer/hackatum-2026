@@ -15,7 +15,8 @@ import hashlib
 import json
 import math
 import time
-from concurrent.futures import ProcessPoolExecutor
+import os
+from concurrent.futures import ProcessPoolExecutor, as_completed
 from pathlib import Path
 
 from . import analyze, jsonio, repos, runlog
@@ -98,8 +99,16 @@ def point_row(rep: dict, analysis: dict) -> dict:
 def config_digest(cfg: dict) -> str:
     """Fingerprint of everything in a repo config that changes the analysis (not url / schedule)."""
     keep = {k: v for k, v in cfg.items() if k not in ("name", "url", "github", "branch", "snapshots", "timeline",
-                                                       "evaluation", "custom", "shallow_since")}
+                                                       "evaluation", "custom", "shallow_since", "history_until")}
     return hashlib.sha256(jsonio.dumps(keep).encode()).hexdigest()[:16]
+
+
+def _row_is_current(row: dict, digest: str) -> bool:
+    if row.get("analysis_schema") != analyze.SCHEMA or row.get("report_schema") != report_mod.SCHEMA:
+        return False
+    cfg = row.get("config", digest)   # rows from before the digest count as current
+    # rows written before the fix below stored the analysis sha256 (64 hex) here instead of the config digest
+    return cfg == digest or len(cfg) == 64
 
 
 def analyze_point(name: str, label: str, sha: str, committed_at: str, force: bool = False) -> dict:
@@ -110,21 +119,47 @@ def analyze_point(name: str, label: str, sha: str, committed_at: str, force: boo
     digest = config_digest(cfg)
     if not force and pj.exists():
         row = json.loads(pj.read_text())
-        if (row.get("analysis_schema") == analyze.SCHEMA and row.get("report_schema") == report_mod.SCHEMA
-                and row.get("config", digest) == digest):   # rows from before the digest count as current
+        if _row_is_current(row, digest):
             return row
     with repos.checkout(name, sha) as wt:
         t0 = time.perf_counter()
         result = analyze.analyze_snapshot(cfg, weights, wt, repos.bare_path(name), sha, committed_at)
         runtime = time.perf_counter() - t0
-        digest = jsonio.write(d / "analysis.json", result)
-        runlog.record_analysis(d, digest, runtime, label)
+        analysis_sha = jsonio.write(d / "analysis.json", result)
+        runlog.record_analysis(d, analysis_sha, runtime, label)
         rpath = report_mod.write_report(d, wt, weights)
-    row = {**point_row(json.loads(rpath.read_text()), result), "config": digest}
+    row = {**point_row(json.loads(rpath.read_text()), result), "config": digest,
+           "sha": sha, "committed_at": committed_at, "label": label}
     jsonio.write(pj, row)
     if sha not in repos.pinned_shas(name):
         (d / "analysis.json").unlink(missing_ok=True)   # disk: 16 MB each; point.json + report.json are enough
     return row
+
+
+def stored_points(name: str) -> list[tuple[dict, dict]]:
+    """Every point of the repo that is already analysed and current: (point, row), oldest first. A timeline shows
+    all of them, so a run over another range adds points and never hides earlier ones."""
+    cfg = repos.load_config(name)
+    digest = config_digest(cfg)
+    start = str(cfg.get("shallow_since") or repos.DEFAULT_SHALLOW_SINCE)
+    out = []
+    for pj in sorted(out_dir(name).glob("*/point.json")):
+        try:
+            row = json.loads(pj.read_text())
+        except (OSError, ValueError):
+            continue
+        if not _row_is_current(row, digest):
+            continue
+        sha, at = row.get("sha") or pj.parent.name, row.get("committed_at")
+        if not at:   # rows from before sha / committed_at were stored: the point's report has them
+            try:
+                at = json.loads((pj.parent / "report.json").read_text())["repo"]["committed_at"]
+            except (OSError, ValueError, KeyError):
+                continue
+        point = {"label": row.get("label") or at[:10], "sha": sha, "committed_at": at,
+                 "partial_window": at[:10] < start}
+        out.append((point, row))
+    return sorted(out, key=lambda pr: (pr[0]["committed_at"], pr[0]["sha"]))
 
 
 def _jaccard(a: set, b: set) -> float:
@@ -184,6 +219,15 @@ def build(name: str, sched: dict, points: list[dict], rows: list[dict]) -> dict:
     }
 
 
+def default_jobs() -> int:
+    """Parallel point analyses for the page: $FAULTLINE_TIMELINE_JOBS, else half the cores (at most 4; each analysis
+    of a large repo needs a few GB of memory and its own worktree on disk)."""
+    try:
+        return max(1, int(os.environ["FAULTLINE_TIMELINE_JOBS"]))
+    except (KeyError, ValueError):
+        return max(1, min(4, (os.cpu_count() or 2) // 2))
+
+
 def run(name: str, sched: dict | None = None, jobs: int = 1, force: bool = False, progress=None) -> dict:
     """Resolve the schedule, analyse every point that is not done, write out/<repo>/timeline.json."""
     sched = sched or repos.get_schedule(name)
@@ -201,15 +245,20 @@ def run(name: str, sched: dict | None = None, jobs: int = 1, force: bool = False
         say(state="running", done=len(rows), total=total, current=p["label"])
 
     if jobs > 1:
-        with ProcessPoolExecutor(max_workers=jobs) as pool:
-            futs = [(p, pool.submit(analyze_point, name, p["label"], p["sha"], p["committed_at"], force)) for p in points]
-            for p, f in futs:
-                finished(p, f.result())
+        # points are independent; results are placed by sha, so the output does not depend on finishing order
+        with ProcessPoolExecutor(max_workers=min(jobs, total)) as pool:
+            futs = {pool.submit(analyze_point, name, p["label"], p["sha"], p["committed_at"], force): p for p in points}
+            for f in as_completed(futs):
+                finished(futs[f], f.result())
     else:
         for p in points:
             say(state="running", done=len(rows), total=total, current=p["label"])
             finished(p, analyze_point(name, p["label"], p["sha"], p["committed_at"], force))
-    tl = build(name, sched, points, [rows[p["sha"]] for p in points])
+    merged = {pt["sha"]: (pt, row) for pt, row in stored_points(name)}
+    for p in points:   # this run's points keep their schedule labels and window flags
+        merged[p["sha"]] = (p, rows[p["sha"]])
+    ordered = sorted(merged.values(), key=lambda pr: (pr[0]["committed_at"], pr[0]["sha"]))
+    tl = build(name, sched, [p for p, _ in ordered], [r for _, r in ordered])
     jsonio.write(out_dir(name) / "timeline.json", tl)
     say(state="done", done=total, total=total, current=None)
     return tl

@@ -449,7 +449,7 @@ def _start_timeline(name: str) -> dict:
         def progress(**kw):
             job.update(kw)
         try:
-            timeline.run(name, sched, jobs=1, progress=progress)
+            timeline.run(name, sched, jobs=timeline.default_jobs(), progress=progress)
         except BaseException as exc:   # SystemExit from git helpers too
             job.update(state="error", error=str(exc) or exc.__class__.__name__)
 
