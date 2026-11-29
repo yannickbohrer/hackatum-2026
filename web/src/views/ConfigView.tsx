@@ -3,7 +3,7 @@ import { BadgeCheck, ChevronDown } from "lucide-react"
 import type { PastRun } from "@/App"
 import { InfoTip } from "@/components/InfoTip"
 import { PageHeader, SettingsSection } from "@/components/layout"
-import { PastRunsSection } from "@/components/PastRunsSection"
+import { RepoTable } from "@/components/RepoTable"
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible"
 import { fmt } from "@/lib/format"
 import type { Report } from "@/types"
@@ -16,9 +16,10 @@ interface Props {
   onSelectRun: (run: PastRun) => void
   onLoadReportFile: (file: File) => void
   onSelectModule?: (name: string) => void
+  onOpenTimeline?: (repo: string) => void
 }
 
-export function ConfigView({ report, pastRuns, activeRunId, onSelectRun, onLoadReportFile, onSelectModule }: Props) {
+export function ConfigView({ report, pastRuns, activeRunId, onSelectRun, onLoadReportFile, onSelectModule, onOpenTimeline }: Props) {
   const rc = report.receipt
 
   return (
@@ -26,13 +27,8 @@ export function ConfigView({ report, pastRuns, activeRunId, onSelectRun, onLoadR
       <PageHeader title="Runs & Receipt" />
 
       <div>
-        <SettingsSection title="Switch or load a report">
-          <PastRunsSection
-            pastRuns={pastRuns}
-            activeRunId={activeRunId}
-            onSelectRun={onSelectRun}
-            onLoadReportFile={onLoadReportFile}
-          />
+        <SettingsSection title="Repositories">
+          <RepoTable pastRuns={pastRuns} activeRunId={activeRunId} onSelectRun={onSelectRun} onLoadReportFile={onLoadReportFile} onOpenTimeline={onOpenTimeline} />
         </SettingsSection>
 
         <SettingsSection title="Verification receipt">

@@ -3,10 +3,12 @@ import { motion } from "motion/react"
 import { ChevronLeft, Moon, Sun } from "lucide-react"
 
 import { Check24Logo } from "@/components/Check24Logo"
+import { TimelineScrubber } from "@/components/TimelineScrubber"
 import { Button } from "@/components/ui/button"
-import { DEFAULT_CONFIG, formatTimelineSummary } from "@/lib/config"
+import { DEFAULT_CONFIG } from "@/lib/config"
+import { loadTimeline } from "@/lib/timeline"
 import { cn } from "@/lib/utils"
-import type { Report, RubricJudgment, Snippet, UiConfig } from "@/types"
+import type { Report, RubricJudgment, Snippet, Timeline, UiConfig } from "@/types"
 import { ConfigView } from "@/views/ConfigView"
 import { GraphView } from "@/views/GraphView"
 import { ModuleDetail } from "@/views/ModuleDetail"
@@ -74,12 +76,15 @@ export default function App() {
   const [selectedFindingId, setSelectedFindingId] = useState<string | null>(null)
   const [config, setConfig] = useState<UiConfig>(DEFAULT_CONFIG)
   const [snapshotIndex, setSnapshotIndex] = useState(0)
-  const [analyzing, setAnalyzing] = useState(false)
+  const [analyzingRepo, setAnalyzingRepo] = useState<string | null>(null)
+  const [repoRefresh, setRepoRefresh] = useState(0)
   const [analysisStatus, setAnalysisStatus] = useState<string | null>(null)
   const [pastRuns, setPastRuns] = useState<PastRun[]>([])
   const [loadingRuns, setLoadingRuns] = useState(true)
   const [activeRunId, setActiveRunId] = useState<string | null>(null)
   const [focusModule, setFocusModule] = useState<string | null>(null)
+  const [timeline, setTimeline] = useState<Timeline | null>(null)
+  const [scrubLoading, setScrubLoading] = useState(false)
   const lastReport = useRef<{ report: Report; id: string } | null>(null)
 
   useEffect(() => {
@@ -229,6 +234,55 @@ export default function App() {
     }
   }, [])
 
+  // A repo with a built timeline gets a scrubber over its points (served by `faultline web --serve`).
+  const repoName = report?.repo.name ?? null
+  useEffect(() => {
+    let active = true
+    setTimeline(null)
+    if (repoName) {
+      loadTimeline(repoName).then((t) => {
+        if (active && t && t.points.length > 1) setTimeline(t)
+      })
+    }
+    return () => {
+      active = false
+    }
+  }, [repoName])
+
+  /** Swap the report to another point of the timeline; the view, module and graph focus stay where they are. */
+  const selectPoint = async (sha: string) => {
+    if (!repoName) return
+    setScrubLoading(true)
+    try {
+      const res = await fetch(`/api/runs/${encodeURIComponent(repoName)}/${encodeURIComponent(sha)}`)
+      if (!res.ok) throw new Error(`HTTP ${res.status}`)
+      const r = (await res.json()) as Report
+      const id = `${repoName}@${sha.slice(0, 10)}`
+      setReport(r)
+      setActiveRunId(id)
+      lastReport.current = { report: r, id }
+    } catch (e) {
+      setAnalysisStatus(`Could not load point ${sha.slice(0, 10)}: ${String(e)}`)
+    } finally {
+      setScrubLoading(false)
+    }
+  }
+
+  /** Open a repo's newest timeline point (from the schedules on the runs page). */
+  const openTimeline = async (repo: string) => {
+    const t = await loadTimeline(repo)
+    if (!t || t.points.length === 0) return
+    const last = t.points[t.points.length - 1]
+    try {
+      const res = await fetch(`/api/runs/${encodeURIComponent(repo)}/${encodeURIComponent(last.sha)}`)
+      if (!res.ok) throw new Error(`HTTP ${res.status}`)
+      applyReport((await res.json()) as Report)
+      history.pushState(null, "", routeToHash({ view: "graph" }))
+    } catch (e) {
+      setAnalysisStatus(`Could not open ${repo}: ${String(e)}`)
+    }
+  }
+
   const loadPastRun = async (run: PastRun) => {
     setAnalysisStatus(null)
     if (run.report) {
@@ -262,56 +316,34 @@ export default function App() {
     }
   }
 
-  const runAnalysis = async () => {
-    if (config.repo === "custom" && !config.customRepoUrl?.trim()) {
-      setAnalysisStatus("Enter a Git repository URL (e.g. https://github.com/owner/repo) or pick a repository from the list.")
-      return
-    }
-    setAnalyzing(true)
+  /** Analyse a configured repo's newest commit (any repo on the list; added repos are cloned on first use). */
+  const analyzeRepo = async (repo: string) => {
+    setAnalyzingRepo(repo)
     setAnalysisStatus(null)
-    const payload: Record<string, unknown> = {
-      repo: config.repo,
-      top: config.evalTop,
-      ...(config.repo === "custom" && config.customRepoUrl?.trim() ? { repo_url: config.customRepoUrl.trim() } : {}),
-      timeline:
-        config.timelineMode === "date_range"
-          ? { mode: "date_range", start: config.startDate, end: config.endDate }
-          : { mode: "commits", count: config.lastCommits },
-    }
     try {
       const res = await fetch("/api/analyze", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
+        body: JSON.stringify({ repo, top: config.evalTop }),
       })
       const data = await res.json().catch(() => null)
       if (!res.ok) {
-        if (data?.error) {
-          setAnalysisStatus(`Analysis failed: ${data.error}`)
-          return
-        }
-        throw new Error(`HTTP ${res.status}`)
-      }
-      const next = (data?.report ?? (await fetch(`report.json?t=${Date.now()}`).then((r) => r.json()))) as Report
-      applyReport(next, data?.id)
-      history.pushState(null, "", routeToHash({ view: "graph" }))
-      setAnalysisStatus(
-        data?.note
-          ? `${data.note}`
-          : `Analysis complete for ${config.repo} (${formatTimelineSummary(config)}).`,
-      )
-    } catch (err) {
-      if (!(err instanceof TypeError)) {
-        // The server answered but not with usable JSON: show what happened instead of "static mode".
-        setAnalysisStatus(`Analysis failed: ${err instanceof Error ? err.message : String(err)}`)
+        setAnalysisStatus(`Analysis of ${repo} failed: ${data?.error ?? `HTTP ${res.status}`}`)
         return
       }
+      const next = data?.report as Report
+      applyReport(next, data?.id)
+      history.pushState(null, "", routeToHash({ view: "graph" }))
+      setAnalysisStatus(data?.note ? `${data.note}` : `Analysis complete for ${repo}.`)
+    } catch (err) {
       setAnalysisStatus(
-        `No local Faultline server is attached (static mode). Start with \`faultline web ${config.repo} --serve\` to run analyses from the browser, or run \`faultline analyze ${config.repo}\` && \`faultline explain ${config.repo}\` from the terminal.`,
+        err instanceof TypeError
+          ? `No local Faultline server is attached (static mode). Start it with \`faultline web ${repo} --serve\`.`
+          : `Analysis of ${repo} failed: ${err instanceof Error ? err.message : String(err)}`,
       )
-      if (report) navigate({ view: "config" })
     } finally {
-      setAnalyzing(false)
+      setAnalyzingRepo(null)
+      setRepoRefresh((n) => n + 1)
     }
   }
 
@@ -426,17 +458,23 @@ export default function App() {
       </header>
 
       <main className="mx-auto max-w-[1440px] px-4 py-6 sm:px-6">
+        {report && timeline && (
+          <TimelineScrubber timeline={timeline} activeSha={report.repo.sha} onSelect={selectPoint} loading={scrubLoading} />
+        )}
         {!report ? (
           <StartView
             config={config}
             onConfigChange={updateConfig}
-            onRunAnalysis={runAnalysis}
-            analyzing={analyzing}
+            onAnalyze={analyzeRepo}
+            analyzingRepo={analyzingRepo}
             analysisStatus={analysisStatus}
             pastRuns={pastRuns}
             loadingRuns={loadingRuns}
             onSelectRun={loadPastRun}
             onLoadReportFile={loadReportFile}
+            onOpenTimeline={openTimeline}
+            refreshKey={repoRefresh}
+            onReposChanged={() => setRepoRefresh((n) => n + 1)}
           />
         ) : selectedModule ? (
           <ModuleDetail
@@ -487,6 +525,7 @@ export default function App() {
                 onSelectRun={loadPastRun}
                 onLoadReportFile={loadReportFile}
                 onSelectModule={(name) => openModule(name)}
+                onOpenTimeline={openTimeline}
               />
             )}
           </>

@@ -80,6 +80,36 @@ def cmd_web(a):
     build_site(out_dir(name, snap["sha"]), serve=a.serve, port=a.port)
 
 
+def cmd_timeline(a):
+    from . import timeline
+
+    raw = dict(repos.get_schedule(a.repo))
+    if a.last:   # e.g. 3m, 12w, 90d
+        unit = {"d": "day", "w": "week", "m": "month"}.get(a.last[-1:])
+        if not unit or not a.last[:-1].isdigit():
+            raise SystemExit("--last needs a number and d, w or m, e.g. 3m")
+        raw.update(last={"n": int(a.last[:-1]), "unit": unit}, **{"from": None, "to": None})
+    if a.since or a.until:
+        raw.update(last=None, **{"from": a.since or raw.get("from"), "to": a.until})
+    if a.every:
+        raw["every"] = a.every
+    sched = repos.normalize_schedule(raw)
+    if a.save:
+        repos.save_schedule(a.repo, sched)
+    t0 = time.perf_counter()
+
+    def progress(state, done, total, current):
+        if state == "running" and current:
+            print(f"  [{done}/{total}] {current}")
+
+    tl = timeline.run(a.repo, sched, jobs=a.jobs, force=a.force, progress=progress)
+    pts = tl["points"]
+    print(f"timeline {a.repo}: {len(pts)} points {pts[0]['label']} → {pts[-1]['label']} ({sched['every']}) "
+          f"in {time.perf_counter() - t0:.0f}s")
+    print(f"  {timeline.out_dir(a.repo) / 'timeline.json'}")
+    print(f"  sha256 {jsonio.sha256_file(timeline.out_dir(a.repo) / 'timeline.json')}")
+
+
 def cmd_units(a):
     from .units_view import render
 
@@ -113,5 +143,15 @@ def main(argv=None):
         if name == "units":
             s.add_argument("--view", choices=["artifacts", "roles", "variants", "all"], default="all")
         s.set_defaults(fn=fn)
+    t = sub.add_parser("timeline", help="analyse the repo at many points of its history → out/<repo>/timeline.json")
+    t.add_argument("repo")
+    t.add_argument("--last", help="the last N days / weeks / months before the newest commit, e.g. 3m, 12w, 90d")
+    t.add_argument("--from", dest="since", help="first date, e.g. 2025-03-01 (default: saved schedule)")
+    t.add_argument("--to", dest="until", help="last date (default: newest commit)")
+    t.add_argument("--every", choices=repos.EVERY)
+    t.add_argument("--jobs", type=int, default=1, help="parallel analyses (each needs a worktree on disk)")
+    t.add_argument("--force", action="store_true", help="re-analyse points that are already done")
+    t.add_argument("--save", action="store_true", help="remember these settings as the repo's schedule")
+    t.set_defaults(fn=cmd_timeline)
     a = p.parse_args(argv)
     a.fn(a)

@@ -6,6 +6,12 @@ a small stdlib handler also exposes:
   GET  /api/runs                  list available out/<repo>/<sha>/report.json runs
   GET  /api/runs/<repo>/<sha>     fetch a specific run's report.json
   POST /api/analyze               run deterministic analyze + ADR 0017 explain for a configured repo
+  GET  /api/schedules             repos on the runs page: git metadata, schedule, timeline points, job status
+  PUT  /api/schedules/<repo>      save a schedule {last | from/to, every}
+  PUT  /api/repos                 add or update a repo {url, name?, branch?, shallow_since?, window_days?, schedule?}
+  DELETE /api/repos/<repo>        take a repo off the list (clone and results stay)
+  POST /api/timeline/<repo>/run   start the timeline job for the saved schedule (one job per repo, ADR 0020)
+  GET  /api/timeline/<repo>       out/<repo>/timeline.json
 """
 
 from __future__ import annotations
@@ -16,11 +22,12 @@ import json
 import os
 import re
 import shutil
+import threading
 import time
 import urllib.parse
 from pathlib import Path
 
-from . import explain, jsonio, llm, report as report_mod, repos
+from . import explain, jsonio, llm, report as report_mod, repos, timeline
 from .analyze import analyze_snapshot
 
 DIST = repos.PROJECT_ROOT / "web" / "dist"
@@ -35,6 +42,9 @@ def _list_runs() -> list[dict]:
     run_dirs = [p for p in OUT.glob("*/*") if p.is_dir() and ((p / "report.json").exists() or (p / "run.json").exists())]
     run_dirs.sort(key=lambda p: (p / "report.json").stat().st_mtime if (p / "report.json").exists() else (p / "run.json").stat().st_mtime, reverse=True)
     for rdir in run_dirs:
+        # timeline points are reached through the scrubber, not listed one by one (pinned S0 / S1 stay listed)
+        if (rdir / "point.json").exists() and rdir.name not in repos.pinned_shas(rdir.parent.name):
+            continue
         rpath = rdir / "report.json"
         mpath = rdir / "run.json"
         run_meta: dict = {}
@@ -246,6 +256,60 @@ def _judge_finding_on_demand(payload: dict, site_dir: Path) -> dict:
     return {"ok": True, "rubric": rubric_obj, "snippets": snips, "cached": stats.cache_hits > 0}
 
 
+# ---- timelines (ADR 0020) ------------------------------------------------------------------------------------
+JOBS: dict[str, dict] = {}
+JOBS_LOCK = threading.Lock()
+
+
+def _repo_arg(name: str) -> str:
+    if not SAFE_SEG.match(name):
+        raise ValueError("Invalid repository name")
+    repos.load_config(name)   # SystemExit for unknown repos
+    return name
+
+
+def _timeline_file(name: str) -> dict | None:
+    path = timeline.out_dir(name) / "timeline.json"
+    return json.loads(path.read_text()) if path.is_file() else None
+
+
+def _schedule_view(name: str) -> dict:
+    try:
+        cfg = repos.load_config(name)
+    except SystemExit:
+        cfg = {"name": name}   # results in out/ for a repo that is no longer configured
+    tl = _timeline_file(name)
+    return {"repo": name, "configured": "url" in cfg, "added": name in repos.read_custom(),
+            "url": cfg.get("url"), "github": cfg.get("github"), "branch": cfg.get("branch"),
+            "shallow_since": str(cfg.get("shallow_since") or repos.DEFAULT_SHALLOW_SINCE),
+            "window_days": cfg.get("window_days", 365),
+            "schedule": repos.get_schedule(name) if "url" in cfg else None, "cloned": repos.bare_path(name).exists(),
+            "points": len(tl["points"]) if tl else 0, "built_for": tl["schedule"] if tl else None,
+            "first": tl["points"][0]["label"] if tl else None, "last": tl["points"][-1]["label"] if tl else None,
+            "last_sha": tl["points"][-1]["sha"] if tl else None,
+            "job": JOBS.get(name, {"state": "idle"})}
+
+
+def _start_timeline(name: str) -> dict:
+    with JOBS_LOCK:
+        if JOBS.get(name, {}).get("state") in ("resolving", "running"):
+            return JOBS[name]
+        job = JOBS[name] = {"state": "resolving", "done": 0, "total": 0, "current": None, "error": None,
+                            "started": time.time()}
+    sched = repos.get_schedule(name)
+
+    def work():
+        def progress(**kw):
+            job.update(kw)
+        try:
+            timeline.run(name, sched, jobs=1, progress=progress)
+        except BaseException as exc:   # SystemExit from git helpers too
+            job.update(state="error", error=str(exc) or exc.__class__.__name__)
+
+    threading.Thread(target=work, daemon=True, name=f"timeline-{name}").start()
+    return job
+
+
 def _make_handler(site_dir: Path):
     class FaultlineHandler(http.server.SimpleHTTPRequestHandler):
         def _send_json(self, code: int, obj: object) -> None:
@@ -261,6 +325,17 @@ def _make_handler(site_dir: Path):
             parsed = urllib.parse.urlparse(self.path)
             if parsed.path == "/api/runs":
                 self._send_json(200, _list_runs())
+                return
+            if parsed.path == "/api/schedules":
+                self._send_json(200, [_schedule_view(n) for n in repos.listed_repos(OUT)])
+                return
+            if parsed.path.startswith("/api/timeline/"):
+                try:
+                    tl = _timeline_file(_repo_arg(parsed.path.removeprefix("/api/timeline/").strip("/")))
+                except (ValueError, SystemExit) as exc:
+                    self._send_json(400, {"error": str(exc)})
+                    return
+                self._send_json(200, tl) if tl else self._send_json(404, {"error": "No timeline built yet"})
                 return
             if parsed.path.startswith("/api/runs/"):
                 parts = parsed.path.removeprefix("/api/runs/").strip("/").split("/")
@@ -279,8 +354,53 @@ def _make_handler(site_dir: Path):
                 return
             super().do_GET()
 
+        def _body(self) -> dict:
+            length = int(self.headers.get("Content-Length", "0"))
+            return json.loads(self.rfile.read(length).decode("utf-8")) if length > 0 else {}
+
+        def do_PUT(self):
+            parsed = urllib.parse.urlparse(self.path)
+            try:
+                if parsed.path == "/api/repos":
+                    body = self._body()
+                    name = repos.save_custom(body)
+                    if body.get("schedule"):
+                        repos.save_schedule(name, body["schedule"])
+                    self._send_json(200, _schedule_view(name))
+                elif parsed.path.startswith("/api/schedules/"):
+                    name = _repo_arg(parsed.path.removeprefix("/api/schedules/").strip("/"))
+                    repos.save_schedule(name, self._body())
+                    self._send_json(200, _schedule_view(name))
+                else:
+                    self._send_json(404, {"error": "Not found"})
+            except (ValueError, SystemExit) as exc:
+                self._send_json(400, {"error": str(exc)})
+
+        def do_DELETE(self):
+            parsed = urllib.parse.urlparse(self.path)
+            if not parsed.path.startswith("/api/repos/"):
+                self._send_json(404, {"error": "Not found"})
+                return
+            name = parsed.path.removeprefix("/api/repos/").strip("/")
+            try:
+                if JOBS.get(name, {}).get("state") in ("resolving", "running"):
+                    raise ValueError("a timeline job is running for this repo")
+                repos.remove_repo(name)
+                self._send_json(200, {"ok": True})
+            except ValueError as exc:
+                self._send_json(400, {"error": str(exc)})
+
         def do_POST(self):
             parsed = urllib.parse.urlparse(self.path)
+            if parsed.path.startswith("/api/timeline/") and parsed.path.endswith("/run"):
+                try:
+                    name = _repo_arg(parsed.path.removeprefix("/api/timeline/").removesuffix("/run").strip("/"))
+                except (ValueError, SystemExit) as exc:
+                    self._send_json(400, {"error": str(exc)})
+                    return
+                _start_timeline(name)
+                self._send_json(202, _schedule_view(name))
+                return
             if parsed.path not in ("/api/analyze", "/api/judge"):
                 self._send_json(404, {"error": "Not found"})
                 return

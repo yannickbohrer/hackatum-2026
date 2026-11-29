@@ -31,7 +31,7 @@ Source: [`../challenge.pdf`](../challenge.pdf), CHECK24 at hackaTUM 2026, "Visua
 | Understandability | ⚠️ The module map and DSM exist. Module briefs are stub text until Gemini runs. `system_overview` and the guided tour aren't built. |
 | Robustness | ✅ `analysis.json` is byte-identical across runs. LLM responses are cached. |
 | Efficiency | ✅ LLM only for the top 5 findings plus one brief per module. The receipt shows calls and cost. |
-| Bonus | ❌ The S0 snapshot (`93eba08`) is pinned and checked out, not analysed. Only if time is left. |
+| Bonus | ✅ Built as a timeline (ADR 0020): per repo, a schedule (from / until / how often) analyses many points, the page has a scrubber, and `timeline.json` lists what changed between points (cycles, edges, modules, lens findings). S0 is the first point of the default schedule. Interpretation of the changes ("drift isn't automatically bad", AI-generated risk) is not built. |
 
 Plan items not built in the PoC (extras, not demanded by the brief): what-if simulation, stability badge, 14-day rework, cross-module co-change, untested fact.
 

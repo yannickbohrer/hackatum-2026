@@ -21,7 +21,7 @@ const STAGES = [
 
 const DEFAULT_ESTIMATE_S = 75
 
-function AnalysisProgressCard({ repoLabel }: { repoLabel: string }) {
+export function AnalysisProgressCard({ repoLabel }: { repoLabel: string }) {
   const [elapsed, setElapsed] = useState(0)
 
   useEffect(() => {

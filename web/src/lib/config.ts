@@ -17,7 +17,7 @@ export function formatDuration(seconds: number): string {
   return `${Math.round(seconds / 60)} min`
 }
 
-export const REPOS = ["artemis", "nextcloud", "openstreetmap"] as const
+export const REPOS = ["artemis", "nextcloud", "osm"] as const
 
 export const DIMENSION_OPTIONS = [
   ["coupling", "Coupling & Cycles"],

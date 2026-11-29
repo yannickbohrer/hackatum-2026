@@ -7,12 +7,15 @@ repos.lock.json, so every later stage is anchored to fixed commits, never to now
 
 from __future__ import annotations
 
+import calendar
+import contextlib
 import hashlib
 import json
 import os
 import re
 import subprocess
 import urllib.parse
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 import yaml
@@ -68,6 +71,9 @@ def load_config(spec: str) -> dict:
         meta = {k: raw[k] for k in META_KEYS if k in raw}
         meta.setdefault("window_days", 365)
         return {"name": spec, **meta}
+    custom = read_custom()
+    if spec in custom:
+        return {"name": spec, **custom[spec], "snapshots": {"S1": {"ref": custom[spec].get("branch") or "HEAD"}}}
     lock = read_lock()
     if spec in lock:
         entry = lock[spec]
@@ -75,8 +81,72 @@ def load_config(spec: str) -> dict:
         return {"name": spec, "url": entry["url"], "github": github, "branch": entry.get("branch"),
                 "shallow_since": entry.get("shallow_since", DEFAULT_SHALLOW_SINCE),
                 "snapshots": {"S1": {"ref": entry.get("branch") or "HEAD"}}, "window_days": 365}
-    known = sorted(set(all_yaml) | set(lock))
+    known = sorted(set(all_yaml) | set(lock) | set(custom))
     raise SystemExit(f"unknown repo {spec!r}; pass a git URL / owner/repo, or one of: {', '.join(known)}")
+
+
+# ---- repos added on the runs page (ADR 0020) ------------------------------------------------------------------
+# Git metadata only (source roots are discovered by analyze), kept in out/custom_repos.json, which git ignores.
+CUSTOM_PATH = PROJECT_ROOT / "out" / "custom_repos.json"
+NAME_RE = re.compile(r"^[a-z0-9][a-z0-9._-]{0,63}$")
+
+
+def read_custom() -> dict:
+    return json.loads(CUSTOM_PATH.read_text()) if CUSTOM_PATH.exists() else {}
+
+
+def _write_custom(custom: dict) -> None:
+    CUSTOM_PATH.parent.mkdir(parents=True, exist_ok=True)
+    CUSTOM_PATH.write_text(json.dumps(custom, indent=1, sort_keys=True) + "\n")
+
+
+def save_custom(raw: dict) -> str:
+    """Add or update a repo from the page: {url, name?, branch?, shallow_since?, window_days?}. Returns its name."""
+    url = validate_custom_url(str(raw.get("url") or ""))
+    name = str(raw.get("name") or "").strip().lower() or parse_remote(url)[0]
+    if not NAME_RE.match(name):
+        raise ValueError("name: lowercase letters, digits, '.', '_' or '-', starting with a letter or digit")
+    yaml_entry = _yaml_repos().get(name)
+    if yaml_entry and yaml_entry.get("url") != url and yaml_entry.get("url", "").removesuffix(".git") != url.removesuffix(".git"):
+        raise ValueError(f"the name {name!r} is taken by another repository; choose a different name")
+    branch = str(raw.get("branch") or "").strip() or None
+    if branch and not re.match(r"^[\w./-]+$", branch):
+        raise ValueError("branch: letters, digits, '.', '_', '/' or '-'")
+    since = _check_date(raw.get("shallow_since"), "history since") or DEFAULT_SHALLOW_SINCE
+    try:
+        window = int(raw.get("window_days") or 365)
+    except (TypeError, ValueError):
+        raise ValueError("churn window must be a whole number of days") from None
+    if not 7 <= window <= 1095:
+        raise ValueError("churn window: 7 to 1095 days")
+    custom = read_custom()
+    old = custom.get(name)
+    if old and bare_path(name).exists() and (old["url"], old.get("branch"), old["shallow_since"]) != (url, branch, since):
+        raise ValueError("URL, branch and history are fixed once the repository is cloned; remove it and add it again")
+    github = parse_remote(url)[2]
+    custom[name] = {"url": url, "github": github, "branch": branch, "shallow_since": since, "window_days": window}
+    _write_custom(custom)
+    return name
+
+
+def remove_repo(name: str) -> None:
+    """Take a repo off the list: forget a page-added repo and its schedule. Clone and results stay on disk."""
+    custom = read_custom()
+    sched = read_schedules()
+    if name not in custom and name not in sched:
+        raise ValueError(f"{name} is not on the list")
+    if custom.pop(name, None) is not None:
+        _write_custom(custom)
+    if sched.pop(name, None) is not None:
+        SCHEDULE_PATH.write_text(json.dumps(sched, indent=1, sort_keys=True) + "\n")
+
+
+def listed_repos(out_dir: Path) -> list[str]:
+    """Repos shown on the runs page: added ones, ones with a saved schedule, and ones with results in out/."""
+    names = set(read_custom()) | set(read_schedules())
+    if out_dir.exists():
+        names |= {p.parent.parent.name for p in out_dir.glob("*/*/report.json")}
+    return sorted(names)
 
 
 def load_weights() -> dict:
@@ -234,3 +304,162 @@ def fetch_custom(url: str, timeout_s: int = 600) -> tuple[dict, dict]:
     cfg = _auto_detect_config(slug, clean_url, wt)
     snap = {"sha": sha, "committed_at": committed_at, "worktree": wt, "git_dir": bare}
     return cfg, snap
+
+
+# ---- timeline: schedule + snapshot series ------------------------------------------------------------------
+# A schedule says from when, up to when and how often a repo's history is sampled. Defaults come from the
+# optional `timeline:` block in repos.yaml; the web page saves overrides in out/schedules.json (ignored by git).
+SCHEDULE_PATH = PROJECT_ROOT / "out" / "schedules.json"
+EVERY = ("day", "week", "2weeks", "month", "quarter")
+LAST_UNITS = ("day", "week", "month")
+# the range is either the last N days/weeks/months before the newest commit, or fixed dates
+DEFAULT_SCHEDULE = {"last": {"n": 3, "unit": "month"}, "from": None, "to": None, "every": "week"}
+MAX_POINTS = 400
+_STEP_DAYS = {"day": 1, "week": 7, "2weeks": 14, "month": 30.4375, "quarter": 91.3125}
+_UNIT_DAYS = {"day": 1, "week": 7, "month": 30.4375}
+
+
+def _check_date(v, field: str) -> str | None:
+    if v in (None, ""):
+        return None
+    try:
+        return date.fromisoformat(str(v)).isoformat()
+    except ValueError:
+        raise ValueError(f"{field} must be a date like 2025-03-01, got {v!r}") from None
+
+
+def normalize_schedule(raw: dict) -> dict:
+    """Validate a schedule: {last: {n, unit} | null, from, to, every}. `last` wins over from / to."""
+    last = raw.get("last")
+    if last:
+        try:
+            n = int(last.get("n"))
+        except (TypeError, ValueError, AttributeError):
+            raise ValueError("last.n must be a whole number") from None
+        if not 1 <= n <= 120 or last.get("unit") not in LAST_UNITS:
+            raise ValueError(f"last must be 1-120 of {', '.join(LAST_UNITS)}")
+        last = {"n": n, "unit": last["unit"]}
+    sched = {"last": last or None, "from": _check_date(raw.get("from"), "from"), "to": _check_date(raw.get("to"), "to"),
+             "every": raw.get("every") or DEFAULT_SCHEDULE["every"]}
+    if sched["every"] not in EVERY:
+        raise ValueError(f"every must be one of {', '.join(EVERY)}")
+    if sched["last"]:
+        sched["from"] = sched["to"] = None
+    elif sched["from"] is None:
+        raise ValueError("from is required (or choose a range of the last N days, weeks or months)")
+    elif sched["to"] and sched["to"] < sched["from"]:
+        raise ValueError("to must not be before from")
+    if (n := estimate_points(sched)) > MAX_POINTS:
+        raise ValueError(f"that is about {n} points; the limit is {MAX_POINTS}. Use a lower frequency or a shorter range")
+    return sched
+
+
+def estimate_points(sched: dict, today: date | None = None) -> int:
+    today = today or date.today()
+    if sched.get("last"):
+        days = sched["last"]["n"] * _UNIT_DAYS[sched["last"]["unit"]]
+    else:
+        end = min(date.fromisoformat(sched["to"]), today) if sched.get("to") else today
+        days = max(0, (end - date.fromisoformat(sched["from"])).days)
+    return int(days / _STEP_DAYS[sched["every"]]) + 1 + (0 if sched.get("to") else 1)
+
+
+def read_schedules() -> dict:
+    return json.loads(SCHEDULE_PATH.read_text()) if SCHEDULE_PATH.exists() else {}
+
+
+def get_schedule(name: str) -> dict:
+    cfg = load_config(name)
+    base = {**DEFAULT_SCHEDULE, **(cfg.get("timeline") or {})}
+    if base.get("from") and not (cfg.get("timeline") or {}).get("last"):
+        base["last"] = None          # a fixed range in repos.yaml replaces the default relative one
+    saved = read_schedules().get(name)
+    return normalize_schedule(saved if saved else base)
+
+
+def save_schedule(name: str, raw: dict) -> dict:
+    load_config(name)
+    sched = normalize_schedule(raw)
+    all_ = read_schedules()
+    all_[name] = sched
+    SCHEDULE_PATH.parent.mkdir(parents=True, exist_ok=True)
+    SCHEDULE_PATH.write_text(json.dumps(all_, indent=1, sort_keys=True) + "\n")
+    return sched
+
+
+def _add_months(d: date, n: int, anchor_day: int) -> date:
+    y, m = divmod(d.month - 1 + n, 12)
+    y, m = d.year + y, m + 1
+    return date(y, m, min(anchor_day, calendar.monthrange(y, m)[1]))
+
+
+def anchors(sched: dict, last: date) -> list[date]:
+    """Sampling dates, oldest first. `last` is the newest commit's date: the end of a relative range."""
+    if sched.get("last"):
+        n, unit = sched["last"]["n"], sched["last"]["unit"]
+        end = last
+        start = end - timedelta(days=n * (7 if unit == "week" else 1)) if unit != "month" else _add_months(end, -n, end.day)
+    else:
+        start = date.fromisoformat(sched["from"])
+        end = min(date.fromisoformat(sched["to"]), last) if sched["to"] else last
+    out, i = [], 0
+    while True:
+        if sched["every"] in ("day", "week", "2weeks"):
+            d = start + timedelta(days={"day": 1, "week": 7, "2weeks": 14}[sched["every"]] * i)
+        else:
+            d = _add_months(start, i * (3 if sched["every"] == "quarter" else 1), start.day)
+        if d > end:
+            return out
+        out.append(d)
+        i += 1
+
+
+def timeline_points(name: str, sched: dict) -> list[dict]:
+    """Resolve the schedule to pinned commits: for each date the last first-parent commit before it.
+
+    The newest point is the branch head (S1) when `to` is not set. Same schedule and same clone give the same
+    SHAs; consecutive duplicates are dropped. `partial_window` marks points whose churn window starts before
+    the clone's history (shallow_since), where churn is understated."""
+    cfg, bare = load_config(name), bare_path(name)
+    if not bare.exists():
+        fetch(name)   # clones and pins S1 in repos.lock.json
+    branch = cfg.get("branch") or git(bare, "symbolic-ref", "--short", "HEAD").strip()
+    head = git(bare, "rev-parse", branch).strip()
+    head_at = git(bare, "log", "-1", "--format=%cI", head).strip()
+    since = cfg.get("shallow_since") or DEFAULT_SHALLOW_SINCE
+    horizon = date.fromisoformat(str(since)) + timedelta(days=cfg.get("window_days", 365))
+    points: list[dict] = []
+
+    def add(label: str, sha: str):
+        if not sha or any(p["sha"] == sha for p in points):
+            return
+        at = git(bare, "log", "-1", "--format=%cI", sha).strip()
+        points.append({"label": label, "sha": sha, "committed_at": at,
+                       "partial_window": datetime.fromisoformat(at).date() < horizon})
+
+    for d in anchors(sched, datetime.fromisoformat(head_at).astimezone(timezone.utc).date()):
+        before = f"{d.isoformat()}T00:00:00Z"
+        add(d.isoformat(), git(bare, "rev-list", "-1", "--first-parent", f"--before={before}", branch).strip())
+    if not sched["to"]:
+        add(head_at[:10], head)
+    return sorted(points, key=lambda p: p["committed_at"])
+
+
+@contextlib.contextmanager
+def checkout(name: str, sha: str):
+    """A worktree for `sha`. Pinned snapshots keep theirs; temporary ones are removed afterwards (disk)."""
+    path = CACHE / "trees" / f"{name}@{sha[:12]}"
+    existed = path.exists()
+    wt = worktree(name, sha)
+    try:
+        yield wt
+    finally:
+        if not existed:
+            try:
+                git(bare_path(name), "worktree", "remove", "--force", str(path))
+            except subprocess.CalledProcessError:
+                pass
+
+
+def pinned_shas(name: str) -> set[str]:
+    return {s["sha"] for s in read_lock().get(name, {}).get("snapshots", {}).values()}

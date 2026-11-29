@@ -1,56 +1,63 @@
 import type { PastRun } from "@/App"
-import { AnalysisForm } from "@/components/AnalysisForm"
+import { AddRepoPanel } from "@/components/AddRepoPanel"
 import { SubHeading } from "@/components/layout"
-import { PastRunsSection } from "@/components/PastRunsSection"
+import { RepoTable } from "@/components/RepoTable"
 import type { UiConfig } from "@/types"
 
 interface Props {
   config: UiConfig
   onConfigChange: (patch: Partial<UiConfig>) => void
-  onRunAnalysis: () => void
-  analyzing: boolean
+  onAnalyze: (repo: string) => Promise<void>
+  analyzingRepo: string | null
   analysisStatus: string | null
   pastRuns: PastRun[]
   loadingRuns: boolean
   onSelectRun: (run: PastRun) => void
   onLoadReportFile: (file: File) => void
+  onOpenTimeline: (repo: string) => void
+  refreshKey: number
+  onReposChanged: () => void
 }
 
 export function StartView({
   config,
   onConfigChange,
-  onRunAnalysis,
-  analyzing,
+  onAnalyze,
+  analyzingRepo,
   analysisStatus,
   pastRuns,
   loadingRuns,
   onSelectRun,
   onLoadReportFile,
+  onOpenTimeline,
+  refreshKey,
+  onReposChanged,
 }: Props) {
   return (
-    <div className="mx-auto grid max-w-5xl gap-x-12 gap-y-10 pt-4 sm:pt-10 lg:grid-cols-[1fr_20rem]">
+    <div className="mx-auto grid max-w-6xl gap-x-12 gap-y-10 pt-4 sm:pt-10 lg:grid-cols-[minmax(0,1fr)_21rem]">
       <section className="flex min-w-0 flex-col gap-4">
-        <h1 className="text-2xl font-semibold tracking-tight text-heading">
-          Past runs
-          {pastRuns.length > 0 && <span className="ml-2 font-mono text-base font-normal text-muted-foreground">{pastRuns.length}</span>}
-        </h1>
-        <PastRunsSection
+        <h1 className="text-2xl font-semibold tracking-tight text-heading">Repositories</h1>
+        <RepoTable
           pastRuns={pastRuns}
           loading={loadingRuns}
           onSelectRun={onSelectRun}
           onLoadReportFile={onLoadReportFile}
+          onOpenTimeline={onOpenTimeline}
+          onAnalyze={onAnalyze}
+          analyzingRepo={analyzingRepo}
+          refreshKey={refreshKey}
         />
       </section>
 
       <section className="flex flex-col gap-5 self-start rounded-xl bg-muted/60 p-5 lg:mt-1">
-        <SubHeading>New analysis</SubHeading>
-        <AnalysisForm
-          layout="stack"
+        <SubHeading>Add repository</SubHeading>
+        <AddRepoPanel
           config={config}
-          onChange={onConfigChange}
-          onRunAnalysis={onRunAnalysis}
-          analyzing={analyzing}
+          onConfigChange={onConfigChange}
+          onAnalyze={onAnalyze}
+          analyzingRepo={analyzingRepo}
           analysisStatus={analysisStatus}
+          onAdded={onReposChanged}
         />
       </section>
     </div>

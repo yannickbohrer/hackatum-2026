@@ -530,3 +530,78 @@ export interface LensSummary {
   stability: Record<string, { runs: number; mean_pairwise_ari: number; ari_vs_base: number[] }>
   misplaced: Record<string, { total: number; listed: { id: string; entity: string; file: string; module: string; name: string; support: number }[] }>
 }
+
+// ---- timeline (faultline.timeline/1, out/<repo>/timeline.json) and schedules (/api/schedules) ----------------
+export type ScheduleEvery = "day" | "week" | "2weeks" | "month" | "quarter"
+export type LastUnit = "day" | "week" | "month"
+
+/** The range is either the last N days/weeks/months before the newest commit (`last`), or fixed dates. */
+export interface Schedule {
+  last: { n: number; unit: LastUnit } | null
+  from: string | null
+  to: string | null
+  every: ScheduleEvery
+}
+
+export interface JobStatus {
+  state: "idle" | "resolving" | "running" | "done" | "error"
+  done?: number
+  total?: number
+  current?: string | null
+  error?: string | null
+}
+
+export interface ScheduleView {
+  repo: string
+  /** has git metadata (repos.yaml, added on the page, or pinned); false: results in out/ only */
+  configured: boolean
+  /** added on the runs page (out/custom_repos.json) */
+  added: boolean
+  url: string | null
+  github: string | null
+  branch: string | null
+  shallow_since: string
+  window_days: number
+  schedule: Schedule | null
+  cloned: boolean
+  points: number
+  built_for: Schedule | null
+  first: string | null
+  last: string | null
+  last_sha: string | null
+  job: JobStatus
+}
+
+export interface TimelinePoint {
+  label: string
+  sha: string
+  committed_at: string
+  partial_window: boolean
+  window?: { from: string; to: string; days: number }
+  parse: { files: number; files_ok: number }
+  metrics: Record<string, number | null>
+  lens_kinds: Record<string, number>
+}
+
+export interface TimelineChange {
+  from: string
+  to: string
+  cycles_added: string[][]
+  cycles_removed: string[][]
+  edges_added: number
+  edges_removed: number
+  modules_added: string[]
+  modules_removed: string[]
+  lens_added: { id: string; kind: string; name: string }[]
+  lens_removed: { id: string; kind: string; name: string }[]
+  churn_growth: { module: string; churn_from: number; churn_to: number }[]
+}
+
+export interface Timeline {
+  schema: string
+  repo: string
+  schedule: Schedule
+  metrics: { key: string; label: string }[]
+  points: TimelinePoint[]
+  changes: TimelineChange[]
+}
