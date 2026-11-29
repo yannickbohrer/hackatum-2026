@@ -4,7 +4,7 @@
 # Re-running it updates the checkout, the dependencies and restarts the service.
 set -euo pipefail
 
-REPO_URL="${REPO_URL:-https://github.com/yannickbohrer/hackatum-2026.git}"
+REPO_URL="${REPO_URL:-git@github.com:yannickbohrer/hackatum-2026.git}"   # private: a deploy key for the faultline user
 BRANCH="${BRANCH:-main}"
 APP=/opt/faultline
 DATA=/var/lib/faultline
@@ -12,7 +12,7 @@ DATA=/var/lib/faultline
 [ "$(id -u)" -eq 0 ] || { echo "run as root" >&2; exit 1; }
 
 apt-get update -qq
-apt-get install -y -qq python3 python3-venv git ca-certificates curl >/dev/null
+apt-get install -y -qq python3 python3-venv git openssh-client ca-certificates curl >/dev/null
 python3 -c 'import sys; sys.exit(sys.version_info < (3, 12))' || { echo "Python >= 3.12 required (use Debian 13 or Ubuntu 24.04)" >&2; exit 1; }
 
 id faultline >/dev/null 2>&1 || useradd --system --home-dir "$DATA" --create-home --shell /usr/sbin/nologin faultline

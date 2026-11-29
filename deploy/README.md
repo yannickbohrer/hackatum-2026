@@ -12,14 +12,25 @@ A Proxmox VM or LXC container with **Debian 13 or Ubuntu 24.04** (Python 3.12 or
 
 ## Install
 
+The repo is private, so the container gets its own read-only **deploy key** (your personal SSH key stays on your machine). On the container, as root:
+
 ```sh
-# on the container, as root
-apt-get install -y git
-git clone https://github.com/yannickbohrer/hackatum-2026.git /tmp/faultline
-bash /tmp/faultline/deploy/install.sh        # REPO_URL=... BRANCH=... to override
+apt-get update && apt-get install -y git openssh-client
+useradd --system --home-dir /var/lib/faultline --create-home --shell /usr/sbin/nologin faultline
+install -d -m 700 -o faultline -g faultline /var/lib/faultline/.ssh
+runuser -u faultline -- ssh-keygen -t ed25519 -N "" -C faultline-deploy -f /var/lib/faultline/.ssh/id_ed25519
+cat /var/lib/faultline/.ssh/id_ed25519.pub
 ```
 
-If the repo is private, clone over HTTPS with a token, or add a read-only deploy key for the `faultline` user and set `REPO_URL` to the SSH URL.
+Add that public key on GitHub: repo → Settings → Deploy keys → Add deploy key (leave "Allow write access" off). Then:
+
+```sh
+runuser -u faultline -- ssh -o StrictHostKeyChecking=accept-new -T git@github.com   # "successfully authenticated"
+runuser -u faultline -- git clone git@github.com:yannickbohrer/hackatum-2026.git /tmp/faultline
+REPO_URL=git@github.com:yannickbohrer/hackatum-2026.git bash /tmp/faultline/deploy/install.sh
+```
+
+The script ends with `local check: HTTP 200`. Updates pull over the same key.
 
 Then put the LLM key into `/etc/faultline/env` (`LLM_API_KEY=...` or `GEMINI_API_KEY=...`) and run `systemctl restart faultline`. Without a key, judgments are placeholders.
 
