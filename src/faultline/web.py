@@ -8,7 +8,8 @@ a small stdlib handler also exposes:
   POST /api/analyze               run deterministic analyze + ADR 0017 explain for a configured repo
   GET  /api/schedules             repos on the runs page: git metadata, schedule, timeline points, job status
   PUT  /api/schedules/<repo>      save a schedule {last | from/to, every}
-  PUT  /api/repos                 add or update a repo {url, name?, branch?, shallow_since?, window_days?, schedule?}
+  PUT  /api/repos                 add or update a repo {url, name?, branch?, shallow_since?, history_until?, window_days?, schedule?}
+  PUT  /api/until/<repo>          set the date a single analysis looks at {history_until: "YYYY-MM-DD" | null}
   DELETE /api/repos/<repo>        take a repo off the list (clone and results stay)
   POST /api/timeline/<repo>/run   start the timeline job for the saved schedule (one job per repo, ADR 0020)
   GET  /api/timeline/<repo>       out/<repo>/timeline.json
@@ -237,56 +238,50 @@ def needs_rejudge(rubric: dict) -> bool:
     return rubric.get("rubric_version") != explain.RUBRIC_VERSION
 
 
-def _judge_finding_on_demand(payload: dict, site_dir: Path) -> dict:
-    """Lazily evaluate a single unjudged file-level finding on click (ADR 0017, cached in ~/.cache/faultline/llm)."""
-    repo_name = str(payload.get("repo") or "").strip()
-    sha = str(payload.get("sha") or "").strip()
-    finding_id = str(payload.get("finding_id") or "").strip()
-    if not repo_name or not sha or not finding_id or not SAFE_SEG.match(repo_name) or not SAFE_SEG.match(sha):
-        raise ValueError("Invalid repo, sha, or finding_id")
+MODULE_JUDGE_FILES = 3  # a module finding is judged through its top-ranked files (each with the file-level rubric)
+MODULE_JUDGE_TRIES = 8  # candidates to try before giving up (some files have no usable AST slice)
 
-    out_dir = OUT / repo_name / sha
-    apath = out_dir / "analysis.json"
-    rpath = out_dir / "report.json"
-    if not apath.is_file() or not rpath.is_file():
-        raise FileNotFoundError("analysis.json or report.json not found for this run")
 
-    rep = json.loads(rpath.read_text())
-    target_finding = None
+def _all_findings(rep: dict):
     for lst in (rep.get("findings") or [], *(rep.get("dimension_rankings") or {}).values()):
-        for f in lst:
-            if f.get("id") == finding_id:
-                target_finding = f
-                break
-        if target_finding is not None:
-            break
-    if target_finding is None:
-        raise KeyError(f"Finding {finding_id} not found")
-    existing_rubric = target_finding.get("rubric")
-    if existing_rubric and needs_rejudge(existing_rubric):
-        existing_rubric = None
-    if existing_rubric:
-        if not existing_rubric.get("recommended_action"):
+        yield from lst or []
+
+
+def _module_file_findings(rep: dict, module: str) -> list[dict]:
+    """The module's file-level findings, best score first (ties by entity id), one per file."""
+    seen: set[str] = set()
+    out: list[dict] = []
+    for f in sorted(_all_findings(rep), key=lambda f: (-float(f.get("score") or 0), (f.get("entity") or {}).get("id", ""))):
+        e = f.get("entity") or {}
+        if e.get("module") != module or not e.get("file") or e["file"] in seen:
+            continue
+        seen.add(e["file"])
+        out.append(f)
+    return out
+
+
+def _judge_file_finding(rep: dict, analysis: dict, wt: Path | None, repo_name: str, sha: str, finding: dict) -> dict:
+    """Judge one file-level finding with the validated rubric and write the result into `rep` (in place, not saved).
+    Returns the API payload for that finding; a finding that already carries a current judgment is returned as is."""
+    existing = finding.get("rubric")
+    if existing and needs_rejudge(existing):
+        existing = None
+    if existing:
+        if not existing.get("recommended_action"):
             # Reports written before the deterministic action existed: derive it from the stored checks.
-            existing_rubric["recommended_action"] = explain.derive_recommended_action(
-                existing_rubric.get("checks") or [], bool(existing_rubric.get("justified_hub"))
+            existing["recommended_action"] = explain.derive_recommended_action(
+                existing.get("checks") or [], bool(existing.get("justified_hub"))
             )
         return {
-            "ok": True,
-            "rubric": existing_rubric,
-            "snippets": target_finding.get("snippets") or [],
+            "finding_id": finding["id"],
+            "file": (finding.get("entity") or {}).get("file"),
+            "rubric": existing,
+            "snippets": finding.get("snippets") or [],
             "cached": True,
         }
-    if not (target_finding.get("entity") or {}).get("file"):
+    if not (finding.get("entity") or {}).get("file"):
         raise ValueError("On-demand evaluation is only supported for file-level findings")
-
-    analysis = json.loads(apath.read_text())
-    wt: Path | None = None
-    try:
-        wt = repos.worktree(repo_name, sha)
-    except Exception:
-        wt = None
-    cand = report_mod.build_candidate_for_finding(analysis, target_finding, wt, max_lines=280)
+    cand = report_mod.build_candidate_for_finding(analysis, finding, wt, max_lines=280)
     if cand is None or not cand.get("allowed_ranges"):
         raise ValueError("Could not build an AST code slice for this finding")
 
@@ -308,15 +303,23 @@ def _judge_finding_on_demand(payload: dict, site_dir: Path) -> dict:
     }
     snips = entry["snippets"]
     file_path = entry["file"]
-
-    for lst in (rep.get("findings") or [], *(rep.get("dimension_rankings") or {}).values()):
-        for f in lst:
-            if f.get("id") == finding_id or (file_path and (f.get("entity") or {}).get("file") == file_path):
-                f["rubric"] = rubric_obj
-                if snips:
-                    f["snippets"] = snips
-
+    for f in _all_findings(rep):
+        if f.get("id") == finding["id"] or (file_path and (f.get("entity") or {}).get("file") == file_path):
+            f["rubric"] = rubric_obj
+            if snips:
+                f["snippets"] = snips
     receipt = add_judgment_to_receipt(rep, meta, stats)
+    return {
+        "finding_id": finding["id"],
+        "file": file_path,
+        "rubric": rubric_obj,
+        "snippets": snips,
+        "cached": stats.cache_hits > 0,
+        "receipt": receipt,
+    }
+
+
+def _save_report(rep: dict, rpath: Path, site_dir: Path, sha: str) -> None:
     jsonio.write(rpath, rep)
     site_rep = site_dir / "report.json"
     if site_rep.is_file():
@@ -326,7 +329,65 @@ def _judge_finding_on_demand(payload: dict, site_dir: Path) -> dict:
                 shutil.copyfile(rpath, site_rep)
         except Exception:
             pass
-    return {"ok": True, "rubric": rubric_obj, "snippets": snips, "cached": stats.cache_hits > 0, "receipt": receipt}
+
+
+def _judge_finding_on_demand(payload: dict, site_dir: Path) -> dict:
+    """Lazily evaluate a single unjudged finding on click (ADR 0017, cached in ~/.cache/faultline/llm).
+    A file-level finding is judged directly; a module-level finding is judged through the module's top files."""
+    repo_name = str(payload.get("repo") or "").strip()
+    sha = str(payload.get("sha") or "").strip()
+    finding_id = str(payload.get("finding_id") or "").strip()
+    if not repo_name or not sha or not finding_id or not SAFE_SEG.match(repo_name) or not SAFE_SEG.match(sha):
+        raise ValueError("Invalid repo, sha, or finding_id")
+
+    out_dir = OUT / repo_name / sha
+    apath = out_dir / "analysis.json"
+    rpath = out_dir / "report.json"
+    if not apath.is_file() or not rpath.is_file():
+        raise FileNotFoundError("analysis.json or report.json not found for this run")
+
+    rep = json.loads(rpath.read_text())
+    target = next((f for f in _all_findings(rep) if f.get("id") == finding_id), None)
+    if target is None:
+        raise KeyError(f"Finding {finding_id} not found")
+    entity = target.get("entity") or {}
+    is_module = not entity.get("file") and entity.get("kind") == "module"
+    if not entity.get("file") and not is_module:
+        raise ValueError("On-demand evaluation is only supported for file-level and module-level findings")
+
+    # a current judgment needs neither the analysis nor the worktree
+    if entity.get("file") and target.get("rubric") and not needs_rejudge(target["rubric"]):
+        one = _judge_file_finding(rep, {}, None, repo_name, sha, target)
+        return {"ok": True, "rubric": one["rubric"], "snippets": one["snippets"], "cached": True}
+
+    analysis = json.loads(apath.read_text())
+    try:
+        wt: Path | None = repos.worktree(repo_name, sha)
+    except Exception:
+        wt = None
+
+    if not is_module:
+        one = _judge_file_finding(rep, analysis, wt, repo_name, sha, target)
+        _save_report(rep, rpath, site_dir, sha)
+        out = {"ok": True, "rubric": one["rubric"], "snippets": one["snippets"], "cached": one["cached"]}
+        if "receipt" in one:
+            out["receipt"] = one["receipt"]
+        return out
+
+    module = entity.get("module") or entity.get("name") or ""
+    files: list[dict] = []
+    errors: list[str] = []
+    for ff in _module_file_findings(rep, module)[:MODULE_JUDGE_TRIES]:
+        if len(files) >= MODULE_JUDGE_FILES:
+            break
+        try:
+            files.append(_judge_file_finding(rep, analysis, wt, repo_name, sha, ff))
+        except ValueError as exc:  # no usable AST slice for this file: try the next one
+            errors.append(f"{(ff.get('entity') or {}).get('file')}: {exc}")
+    if not files:
+        raise ValueError(f"No file in module {module} could be judged" + (f" ({errors[0]})" if errors else ""))
+    _save_report(rep, rpath, site_dir, sha)
+    return {"ok": True, "module": module, "files": files, "receipt": rep.get("receipt")}
 
 
 # ---- timelines (ADR 0020) ------------------------------------------------------------------------------------
@@ -356,6 +417,7 @@ def _schedule_view(name: str) -> dict:
             "url": cfg.get("url"), "github": cfg.get("github"), "branch": cfg.get("branch"),
             "shallow_since": str(cfg.get("shallow_since") or repos.DEFAULT_SHALLOW_SINCE),
             "window_days": cfg.get("window_days", 365),
+            "history_until": repos.get_until(name),
             "schedule": repos.get_schedule(name) if "url" in cfg else None, "cloned": repos.bare_path(name).exists(),
             "points": len(tl["points"]) if tl else 0, "built_for": tl["schedule"] if tl else None,
             "first": tl["points"][0]["label"] if tl else None, "last": tl["points"][-1]["label"] if tl else None,
@@ -447,8 +509,15 @@ def _make_handler(site_dir: Path):
                 if parsed.path == "/api/repos":
                     body = self._body()
                     name = repos.save_custom(body)
+                    if "history_until" in body:
+                        repos.save_until(name, body.get("history_until"))
                     if body.get("schedule"):
                         repos.save_schedule(name, body["schedule"])
+                    self._send_json(200, _schedule_view(name))
+                elif parsed.path.startswith("/api/until/"):
+                    name = _repo_arg(parsed.path.removeprefix("/api/until/").strip("/"))
+                    repos.load_config(name)
+                    repos.save_until(name, self._body().get("history_until"))
                     self._send_json(200, _schedule_view(name))
                 elif parsed.path.startswith("/api/schedules/"):
                     name = _repo_arg(parsed.path.removeprefix("/api/schedules/").strip("/"))

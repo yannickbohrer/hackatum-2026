@@ -385,11 +385,40 @@ def ensure_clone(name: str, cfg: dict | None = None, *, deepen: bool = False, up
     return bare, branch
 
 
+UNTIL_PATH = PROJECT_ROOT / "out" / "analysis_until.json"
+
+
+def get_until(name: str) -> str | None:
+    """The date a single analysis looks at (its history ends there); None = the newest commit."""
+    data = json.loads(UNTIL_PATH.read_text()) if UNTIL_PATH.exists() else {}
+    return data.get(name) or None
+
+
+def save_until(name: str, value) -> str | None:
+    until = _check_date(value or None, "until")
+    data = json.loads(UNTIL_PATH.read_text()) if UNTIL_PATH.exists() else {}
+    if until:
+        data[name] = until
+    else:
+        data.pop(name, None)
+    UNTIL_PATH.parent.mkdir(parents=True, exist_ok=True)
+    UNTIL_PATH.write_text(json.dumps(data, indent=1, sort_keys=True) + "\n")
+    return until
+
+
 def latest_snapshot(name: str) -> dict:
-    """Fetch the newest commit on the repo's branch without modifying repos.lock.json."""
+    """Fetch the repo's branch and pick the commit to analyse without modifying repos.lock.json: the newest one,
+    or the last first-parent commit on or before the repo's `until` date."""
     cfg = load_config(name)
     bare, branch = ensure_clone(name, cfg, deepen=True, update=True)
-    sha = git(bare, "rev-parse", branch).strip()
+    until = get_until(name)
+    if until:
+        before = (date.fromisoformat(until) + timedelta(days=1)).isoformat() + "T00:00:00Z"
+        sha = git(bare, "rev-list", "-1", "--first-parent", f"--before={before}", branch).strip()
+        if not sha:
+            raise ValueError(f"no commit on or before {until} in the cloned history (history since {cfg.get('shallow_since')})")
+    else:
+        sha = git(bare, "rev-parse", branch).strip()
     committed_at = git(bare, "log", "-1", "--format=%cI", sha).strip()
     return {"sha": sha, "committed_at": committed_at, "worktree": worktree(name, sha), "git_dir": bare}
 
