@@ -453,7 +453,7 @@ export function RepoTable({ pastRuns, loading, activeRunId, onSelectRun, onLoadR
             e.target.value = ""
           }}
         />
-        <Button variant="outline" size="sm" onClick={() => fileInputRef.current?.click()}>
+        <Button variant="outline" onClick={() => fileInputRef.current?.click()}>
           <Upload />
           Load report.json
         </Button>

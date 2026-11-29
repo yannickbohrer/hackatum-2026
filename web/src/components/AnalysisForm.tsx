@@ -206,7 +206,7 @@ export function AnalysisForm({ config, onChange, onRunAnalysis, analyzing, analy
                 aria-label="Number of files to evaluate"
                 value={config.evalTop}
                 onChange={(e) => onChange({ evalTop: Math.min(EVAL_MAX, Math.max(1, Math.floor(Number(e.target.value)) || 1)) })}
-                className="w-20 font-mono"
+                className="h-7 w-20 font-mono"
               />
             )}
           </div>

@@ -142,7 +142,7 @@ export function AddRepoPanel({ config, onConfigChange, onAnalyze, analyzingRepo,
                   aria-label="Number of files the LLM evaluates"
                   value={config.evalTop}
                   onChange={(e) => onConfigChange({ evalTop: Math.min(EVAL_MAX, Math.max(1, Math.floor(Number(e.target.value)) || 1)) })}
-                  className="w-20 font-mono"
+                  className="h-7 w-20 font-mono"
                 />
               )}
             </div>

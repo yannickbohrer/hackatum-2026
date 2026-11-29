@@ -38,7 +38,7 @@ export function ScheduleFields({ value, onChange, idBase, compact = false }: { v
       <div className={compact ? "grid grid-cols-2 gap-3" : "grid gap-4 sm:grid-cols-2"}>
         {value.last ? (
           <>
-            <Field label={compact ? "Last" : "Back from the newest commit"} htmlFor={`${idBase}-n`}>
+            <Field label="Last" htmlFor={`${idBase}-n`}>
               <Input
                 id={`${idBase}-n`}
                 type="number"
@@ -65,7 +65,7 @@ export function ScheduleFields({ value, onChange, idBase, compact = false }: { v
             <Field label="From" htmlFor={`${idBase}-from`}>
               <Input id={`${idBase}-from`} type="date" value={value.from ?? ""} onChange={(e) => patch({ from: e.target.value || null })} className="font-mono tabular-nums dark:[color-scheme:dark]" />
             </Field>
-            <Field label="Until (empty: newest commit)" htmlFor={`${idBase}-to`}>
+            <Field label="Until" htmlFor={`${idBase}-to`}>
               <Input id={`${idBase}-to`} type="date" value={value.to ?? ""} onChange={(e) => patch({ to: e.target.value || null })} className="font-mono tabular-nums dark:[color-scheme:dark]" />
             </Field>
           </>
@@ -81,6 +81,7 @@ export function ScheduleFields({ value, onChange, idBase, compact = false }: { v
         </Field>
       </div>
       <p className="text-xs text-muted-foreground">
+        {value.last ? "Counted back from the newest commit. " : "Empty Until = newest commit. "}
         ≈ <span className="font-mono text-foreground tabular-nums">{estimate}</span> points, up to <span className="font-mono tabular-nums">{num}</span> {unit} for a first run.
         Points already analysed are reused.
       </p>
