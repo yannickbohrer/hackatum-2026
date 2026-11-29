@@ -251,6 +251,8 @@ export interface Report {
     propagation_cost?: number
     modularity_q?: number
     findings: number
+    /** product entities and LOC per language */
+    languages?: Record<string, { entities: number; loc: number }>
   }
   receipt: {
     loc: number
@@ -276,6 +278,8 @@ export interface Report {
     abstained: number
     dropped: number
     parse_coverage: { files: number; files_ok: number }
+    /** analyses recorded at this commit (run.json) and whether they all produced the same analysis.json */
+    reproducibility?: { analyses: number; distinct: number; identical: boolean; sha256: string; report_current?: boolean }
   }
   modules: Module[]
   module_edges: ModuleEdge[]
@@ -604,4 +608,6 @@ export interface Timeline {
   metrics: { key: string; label: string }[]
   points: TimelinePoint[]
   changes: TimelineChange[]
+  /** per declared module: one value per point (null where the module did not exist yet) */
+  modules?: Record<string, { name: string; churn?: (number | null)[]; loc?: (number | null)[] }>
 }

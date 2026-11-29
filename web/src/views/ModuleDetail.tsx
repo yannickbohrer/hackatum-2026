@@ -2,7 +2,6 @@ import { useEffect, useMemo, useState } from "react"
 import { ArrowLeft, ChevronDown, Network, Search } from "lucide-react"
 
 import { FindingDetail } from "@/components/FindingDetail"
-import { InfoTip } from "@/components/InfoTip"
 import { SubHeading } from "@/components/layout"
 import { ModuleEgoGraph } from "@/components/ModuleEgoGraph"
 import { DimensionPill } from "@/components/Pills"
@@ -170,12 +169,6 @@ export function ModuleDetail({
         <Collapsible className="flex flex-col gap-3">
           <div className="flex flex-wrap items-center gap-2.5">
             <h1 className="text-2xl font-semibold tracking-tight text-heading">{mod.name}</h1>
-            <Badge variant="secondary" className="font-mono">
-              I = {inst.short} · {inst.label}
-            </Badge>
-            <InfoTip title="Instability (I)">
-              I = outgoing / (incoming + outgoing). Closer to 0 means many modules depend on this one (harder to change safely); closer to 1 means it mostly depends on others.
-            </InfoTip>
             {mod.in_largest_scc && (
               <a
                 href="#cycle"
@@ -219,6 +212,11 @@ export function ModuleDetail({
             )}
             <dl className="flex flex-wrap gap-x-5 gap-y-1 text-sm text-muted-foreground">
               {[
+                {
+                  label: `instability (${inst.label.toLowerCase()})`,
+                  value: inst.short,
+                  hint: "I = outgoing / (incoming + outgoing). Closer to 0: many modules depend on this one (harder to change safely); closer to 1: it mostly depends on others.",
+                },
                 { label: "LOC", value: fmt(mod.loc) },
                 { label: "classes", value: fmt(mod.classes) },
                 { label: "incoming modules", value: String(mod.fan_in_modules), hint: "Modules that import from this one" },

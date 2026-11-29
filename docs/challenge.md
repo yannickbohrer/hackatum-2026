@@ -25,13 +25,13 @@ Source: [`../challenge.pdf`](../challenge.pdf), CHECK24 at hackaTUM 2026, "Visua
 | Judgment = facts + cited LLM explanation | ✅ `judge_finding` uses facts plus snippets of at most 150 lines, and every citation is checked against its snippet. |
 | Two dimensions with evidence | ✅ Structural coupling & boundaries, and change risk. |
 | 3 repos | ❌ Only Artemis. nextcloud/server (PHP) and openstreetmap-website (Ruby) are chosen but not started. They need parsers, a module definition and a boundary rule each. |
-| Quality report per repo | ⚠️ Decided: a page in the app. Not built yet. |
+| Quality report per repo | ✅ "Report" view, the page a run opens with: fix first with judgments, fixes and verified lines, trust, drift ([0021](decisions/0021-quality-report-judgment-robustness-drift.md)); "Save as PDF". |
 | Actionability | ✅ Ranked findings, Overview first. |
 | Traceability | ⚠️ Findings show cited lines with GitHub permalinks. The Findings view has no jump to the module map; the map can show the selected finding. |
 | Understandability | ⚠️ The module map and DSM exist. Module briefs are stub text until Gemini runs. `system_overview` and the guided tour aren't built. |
-| Robustness | ✅ `analysis.json` is byte-identical across runs. LLM responses are cached. |
+| Robustness | ✅ `analysis.json` is byte-identical across runs; every run is recorded in `run.json` and the report shows that repeat runs agree. LLM responses are cached. |
 | Efficiency | ✅ LLM only for the top 5 findings plus one brief per module. The receipt shows calls and cost. |
-| Bonus | ✅ Built as a timeline (ADR 0020): per repo, a schedule (from / until / how often) analyses many points, the page has a scrubber, and `timeline.json` lists what changed between points (cycles, edges, modules, lens findings). S0 is the first point of the default schedule. Interpretation of the changes ("drift isn't automatically bad", AI-generated risk) is not built. |
+| Bonus | ✅ Built as a timeline (ADR 0020): per repo, a schedule (from / until / how often) analyses many points, the page has a scrubber, and `timeline.json` lists what changed between points (cycles, edges, modules, lens findings). S0 is the first point of the default schedule. The report page reads it: before/after March 2025 as size-relative shares, emerging hotspots, commit rate as the AI-era proxy ([0021](decisions/0021-quality-report-judgment-robustness-drift.md)). |
 
 Plan items not built in the PoC (extras, not demanded by the brief): what-if simulation, stability badge, 14-day rework, cross-module co-change, untested fact.
 

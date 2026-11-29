@@ -12,10 +12,13 @@ import type { Report, RubricJudgment, Snippet, Timeline, UiConfig } from "@/type
 import { ConfigView } from "@/views/ConfigView"
 import { GraphView } from "@/views/GraphView"
 import { ModuleDetail } from "@/views/ModuleDetail"
+import { DriftSection } from "@/components/DriftSection"
+import { ReportView } from "@/views/ReportView"
 import { StartView } from "@/views/StartView"
 import { SystemModules } from "@/views/SystemModules"
 
 const VIEWS = [
+  { id: "report", label: "Report" },
   { id: "graph", label: "Graph" },
   { id: "sm", label: "Modules" },
   { id: "config", label: "Runs" },
@@ -23,6 +26,7 @@ const VIEWS = [
 export type View = (typeof VIEWS)[number]["id"]
 
 const VIEW_LABELS: Record<View, string> = {
+  report: "report",
   graph: "graph",
   sm: "modules",
   config: "runs",
@@ -103,7 +107,7 @@ export default function App() {
     const id = runId ?? `${r.repo.name}@${r.repo.sha.slice(0, 10)}`
     setReport(r)
     setActiveRunId(id)
-    setView("graph")
+    setView("report")
     setSelectedModule(null)
     setSelectedFindingId(null)
     setConfig((prev) => ({
@@ -277,7 +281,7 @@ export default function App() {
       const res = await fetch(`/api/runs/${encodeURIComponent(repo)}/${encodeURIComponent(last.sha)}`)
       if (!res.ok) throw new Error(`HTTP ${res.status}`)
       applyReport((await res.json()) as Report)
-      history.pushState(null, "", routeToHash({ view: "graph" }))
+      history.pushState(null, "", routeToHash({ view: "report" }))
     } catch (e) {
       setAnalysisStatus(`Could not open ${repo}: ${String(e)}`)
     }
@@ -287,7 +291,7 @@ export default function App() {
     setAnalysisStatus(null)
     if (run.report) {
       applyReport(run.report, run.id)
-      history.pushState(null, "", routeToHash({ view: "graph" }))
+      history.pushState(null, "", routeToHash({ view: "report" }))
       return
     }
     try {
@@ -295,7 +299,7 @@ export default function App() {
       if (!res.ok) throw new Error(`HTTP ${res.status}`)
       const r = (await res.json()) as Report
       applyReport(r, run.id)
-      history.pushState(null, "", routeToHash({ view: "graph" }))
+      history.pushState(null, "", routeToHash({ view: "report" }))
     } catch (e) {
       setAnalysisStatus(`Could not load run ${run.id}: ${String(e)}`)
     }
@@ -309,7 +313,7 @@ export default function App() {
       }
       const id = `${parsed.repo.name}@${parsed.repo.sha.slice(0, 10)}:${file.name}`
       applyReport(parsed, id)
-      history.pushState(null, "", routeToHash({ view: "graph" }))
+      history.pushState(null, "", routeToHash({ view: "report" }))
       setAnalysisStatus(null)
     } catch (e) {
       setAnalysisStatus(`Failed to load ${file.name}: ${String(e)}`)
@@ -333,7 +337,7 @@ export default function App() {
       }
       const next = data?.report as Report
       applyReport(next, data?.id)
-      history.pushState(null, "", routeToHash({ view: "graph" }))
+      history.pushState(null, "", routeToHash({ view: "report" }))
       setAnalysisStatus(data?.note ? `${data.note}` : `Analysis complete for ${repo}.`)
     } catch (err) {
       setAnalysisStatus(
@@ -394,7 +398,7 @@ export default function App() {
 
   return (
     <div className="min-h-screen bg-background text-foreground">
-      <header className="sticky top-0 z-40 border-b border-masthead-border bg-masthead text-white">
+      <header className="sticky top-0 z-40 border-b border-masthead-border bg-masthead text-white print:hidden">
         <div className="mx-auto flex max-w-[1440px] flex-wrap items-center gap-x-6 gap-y-2 px-4 py-2.5 sm:px-6 md:h-14 md:flex-nowrap md:py-0">
           <div className="flex min-w-0 items-center gap-3">
             <button
@@ -468,9 +472,11 @@ export default function App() {
         </div>
       </header>
 
-      <main className="mx-auto max-w-[1440px] px-4 py-6 sm:px-6">
+      <main className="mx-auto max-w-[1440px] px-4 py-6 sm:px-6 print:max-w-none print:p-0">
         {report && timeline && (
-          <TimelineScrubber timeline={timeline} activeSha={report.repo.sha} onSelect={selectPoint} loading={scrubLoading} />
+          <div className="print:hidden">
+            <TimelineScrubber timeline={timeline} activeSha={report.repo.sha} onSelect={selectPoint} loading={scrubLoading} />
+          </div>
         )}
         {!report ? (
           <StartView
@@ -518,6 +524,14 @@ export default function App() {
           />
         ) : (
           <>
+            {view === "report" && (
+              <ReportView
+                report={report}
+                onOpenFinding={(module, findingId) => openModule(module, findingId)}
+                onShowInGraph={showInGraph}
+                drift={<DriftSection repo={report.repo.name} />}
+              />
+            )}
             {view === "graph" && (
               <GraphView
                 report={report}

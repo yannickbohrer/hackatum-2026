@@ -3,7 +3,14 @@
 @import "shadcn/tailwind.css";
 @import "@fontsource-variable/geist";
 
-@custom-variant dark (&:is(.dark *));
+/* dark styles only on screen: a printed report always uses the light theme */
+@custom-variant dark {
+    @media screen {
+        &:is(.dark *) {
+            @slot;
+        }
+    }
+}
 
 @theme inline {
     --font-heading: var(--font-sans);
@@ -196,4 +203,66 @@
 .react-flow__edges,
 .react-flow__edge-labels {
   pointer-events: none !important;
+}
+
+/* ---- print: the quality report as a document (A4, light theme, no app chrome) ---- */
+@media print {
+    @page {
+        size: A4;
+        margin: 14mm 12mm;
+    }
+    .dark {
+    color-scheme: light;
+    --heading: #022d94;
+    --link: #005ea8;
+    --masthead: #022d94;
+    --masthead-border: #01206b;
+    --node: #f7f9fc;
+    --node-stroke: #d8e1ee;
+    --background: #f7f9fc;
+    --foreground: #0f1b33;
+    --card: #ffffff;
+    --card-foreground: #0f1b33;
+    --popover: #ffffff;
+    --popover-foreground: #0f1b33;
+    --primary: #022d94;
+    --primary-foreground: #ffffff;
+    --secondary: #ebf1fa;
+    --secondary-foreground: #022d94;
+    --muted: #eef2f8;
+    --muted-foreground: #4d5e7a;
+    --accent: #e5eefb;
+    --accent-foreground: #022d94;
+    --destructive: #d92d20;
+    --border: #d8e1ee;
+    --input: #cfd9e8;
+    --ring: #005ea8;
+    --chart-1: #022d94;
+    --chart-2: #005ea8;
+    --chart-3: #3b82f6;
+    --chart-4: #4d5e7a;
+    --chart-5: #081533;
+    --radius: 0.5rem;
+    --sidebar: #f2f5fa;
+    --sidebar-foreground: #0f1b33;
+    --sidebar-primary: #022d94;
+    --sidebar-primary-foreground: #ffffff;
+    --sidebar-accent: #ebf1fa;
+    --sidebar-accent-foreground: #022d94;
+    --sidebar-border: #d8e1ee;
+    --sidebar-ring: #005ea8;
+    --graph-halo: #ffffff;
+    }
+    :root,
+    .dark {
+        --background: #ffffff;
+    }
+    html,
+    body {
+        background: #ffffff !important;
+    }
+    * {
+        -webkit-print-color-adjust: exact;
+        print-color-adjust: exact;
+    }
 }
