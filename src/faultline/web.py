@@ -343,6 +343,22 @@ def _save_report(rep: dict, rpath: Path, site_dir: Path, sha: str) -> None:
             pass
 
 
+def _analysis_for(repo_name: str, sha: str, apath: Path, rep: dict, wt: Path | None) -> dict:
+    """The run's analysis.json. Timeline points drop theirs after the report is built (disk); the analysis is
+    deterministic for a commit, so it is rebuilt from the worktree and kept for later judgments."""
+    if apath.is_file():
+        return json.loads(apath.read_text())
+    if wt is None:
+        raise FileNotFoundError("analysis.json not found for this run and the commit is not in the clone")
+    cfg = repos.load_config(repo_name)
+    committed_at = (rep.get("repo") or {}).get("committed_at") or ""
+    t0 = time.perf_counter()
+    result = analyze_snapshot(cfg, repos.load_weights(), wt, repos.bare_path(repo_name), sha, committed_at)
+    digest = jsonio.write(apath, result)
+    runlog.record_analysis(apath.parent, digest, time.perf_counter() - t0, "judge")
+    return result
+
+
 def _judge_finding_on_demand(payload: dict, site_dir: Path) -> dict:
     """Lazily evaluate a single unjudged finding on click (ADR 0017, cached in ~/.cache/faultline/llm).
     A file-level finding is judged directly; a module-level finding is judged through the module's top files."""
@@ -355,8 +371,8 @@ def _judge_finding_on_demand(payload: dict, site_dir: Path) -> dict:
     out_dir = OUT / repo_name / sha
     apath = out_dir / "analysis.json"
     rpath = out_dir / "report.json"
-    if not apath.is_file() or not rpath.is_file():
-        raise FileNotFoundError("analysis.json or report.json not found for this run")
+    if not rpath.is_file():
+        raise FileNotFoundError("report.json not found for this run")
 
     rep = json.loads(rpath.read_text())
     target = next((f for f in _all_findings(rep) if f.get("id") == finding_id), None)
@@ -372,11 +388,11 @@ def _judge_finding_on_demand(payload: dict, site_dir: Path) -> dict:
         one = _judge_file_finding(rep, {}, None, repo_name, sha, target)
         return {"ok": True, "rubric": one["rubric"], "snippets": one["snippets"], "cached": True}
 
-    analysis = json.loads(apath.read_text())
     try:
         wt: Path | None = repos.worktree(repo_name, sha)
     except Exception:
         wt = None
+    analysis = _analysis_for(repo_name, sha, apath, rep, wt)
 
     if not is_module:
         one = _judge_file_finding(rep, analysis, wt, repo_name, sha, target)
